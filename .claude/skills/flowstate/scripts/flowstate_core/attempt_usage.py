@@ -1,0 +1,26 @@
+"""Validate an attempt-scoped provider usage summary; never persist raw transcripts."""
+import json
+from pathlib import Path
+
+from .conductor_registry import Fail
+
+
+def read_usage(provider, path):
+    try:
+        raw = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise Fail('cannot read usage summary: ' + str(exc), 2)
+    if provider in ('claude', 'claudeAgent'):
+        fields = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
+    elif provider == 'codex':
+        fields = ('input_tokens', 'output_tokens', 'total_tokens')
+    else:
+        raise Fail('unsupported usage format; supply verified --tokens or leave unknown', 2)
+    if not isinstance(raw, dict) or not all(key in raw for key in fields):
+        raise Fail('incomplete provider usage summary', 2)
+    if provider == 'codex':
+        fields += tuple(key for key in ('cached_input_tokens', 'reasoning_output_tokens') if key in raw)
+    usage = {key: raw[key] for key in fields}
+    if any(type(value) is not int or value < 0 for value in usage.values()):
+        raise Fail('invalid token counts', 2)
+    return usage, usage['total_tokens'] if provider == 'codex' else sum(usage.values())
