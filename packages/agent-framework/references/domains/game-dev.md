@@ -1,0 +1,35 @@
+# Game dev library and reference shelf
+
+Verified: 2026-12-03. Keep simulation state and rules pure inside `core/` (deterministic step function over plain state) and keep rendering, audio, and input behind `adapters/`. Try Canvas 2D before WebGL for simple board or HUD games.
+
+## Engines, rendering, physics, and audio
+
+| Repo | What it is for | Reach for it when |
+| --- | --- | --- |
+| [pixijs/pixijs](https://github.com/pixijs/pixijs) | Fast 2D WebGL renderer with sprites, batching, and filters | Custom 2D browser game or tactical canvas needing high sprite throughput |
+| [phaserjs/phaser](https://github.com/phaserjs/phaser) | Batteries-included 2D HTML5 game framework (scenes, tilemaps, arcade physics) | Full 2D web game where you want scene, camera, and input plumbing ready out of the box |
+| [mrdoob/three.js](https://github.com/mrdoob/three.js) | 3D WebGL / WebGPU rendering engine | Real 3D worlds, lighting, shaders, and skeletal meshes in the browser |
+| [pmndrs/react-three-fiber](https://github.com/pmndrs/react-three-fiber) | Declarative React renderer for Three.js | 3D scenes embedded in a React app sharing UI state |
+| [godotengine/godot](https://github.com/godotengine/godot) | Open-source 2D and 3D native/web game engine | Desktop, mobile, or full-featured indie games beyond a browser app |
+| [bevyengine/bevy](https://github.com/bevyengine/bevy) | Data-driven Rust ECS game engine | High-performance native or WASM games where ECS architecture is central |
+| [dimforge/rapier](https://github.com/dimforge/rapier) | Deterministic 2D and 3D rigid-body physics (Rust + JS/WASM) | Accurate collisions, raycasts, or replayable physics simulation |
+| [liabru/matter-js](https://github.com/liabru/matter-js) | Lightweight 2D rigid-body physics in JS | Simple 2D physics toys or web games without WASM setup |
+| [goldfire/howler.js](https://github.com/goldfire/howler.js) | Cross-browser Web Audio API wrapper with audio sprites | Reliable sound effects, spatial audio, and mobile unlock handling |
+| [greensock/gsap](https://github.com/greensock/GSAP) | Tweening and timeline choreography | UI transitions, hit-stop, camera punch, and card/HUD game feel |
+
+## Patterns and agent skills
+
+| Repo | What it is for | Reach for it when |
+| --- | --- | --- |
+| [munificent/game-programming-patterns](https://github.com/munificent/game-programming-patterns) | Bob Nystrom's *Game Programming Patterns* (game loop, ECS, spatial partition, object pool) | Designing simulation loops, entity storage, or collision spatial structures |
+| [Xyloforge/claude-game-skills](https://github.com/Xyloforge/claude-game-skills) | Agent skills for web games (game feel, camera, audio, balance-testing bots, perf) | Auditing browser game feel, audio, and headless bot balance testing |
+| [HermeticOrmus/claude-code-game-development](https://github.com/HermeticOrmus/claude-code-game-development) | Godot, Unity, and Unreal agent plugins and manuals | Working inside a native game engine project |
+| [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | Curated index of engine-agnostic game-dev agent skills | Looking for niche genre or engine skills |
+
+## Rules
+
+- **Fixed timestep simulation:** advance game physics and rules with a fixed `dt` accumulator; interpolate only in the renderer. Never tie game speed to `requestAnimationFrame` delta.
+- **Seeded determinism:** pass a seeded PRNG into `core/` so balance bots, replays, and regression tests reproduce the exact run.
+- **Headless simulation first:** unit tests and balance-testing bots must run `core/` with zero DOM or WebGL dependency.
+- **Hot-loop allocation discipline:** reuse vectors/particles via object pools; never allocate inside per-frame tight loops or call `getImageData` every frame.
+- **Lifecycle safety:** pause the loop on `document.visibilitychange`, clamp huge `dt` spikes after tab switches, and cap `devicePixelRatio` at 2.

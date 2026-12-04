@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "defaultProfile": "framework-only",
+  "profiles": {
+    "framework-only": {
+      "description": "Portable engineering baseline and nine on-demand domain reference shelves with zero Flowstate or coordinator dependency.",
+      "modules": [
+        "standards-baseline",
+        "domain-references"
+      ]
+    },
+    "framework-with-board": {
+      "description": "Agent Framework baseline and domain references plus standalone markdown board rules and templates.",
+      "modules": [
+        "standards-baseline",
+        "domain-references",
+        "board-templates"
+      ]
+    }
+  }
+}

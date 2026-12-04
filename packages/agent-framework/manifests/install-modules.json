@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "modules": {
+    "standards-baseline": {
+      "description": "Portable coding, architecture, and verification baseline rules.",
+      "requiresCoordinator": false,
+      "entries": [
+        {
+          "kind": "file",
+          "source": "packages/agent-framework/standards/baseline.md",
+          "dest": ".agents/standards/baseline.md"
+        }
+      ]
+    },
+    "domain-references": {
+      "description": "On-demand curated open-source library and reference repo shelves across nine engineering domains (zero startup-token cost).",
+      "requiresCoordinator": false,
+      "entries": [
+        {
+          "kind": "dir",
+          "source": "packages/agent-framework/references/domains",
+          "dest": ".agents/references/domains",
+          "exclude": [
+            "__pycache__"
+          ]
+        }
+      ]
+    },
+    "board-templates": {
+      "description": "Structured markdown project board rules and templates (optional, standalone).",
+      "requiresCoordinator": false,
+      "entries": [
+        {
+          "kind": "dir",
+          "source": "packages/agent-framework/project-management/templates",
+          "dest": ".agents/project-management/templates",
+          "exclude": [
+            "__pycache__"
+          ]
+        },
+        {
+          "kind": "dir",
+          "source": "packages/agent-framework/project-management/rules",
+          "dest": ".agents/project-management/rules",
+          "exclude": [
+            "__pycache__"
+          ]
+        }
+      ]
+    }
+  }
+}
