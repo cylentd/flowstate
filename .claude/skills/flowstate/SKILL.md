@@ -15,4 +15,4 @@ On plain Claude Code the Coordinator acts as the single Lead in this thread. Par
 
 Never forge a root registration. `hello --root` marks a registration the user started by typing `/lead` or `/flowstate` in this top-level thread; a worker never runs it. The CLI can check that only under a host that sets a thread id; on plain Claude Code it is your rule to keep ([trust boundary](README.md#trust-boundary)), and the plain Claude Code story needs no registration at all.
 
-The ledger CLI and its config: [README.md](README.md).
+The ledger CLI and its config: [README.md](README.md). Changed or removed tests are disclosed in the commit, and the reviewer checks the real diff against it: [test disclosures](README.md#test-disclosures).

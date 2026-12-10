@@ -100,6 +100,29 @@ story does not use them.
 To narrow what agents can do beyond this, use Claude Code permission rules in `settings.json`,
 and do not run workers under `bypassPermissions`.
 
+## Test disclosures
+
+The author of a change records any change to a test that already landed in the commit message. Nothing in this repository enforces it; `land.py` and `verdict.py` read no commit trailers. The convention rests on the reviewer.
+
+| Trailer | Use it when | Form |
+|---|---|---|
+| `Test-Tightened:` | A test got stronger | `Test-Tightened: ENTRY what is stronger` |
+| `Test-Reapproved:` | A test's expected behavior changed | `Test-Reapproved: ENTRY old behavior, new behavior, why` |
+
+`ENTRY` names the test. `Test-Reapproved` records the change; it is not a personal sign-off. A removed assertion gets its own disclosure line in the commit body: which assertion went, and what covers it now or why it is no longer needed. Routine renames and fixture edits need no extra round.
+
+The reviewer compares the real test diff with the disclosure. It flags skipped cases, removed assertions, widened tolerances, and tests edited only to hide a failure.
+
+List the disclosures:
+
+```
+git log --extended-regexp --grep='^(Test-Reapproved|Test-Tightened):' --format='%h %s%n%b'
+```
+
+Runnable demo: [examples/test-disclosure](../../../examples/test-disclosure/README.md).
+
+**Asking the Owner.** Ask the Owner only about an unsettled product behavior. The author never asks for a per-test token. A token gate is off by default, and no config key turns one on. A repository that wants a gate must add one itself.
+
 ## Check the code
 
 ```
