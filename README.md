@@ -50,7 +50,7 @@ keeps token spend tight by default:
 | Problem | What Flowstate does |
 |---|---|
 | 200k-token threads looping | Keeps state in a ledger on disk so sessions start fresh and light |
-| Paying frontier prices for everything | Routes by stage: cheap models for fixes/lookups, mid-tier for builds, frontier only for judgment and review |
+| Paying frontier prices for everything | Routes by stage: cheap models for fixes/lookups, mid-tier for builds, frontier only for judgment and review ([tiers and models per provider](.claude/skills/flowstate/README.md#model-tiers); one subscription is enough) |
 | Burning tokens on chores | Python and shell scripts handle ledger updates, diff hashing, and land checks (0 tokens) |
 | Every worker running the full test suite | Workers run only affected tests; the full suite runs once at land |
 | Bloated startup prompts | Domain references and optional modules load on demand (0 startup tokens) |

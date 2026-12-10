@@ -9,10 +9,11 @@ from datetime import datetime, timezone
 
 from .conductor_registry import Fail
 from .attempt_usage import read_usage
-from .model_fallback import DEFAULT_HOURS, KINDS, SECONDS_PER_HOUR, decide, logical_stage, split
+from .model_fallback import DEFAULT_HOURS, KINDS, SECONDS_PER_HOUR, decide, logical_stage, provider_fallback_enabled, split
+from .store import read_user_config
 
 SWITCH_REASON_LENGTH = 120  # Keep the stored error excerpt short.
-FALLBACK_EXIT = {'switch': 0, 'unknown': 2, 'not-limit': 2, 'already-switched': 3, 'no-target': 4}  # CLI contract
+FALLBACK_EXIT = {'switch': 0, 'unknown': 2, 'not-limit': 2, 'already-switched': 3, 'no-target': 4, 'off': 4}  # CLI contract
 TARGET_FIELDS = ('provider', 'providerInstanceId', 'model')
 
 
@@ -133,7 +134,11 @@ def register(sub, locked, load, save):
             elif args.action == 'split':
                 result = split(rows, time.time() - args.hours * SECONDS_PER_HOUR)
             elif args.action == 'fallback':
-                result = decide(rows, args.attempt, args.error, args.builder_provider)
+                try:
+                    enabled = provider_fallback_enabled(read_user_config(Path(os.path.expanduser('~'))))
+                except ValueError as err:
+                    raise Fail(str(err), 2) from err
+                result = decide(rows, args.attempt, args.error, args.builder_provider, enabled)
                 exit_code = FALLBACK_EXIT[result['action']]
                 if result['action'] == 'switch':
                     record_switch(data, rows[args.attempt], args, result)

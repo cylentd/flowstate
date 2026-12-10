@@ -31,6 +31,7 @@ The user config is `~/.flowstate/config.json`. It is optional.
 |---|---|
 | `store` | Where the ledger lives. `repo` keeps `.flowstate/` next to the repository's Git directory, shared by every worktree. A path such as `~/team-ledger` shares one ledger across repositories. |
 | `ask_age_hours` | When `aged-questions` starts listing an unanswered ask. Default 4. |
+| `provider_fallback` | `true` lets `attempt-fallback` switch a limited worker to the other provider. Default `false`. Any other value is an error (exit 2). |
 
 Two environment variables override `store`, in this order: `FLOWSTATE_DIR`, then
 `AGENT_CONDUCTOR_DIR` (the older name). With nothing set, the ledger lives in `~/.agent-conductor`,
@@ -43,6 +44,20 @@ python <skills>/flowstate/scripts/flowstate.py store-path
 ```
 
 The review verdicts and QA records live in `FLOWSTATE_LAND_HOME`, default `~/.flowstate/land`.
+
+## Model tiers
+
+Workers run in three tiers. With one subscription, every stage stays on that one provider; this is the default.
+
+| Tier | Use | Claude | Codex |
+|---|---|---|---|
+| small | lookups, summaries, quick fixes | `claude-haiku-5-5` | `gpt-6-luna` |
+| mid | builds, QA | `claude-sonnet-5-5` | `gpt-6.2-sol` |
+| judgment | review, validation, design calls | `claude-opus-5-5` | `gpt-6.2-astra` |
+
+Model ids come from `MODELS` in `scripts/flowstate_core/model_fallback.py`; edit them to match your host.
+
+**Provider fallback is off.** When a worker hits a usage limit, `attempt-fallback ATTEMPT --error TEXT` exits 4 and prints "provider fallback is off". It switches nothing. To let it move that stage to the other provider's same tier (exit 0, prints the target), set `"provider_fallback": true` in `~/.flowstate/config.json`.
 
 ## Answers
 

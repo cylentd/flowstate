@@ -53,11 +53,22 @@ def logical_stage(row):
     return row['task'], row['stage'], row['expected']['repo'], row['expected']['scope']
 
 
-def decide(rows, attempt_id, error, builder_provider=None):
+def provider_fallback_enabled(config):
+    """The opt-in flag from the user config: absent means off, anything but a boolean is an error."""
+    value = config.get('provider_fallback', False)
+    if not isinstance(value, bool):
+        raise ValueError('provider_fallback in ~/.flowstate/config.json must be true or false')
+    return value
+
+
+def decide(rows, attempt_id, error, builder_provider=None, enabled=False):
     if attempt_id not in rows:
         return dict(action='unknown')
     if not is_limit_error(error):
         return dict(action='not-limit')
+    if not enabled:
+        return dict(action='off', message='provider fallback is off; set provider_fallback to true in '
+                                          '~/.flowstate/config.json to switch providers on a limit')
     row = rows[attempt_id]
     slot = logical_stage(row)
     if any('switched_to' in prior and logical_stage(prior) == slot for prior in rows.values()):
