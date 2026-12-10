@@ -49,11 +49,10 @@ The review verdicts and QA records live in `FLOWSTATE_LAND_HOME`, default `~/.fl
 
 Workers run in three tiers. With one subscription, every stage stays on that one provider; this is the default.
 
-| Tier | Use | Claude | Codex |
+| Provider | small (lookups, summaries, quick fixes) | mid (builds, QA) | judgment (review, validation, design calls) |
 |---|---|---|---|
-| small | lookups, summaries, quick fixes | `claude-haiku-5-5` | `gpt-6-luna` |
-| mid | builds, QA | `claude-sonnet-5-5` | `gpt-6.2-sol` |
-| judgment | review, validation, design calls | `claude-opus-5-5` | `gpt-6.2-astra` |
+| Claude | `claude-haiku-5-5` | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| Codex | `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.2-astra` |
 
 Model ids come from `MODELS` in `scripts/flowstate_core/model_fallback.py`; edit them to match your host.
 
