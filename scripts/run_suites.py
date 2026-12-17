@@ -980,9 +980,15 @@ def run_all(commands, workers=1):
                 done, sibling_skips, wall_s = merge_shard_results(name, argv, shard_runs, timing)
                 batch_results = [(name, argv, done, sibling_skips, wall_s, 0, len(shard_runs))]
             else:
-                completed.update((suite, (suite, argv, done, (), wall_s, retries, 1))
-                                 for suite, argv, done, wall_s, retries in entry[1].result())
-                batch_results = [completed.pop(name)]
+                batch_results = []
+                for suite, argv, done, wall_s, retries in entry[1].result():
+                    result = (suite, argv, done, (), wall_s, retries, 1)
+                    if suite in plan:
+                        completed[suite] = result
+                    else:
+                        # An unrecovered batch failure is reported before its member suites.
+                        batch_results.append(result)
+                batch_results.append(completed.pop(name))
             for name, argv, done, sibling_skips, wall_s, retries, shards in batch_results:
                 if sink is not None:
                     outcome = "fail" if done.returncode != 0 else ("flake" if retries > 0 else "pass")
