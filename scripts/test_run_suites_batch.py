@@ -75,6 +75,19 @@ def test_distinct_directories_and_non_pytest_get_separate_processes(tmp_path, la
     assert launched.call_count == 3
 
 
+def test_standalone_suite_does_not_split_safe_peers_or_reorder_reports(tmp_path, launched, capsys):
+    first = pytest_suite(tmp_path, "test_first.py", "def test_pass(): pass\n")
+    middle = "script", [sys.executable, "-c", "print('standalone')"]
+    last = pytest_suite(tmp_path, "test_last.py", "def test_pass(): pass\n")
+
+    assert run_suites.run_all([first, middle, last]) == []
+
+    assert launched.call_count == 2
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("ok")] == [
+        "ok   test_first.py", "ok   script", "ok   test_last.py",
+    ]
+
+
 def test_module_level_plugin_isolated_from_neighboring_suite(tmp_path, launched):
     plugin = pytest_suite(tmp_path, "test_plugin.py", "pytest_plugins = ['pytester']\ndef test_pass(): pass\n")
     plain = pytest_suite(tmp_path, "test_plain.py", "def test_pass(): pass\n")
@@ -307,3 +320,13 @@ def test_repo_inventory_isolates_session_conftest_while_batching_safe_suites(mon
     assert session_batches
     assert all(len(batch) == 1 for batch in session_batches)
     assert len(batches) <= len(commands) // 2
+
+
+def test_queue_environment_isolation_leaves_neighbouring_suites_batchable():
+    commands = dict(run_suites.suites())
+    directory = "shared/skills/testing/scripts/"
+    queue = directory + "test_land_queue_store.py"
+    neighbour = directory + "test_land_queue_core.py"
+
+    assert run_suites.batch_directory((queue, commands[queue])) is None
+    assert run_suites.batch_directory((neighbour, commands[neighbour])) == run_suites.ROOT / directory

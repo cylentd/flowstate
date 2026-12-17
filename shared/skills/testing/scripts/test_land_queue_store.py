@@ -1,8 +1,10 @@
 """Integration tests for the landing queue's transactions on a bare origin."""
+import os
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from threading import Barrier
 from uuid import UUID
 
@@ -12,6 +14,25 @@ import land_queue_store as store
 from land_queue_core import AttemptResult
 
 pytestmark = pytest.mark.usefixtures("minimal_environ")  # No test here may see the real environment.
+
+WINDOWS_ENV = ("SYSTEMROOT", "COMSPEC", "PATHEXT")  # Windows Python and Git cannot start without these.
+
+
+@pytest.fixture(scope="module")
+def minimal_environ(tmp_path_factory):
+    """Replace the process environment with a built one for a whole module, so no subprocess, assertion or
+    traceback ever holds the real environment. Yields the built mapping. Never print the real one."""
+    git = shutil.which("git")
+    built = {"PATH": os.pathsep.join(filter(None, [git and str(Path(git).parent), os.defpath])),
+             "HOME": str(tmp_path_factory.mktemp("home"))}
+    built.update({name: os.environ[name] for name in ("TMPDIR", *WINDOWS_ENV) if name in os.environ})
+    with pytest.MonkeyPatch.context() as patch:
+        for name in list(os.environ):
+            patch.delenv(name)
+        for name, value in built.items():
+            patch.setenv(name, value)
+        yield dict(built)
+
 
 @pytest.fixture(scope="module")
 def isolated_git(minimal_environ):
