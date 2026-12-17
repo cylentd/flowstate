@@ -11,7 +11,6 @@ import ast
 import concurrent.futures
 from collections import Counter
 from datetime import datetime, timezone
-from itertools import groupby
 import json
 from math import ceil
 import os
@@ -94,6 +93,8 @@ SHARDED_SUITES = frozenset({
     "scripts/test_land.py",
     "scripts/test_land_safety.py",
 })
+# This suite replaces the process environment for the duration of the module.
+STANDALONE_SUITES = SHARDED_SUITES | {"shared/skills/testing/scripts/test_land_queue_store.py"}
 MAX_SHARDS_PER_SUITE = 3  # Cap per-suite shards to balance speedup against Git Bash/Windows process-spawn contention.
 SHARD_SUMMARY_COUNTS = re.compile(r"(\d+)\s+(passed|failed|error|errors|skipped|xfailed|xpassed|deselected)\b")
 SHARD_SKIP_LINE = re.compile(r"^SKIPPED \[(\d+)\] (.+)$")
@@ -658,7 +659,7 @@ def isolated_suite_imports(text):
 def batch_directory(command, cache=None):
     """Only an isolated default single-file command shares a session with its directory peers."""
     name, argv = command
-    if name in SHARDED_SUITES:
+    if name in STANDALONE_SUITES:
         return None
     if tuple(argv[:PYTEST_TARGET]) != (sys.executable, *PYTEST_COMMAND):
         return None
@@ -685,10 +686,19 @@ def command_batches(commands, workers):
         return
     cache = {}
     target = max(1, min(MAX_BATCH_FILES, ceil(len(commands) / workers)))
-    for directory, group in groupby(commands, key=lambda command: batch_directory(command, cache)):
-        adjacent = list(group)
-        size = target if directory is not None else 1
-        yield from (adjacent[start:start + size] for start in range(0, len(adjacent), size))
+    batches = []
+    open_batches = {}
+    for command in commands:
+        directory = batch_directory(command, cache)
+        if directory is None:
+            batches.append([command])
+            continue
+        batch = open_batches.get(directory)
+        if batch is None or len(batch) == target:
+            batch = open_batches[directory] = []
+            batches.append(batch)
+        batch.append(command)
+    yield from batches
 
 
 def cases_by_file(xml, commands):
@@ -938,7 +948,7 @@ def run_all(commands, workers=1):
     timing = land_run.suite_run(ROOT)
     sink = _active_telemetry
     batches = list(command_batches(commands, workers))
-    plan = []
+    plan = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         collected = {}
         for idx, batch in enumerate(batches):
@@ -955,18 +965,24 @@ def run_all(commands, workers=1):
             if idx in shard_plans:
                 name, argv, shards = shard_plans[idx]
                 futures = [pool.submit(run_shard, argv, items, timing) for items in shards]
-                plan.append(("sharded", name, argv, futures))
+                plan[name] = ("sharded", name, argv, futures)
             else:
-                plan.append(("batch", pool.submit(run_batch, batch, timing)))
-        for entry in plan:
-            if entry[0] == "sharded":
+                entry = ("batch", pool.submit(run_batch, batch, timing))
+                plan.update((name, entry) for name, _ in batch)
+        completed = {}
+        for name, _ in commands:
+            entry = plan[name]
+            if name in completed:
+                batch_results = [completed.pop(name)]
+            elif entry[0] == "sharded":
                 _, name, argv, futures = entry
                 shard_runs = [f.result() for f in futures]
                 done, sibling_skips, wall_s = merge_shard_results(name, argv, shard_runs, timing)
                 batch_results = [(name, argv, done, sibling_skips, wall_s, 0, len(shard_runs))]
             else:
-                batch_results = [(name, argv, done, (), wall_s, retries, 1)
-                                 for name, argv, done, wall_s, retries in entry[1].result()]
+                completed.update((suite, (suite, argv, done, (), wall_s, retries, 1))
+                                 for suite, argv, done, wall_s, retries in entry[1].result())
+                batch_results = [completed.pop(name)]
             for name, argv, done, sibling_skips, wall_s, retries, shards in batch_results:
                 if sink is not None:
                     outcome = "fail" if done.returncode != 0 else ("flake" if retries > 0 else "pass")
