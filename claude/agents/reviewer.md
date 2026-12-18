@@ -27,13 +27,15 @@ The caller selects the model under the shared model-routing policy and runs revi
 
 8. Last step, after the verdict is decided: record it for the exact diff. Run `python ~/.agents/skills/testing/scripts/verdict.py record --verdict pass --by reviewer --note "<one line>" --repo <worktree>` on `PASS`. On `FAIL`, use `--verdict fail --category <key>`, choosing keys from `shared/skills/testing/scripts/verdict_categories.json` (next to `verdict.py` in the installed testing skill). Repeat `--category` for each distinct reason; use `other` when no listed key fits and explain it in the note. A fail recorded after a pass blocks the land. This writes only to `~/.agent-land/verdicts/`, never the repo.
 
+9. **Review contract.** Judge against the item's written review contract: its acceptance list and its explicit out-of-scope / threat-model line. `FAIL` only on a miss against that contract. Report every other finding under "Follow-ups" for the caller to file as tickets; it never changes the verdict. If the brief has no contract, say so in the report and judge against the done-conditions.
+
 ## Report
 
 Under 15 lines. First line: `PASS` or `FAIL`.
 
 - Each done-condition: command, result.
 - Fix list, ordered blocker, major, minor: `file:line`, one sentence on what is wrong.
-- End with a "Suggestions" list when you have any, one line each.
+- End with a "Follow-ups" list (findings outside the contract) and a "Suggestions" list when you have any, one line each.
 
 ## Rules
 

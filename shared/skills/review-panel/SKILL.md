@@ -1,6 +1,6 @@
 ---
 name: review-panel
-description: Review a finished branch before it lands. A no-model precheck, a short AC-vs-diff check, then a three-lens panel (spec and architecture, adversarial correctness, bug hunt) run in parallel, and a judge that re-verifies every finding and records one verdict. Also covers what follows a verdict - nit carry, the scoped second review, and the 3-fail ceiling count.
+description: Review a finished branch before it lands. A no-model precheck, a short AC-vs-diff check, then a three-lens panel (spec and architecture, adversarial correctness, bug hunt) run in parallel, and a judge that re-verifies every finding and records one verdict. Also covers what follows a verdict - the review contract, nit carry, the scoped second review, and the two-round scope narrowing.
 when_to_use: A Lead or main thread has a branch whose worker reported done and needs its first review verdict; "run the review panel", "review this branch before land"; a failed panel's fix is back and needs a second review or a carry. Not for product code review outside a delivery flow (/code-review), not for reviewing agent files as written (/skill-review), not for writing tests (testing), and not for UI looks or QA, which run after a pass.
 argument-hint: "[branch-or-worktree]"
 ---
@@ -25,6 +25,10 @@ Use the [hybrid review route](../../model-routing.md#hybrid-routing-for-t3-leads
 | Bug-hunt lens | `/code-review medium` on the branch | Panel route with the required skill |
 | Judge | Re-verifies, dedupes, records the verdict | Routed reviewer at Medium |
 | Second review | Fix delta plus the judge's findings | Routed reviewer at Medium |
+
+## Review contract
+
+Every item states its review contract before the build: an acceptance list plus one explicit out-of-scope / threat-model line (what this change does not cover or defend). The brief carries both. The panel FAILs only on a miss against that contract. Any other finding becomes a follow-up ticket: the caller files it and carries it as a nit, and it never blocks the land. If the item has no contract, the caller writes one from the ACs before the panel starts.
 
 ## Method
 
@@ -53,7 +57,7 @@ Include [Review command inspection](../lead/reference/proof.md#review-command-in
 
 ## After the verdict
 
-| Judge result | Next step | Counts toward the ceiling |
+| Judge result | Next step | Counts as a failed round |
 |---|---|---|
 | PASS | Land per the caller's land rules (QA first where a product runs) | 0 |
 | Recorded FAIL | Fix brief to the worker, quoting the confirmed findings by id | 1 (the panel) |
@@ -61,9 +65,9 @@ Include [Review command inspection](../lead/reference/proof.md#review-command-in
 | Fix touches anything else, or the carry refuses | Route a second reviewer based on the builder of the fix. Use the brief in [lenses.md](reference/lenses.md) with the fix delta `git diff <judged head>..HEAD` and the judge's findings. | 1 on recorded FAIL, otherwise 0 |
 | Open decision (the judge cannot settle the required behaviour) | No verdict. The caller asks the owner with the judge's evidence | 0 |
 
-**Nits never fail and never count.** A finding that touches no shipped behaviour and no test assertion (commit-message format, receipt, report or doc wording, formatting) is a nit per the judge's severity rule: the caller records it in the ledger note and carries it to the item's next change. Test findings still fail. In agent-config, a skill or instruction `.md` holds rules agents act on, so a finding that changes one of its rules is blocking; wording that changes no rule is a nit. `verdict.py carry` still refuses an instruction `.md`, so a nit there waits for the next change.
+**Nits and findings outside the review contract never fail and never count.** A finding that touches no shipped behaviour and no test assertion (commit-message format, receipt, report or doc wording, formatting) is a nit per the judge's severity rule: the caller records it in the ledger note and carries it to the item's next change. Test findings still fail. In agent-config, a skill or instruction `.md` holds rules agents act on, so a finding that changes one of its rules is blocking; wording that changes no rule is a nit. `verdict.py carry` still refuses an instruction `.md`, so a nit there waits for the next change.
 
-**Third material FAIL:** pause and report cause and evidence to the caller's owner. Apply the [Orchestrator follow-up rule](../lead/reference/failed-reviews.md); the panel cannot authorize its own next round. Check the count before starting another fix or review:
+**Second failed round: narrow the scope automatically.** Start no third round on the same scope and no redesign loop. The caller lands the part that passed (the ACs with no confirmed finding), files the rest as follow-up tickets quoting the judge's finding ids, and notes both in the ledger. If nothing passed, report cause and evidence to the caller's owner ([failed-reviews.md](../lead/reference/failed-reviews.md)). Check the count before starting another fix or review:
 
 ```text
 python <testing-skill>/scripts/verdict.py fails --repo <worktree> --base origin/main

@@ -92,7 +92,7 @@ Choose High only for non-review work under one of the following conditions. The 
 - (a) A Medium attempt failed and the root cause is still unknown.
 - (b) An architecture or contract change spans at least two modules or scopes.
 - (c) The unit requires a hard-to-undo call, such as a save-data migration.
-- (d) The unit failed review twice and gets its last try before the three-fail ceiling.
+- (d) The unit failed review twice and gets one narrowed try: the scope narrows after the second failed round.
 
 Route risky reviews to the model in the review table at Medium. Avoid Max, Ultra and Claude's `ultrathink`. Use the delegation tools allowed by the current harness.
 

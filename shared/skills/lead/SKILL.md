@@ -9,7 +9,7 @@ A rotation successor (launch message says "successor of t3:...") reads the [succ
 
 One Lead per ledger key. A key is a repo, or a scope the repo declares (section 11). It writes only in its own repo, and a Lead only inside its scope's paths. The Lead holds status and decisions, never raw work: worker output, large reads and long runs happen in another context. So the session lasts a day, and `/compact` loses nothing: everything durable lives in files.
 
-**The user talks only to the Orchestrator.** Park Owner decisions and mandatory approvals in the ledger with `ask` (section 10). The Orchestrator filters asks, relays those that need the Owner, and records the answers. Report review ceilings and operational blocks that need a decision in ledger notes for the Orchestrator. When this thread is also the Orchestrator (one outcome, `flowstate` skill), it speaks to the user in that role only.
+**The user talks only to the Orchestrator.** Park Owner decisions and mandatory approvals in the ledger with `ask` (section 10). The Orchestrator filters asks, relays those that need the Owner, and records the answers. Report operational blocks, and scope narrowed after two failed review rounds, that need a decision in ledger notes for the Orchestrator. When this thread is also the Orchestrator (one outcome, `flowstate` skill), it speaks to the user in that role only.
 
 ## Host adapters
 
@@ -47,6 +47,8 @@ Roles are the agent types Flowstate installs (planner, builder, designer, review
 
 Note the size in one line before acting ("Story: trades page, one agent"). A wrong size is cheapest to catch here.
 
+Backlog order: visible features first (dashboard, Flowstate page, public README) ahead of internal hardening.
+
 Batch related fixes within the approved scope in one dispatch. Give one worker all the fixes for a look round in one brief. Apply the existing review, QA and approval gates to the batch.
 
 Start ready, independent Stories in parallel by default, each in its own worktree. The Orchestrator supplies work and sets priorities. The Lead uses the brief and worker reports to check for shared files and dependencies, then decides how to run the work. Sequence Stories for shared files, explicit dependencies (`--after`), or checks that need exclusive resources, such as quiet timing or a shared browser. Record what must clear before the next Story can start.
@@ -57,6 +59,7 @@ Start ready, independent Stories in parallel by default, each in its own worktre
 2. Check the [worker routing mode](reference/models.md). Write the brief and run [`attempt-start`](attempt-receipts.md) in one turn. In normal mode, call `Agent` with the role as `subagent_type`, explicit `model` (`haiku` for a bug fix with a repro, else the role's tier) and `run_in_background: true`. In reserve, use the dispatch tool that supports the selected route. The brief names the worktree as the only write path, the done-condition, the relevant `VISION.md` lines, the [test cadence](reference/test-cadence.md) and the rule against nesting. Keep `scripts/run_suites.py` and the full suite for land. A UI unit saves captures to `docs/testing/ui/<branch>/` and names the folder in its report.
    Name the same rules and gates the reviewer will apply. Require the builder's self-check to report the full candidate HEAD and checked base SHA, each AC with its check and result, actual outcomes for the required repo checks and mechanical gates, any applicable frozen-test or assertion disclosures, and `Not checked:` with every skip or gap. The `evidence` gate covers UI evidence. Include the UI gate table when applicable. Tell the builder to report a design deviation as soon as found.
    Name the change type and the evidence it needs, the diagnose-first line for a bug or performance Story, and the `Not checked:` line: [reference/proof.md](reference/proof.md), plus any domain pack the repo's `flowstate.json` lists. Paste the `LESSONS.md` lines whose area matches the Story ([reference/lessons.md](reference/lessons.md)). Pass 1-2 matching `~/.agents/references/domains/*.md` shelf paths from the repo's domain pack (or `index.md`) to disposable workers on demand; never auto-load or inline full reference files into `AGENTS.md` or Lead prompts.
+   State the review contract in every brief before the build: the acceptance list plus one explicit out-of-scope / threat-model line. The reviewer FAILs only on a miss against it; other findings become follow-up tickets ([review-panel](../review-panel/SKILL.md#review-contract)).
    Include a 4-line `Impact & Test Plan:` block in every build/design brief (`attempt-start --brief` warns if omitted):
    - **Files to touch:** exact paths owned by this unit.
    - **Expected land lane / fallback risk:** scoped lane, or flag shared paths (e.g. `scripts/run_suites.py`, `scripts/impact.json`) that trigger a full-suite fallback.
@@ -107,7 +110,7 @@ Before dispatching independent review, compare the full HEAD and base in the bui
 
 Check the [active worker routing mode](reference/models.md) before selecting any reviewer. In normal mode, use the [T3 hybrid routing table](../../model-routing.md#hybrid-routing-for-t3-leads-and-orchestrators) where applicable. Record the reviewer model and link any later fix or red main to the passing attempt under the [review miss trial](attempt-receipts.md#review-miss-trial).
 
-**Three material review failures on one item:** pause and report cause and evidence to the Orchestrator. Wait for a decision on one bounded follow-up. Normal QA and landing requirements still apply. On any failed review, read [reference/failed-reviews.md](reference/failed-reviews.md). **QA before every Story land:** after the reviewer passes, a runnable Story needs independent QA ([reference/qa.md](reference/qa.md)). A defect stops the land and goes back to the worker. No runnable product: skip QA and say so in the land note. **Machine load:** with testsched installed, read [reference/machine-load.md](reference/machine-load.md) before dispatch.
+**Second failed review round on one item:** narrow the scope automatically. Land the part that passed, file the rest as follow-up tickets, and note both in the ledger. No third round on the same scope and no redesign loop. If nothing passed, report cause and evidence to the Orchestrator. Normal QA and landing requirements still apply. On any failed review, read [reference/failed-reviews.md](reference/failed-reviews.md). **QA before every Story land:** after the reviewer passes, a runnable Story needs independent QA ([reference/qa.md](reference/qa.md)). A defect stops the land and goes back to the worker. No runnable product: skip QA and say so in the land note. **Machine load:** with testsched installed, read [reference/machine-load.md](reference/machine-load.md) before dispatch.
 
 **After a Story lands:** remove the worktree, then read [reference/after-land.md](reference/after-land.md).
 
@@ -129,7 +132,7 @@ Check the [active worker routing mode](reference/models.md) before selecting any
 
 Before parking an Owner ask or acting on an answer, read [reference/asks.md](reference/asks.md). For an operational block that needs an Orchestrator decision, note the blocker, evidence and proposed action in the ledger.
 
-In T3, the [adapter's](../flowstate/adapters/t3.md) `ask` and `answer` steps apply only to Owner decisions and mandatory approvals. Use its `orchestrator-report` path for tactical blocks and review ceilings. Use the terminal handoff when ending an assigned run that needs an Orchestrator decision.
+In T3, the [adapter's](../flowstate/adapters/t3.md) `ask` and `answer` steps apply only to Owner decisions and mandatory approvals. Use its `orchestrator-report` path for tactical blocks and scope narrowed after two failed review rounds. Use the terminal handoff when ending an assigned run that needs an Orchestrator decision.
 
 Launched Leads: where the global instructions point to the local [reply guard](reference/adapters/lead-reply-guard.md), read it when parking an ask or handling a guard warning.
 

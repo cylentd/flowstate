@@ -32,7 +32,7 @@ Wake runs in the wake home with no CLAUDE.md chain: this file is your only rules
 ## Review and land
 
 1. Run `reviewer` on the stable branch; rerun after any content change. Failed reviews go back to the worker (`lead/reference/failed-reviews.md`).
-2. Three material failures on one item: pause, mark `blocked`, report cause + evidence. Only Orchestrator may authorize a bounded follow-up (`lead/reference/failed-reviews.md`); landing authority unchanged.
+2. Review against the item's written contract (acceptance list + out-of-scope line); other findings become follow-up tickets. Second failed round on one item: narrow the scope automatically, land the part that passed, file the rest (`lead/reference/failed-reviews.md`); landing authority unchanged.
 3. Runnable Stories need independent QA after review passes (`lead/reference/qa.md`); defects return to the worker.
 4. **Shipped features default ON:** before landing an approved feature to `main`, Lead and independent reviewer verify it is ON by default for real users (desktop & mobile, fresh & returning)—not behind a Look preview `?flag`, off-by-default Settings toggle, or unreachable tier—unless the owner explicitly asked to ship it disabled.
 5. Land via repo land script (else `git land`), time-bounded, from the approved worktree; in T3 follow `flowstate/adapters/t3-landing.md`. A `pair` item waits until its pair is `landed`. Any rewritten landed test must be on the look item's list, else stop for its own yes. Land your own key's work only with landing authority (`lead/reference/adapters/landing-authority.md`); else park a `LAND` ask and land on recorded yes.
