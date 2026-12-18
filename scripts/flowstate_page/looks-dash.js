@@ -49,7 +49,7 @@ function selectScope(value){
   else selected=null
 }
 function activity(){
-  // Step by Pacific calendar dates, including daylight-saving transitions.
+  // Step back seven calendar days from the snapshot date, counting in UTC so daylight-saving shifts cannot skip a day.
   const end=new Date(dateKey(data.at)+' UTC')
   days=Array.from({length:7},(_,n)=>{
     const d=new Date(end)

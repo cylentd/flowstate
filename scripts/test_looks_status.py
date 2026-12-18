@@ -47,6 +47,8 @@ def home(tmp_path, monkeypatch, profile):
     """test_looks_api's fake HOME with one project `game` declaring scopes brawl and valley."""
     (tmp_path / "Projects").mkdir()
     (tmp_path / "Github").mkdir()
+    (tmp_path / ".flowstate").mkdir()
+    (tmp_path / ".flowstate" / "public-repos.json").write_text('["game"]', encoding="utf-8")
     (tmp_path / "store").mkdir()
     monkeypatch.setenv("AGENT_CONDUCTOR_DIR", str(tmp_path / "store"))
     monkeypatch.setattr(looks_api, "HOME_DIR", str(tmp_path))
