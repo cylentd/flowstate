@@ -115,7 +115,11 @@ def test_a_listed_folder_shaped_like_a_label_cannot_collide_with_one(tmp_path, m
     assert known["repo 3"] != "repo 3"
 
 
-@pytest.mark.parametrize("name", ["repo 2", "repo  2", "repo\t2"], ids=["nbsp", "two-spaces", "tab"])
+def test_a_tab_spelled_label_matches_the_label_shape():
+    assert looks_public.LABEL_SHAPE.fullmatch("repo\t2")  # no folder: a tab is not a legal name on Windows
+
+
+@pytest.mark.parametrize("name", ["repo 2", "repo  2"], ids=["nbsp", "two-spaces"])
 def test_a_listed_folder_with_a_label_look_alike_spelling_is_published_as_a_neutral_label(tmp_path, monkeypatch, name):
     home = make_home(tmp_path, [name])
     (home / "Github" / name).mkdir()

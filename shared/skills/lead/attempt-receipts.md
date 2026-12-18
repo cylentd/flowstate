@@ -25,7 +25,7 @@ Use this when the worker runs on a linked host, such as the Mac, and cannot reac
 
 **Trust boundary.** Neither document authenticates itself. The PC Lead reads the environment, the worker thread and that thread's checkout path from host thread metadata (host-specific steps: [T3 remote receipts](reference/adapters/t3-remote-receipts.md)), never from the receipt or the worker's prose. `attempt-remote-import` compares the receipt with those three values as exact strings. From Git Bash, import also accepts the `cygpath -m` spelling of a POSIX checkout path, so no `MSYS_NO_PATHCONV` is needed. `--environment` at assign records the intended host. The brief names the scope and the assigned checkout; the worker takes `--scope` and `--assigned-checkout` from the brief, not from the assignment JSON or its current folder.
 
-**Launch IDs.** Run `attempt-remote-assign` from the requesting Lead's session so the PC records its thread ID, and dispatch the worker from that same session. For an `mcp:launch:` worker, append `--delegated-from LEAD_THREAD_ID` to the import command, taking the ID from host thread metadata. Import requires an exact match with the recorded requester, including after Lead rotation. Start a new attempt if the assignment has no recorded requester. If the host cannot isolate a linked worker at dispatch, follow the worktree handoff in the host-specific steps.
+**Launch IDs.** Run `attempt-remote-assign` from the requesting Lead's session so the PC records its thread ID, and dispatch the worker from that same session. For an `mcp:launch:` worker or a plain `mcp:<uuid>` worker, the delegator is required: append `--delegated-from LEAD_THREAD_ID` to the import command, taking the ID from host thread metadata. Import requires an exact match with the recorded requester, including after Lead rotation. Start a new attempt if the assignment has no recorded requester. If the host cannot isolate a linked worker at dispatch, follow the worktree handoff in the host-specific steps.
 
 **Before dispatch on the Mac.** Run this from the Flowstate checkout with `repo` set to the
 absolute path of the Mac checkout that will supply the worker's starting revision. Its configured
@@ -60,7 +60,7 @@ The only exception is the approved pilot below.
 attempt-remote-import ID --receipt R.json --environment ENV --thread T --checkout-path P
 ```
 
-- **Worker session.** Both worker commands accept delegated-task IDs and `mcp:launch:` IDs. They never read or write a ledger.
+- **Worker session.** Both worker commands accept delegated-task IDs, `mcp:launch:` IDs and plain `mcp:<uuid>` IDs (lowercase hex). They never read or write a ledger.
 - **Worker folders.** `DIR`, `A.json` and `R.txt` live outside the checkout. The checkout is a registered worktree, not the host's main checkout.
 - **Path spelling.** `PATH` is absolute, spelled as T3 reports the thread's worktree. The receipt returns that spelling and import compares it unchanged.
 - **Report.** UTF-8 text, not blank; the first 15 lines are kept, up to 4000 characters. The escaped receipt must also fit 16 KiB, so non-ASCII text fits less. A refused report does not spend the delivery: fix it and deliver again.

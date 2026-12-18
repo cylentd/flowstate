@@ -217,8 +217,9 @@ def test_1942_a_plain_mcp_thread_id_checks_in_and_delivers(assigned):
     assert assigned.sent()["thread"] == PLAIN_MCP
 
 
-@pytest.mark.parametrize("thread", ["mcp:", "mcp:not-a-uuid", "MCP:" + PLAIN_MCP.removeprefix("mcp:"), PLAIN_MCP + "-x"],
-                         ids=["empty", "not-a-uuid", "case", "longer"])
+@pytest.mark.parametrize("thread", ["mcp:", "mcp:not-a-uuid", "MCP:" + PLAIN_MCP.removeprefix("mcp:"), PLAIN_MCP + "-x",
+                                    "mcp:" + PLAIN_MCP.removeprefix("mcp:").upper()],
+                         ids=["empty", "not-a-uuid", "case", "longer", "upper-hex"])
 def test_1942_a_near_miss_mcp_thread_id_is_still_refused(assigned, thread):
     refused = assigned.check(thread=thread)
 
@@ -251,6 +252,26 @@ def test_ac2_launch_import_requires_matching_delegator(launched_receipt, delegat
 
     assert done.returncode == 2 and "--delegated-from must match" in done.stderr, done.stderr
     assert launched_receipt.ledger().read_bytes() == before
+
+
+@pytest.mark.parametrize("delegated_from", [None, "", SUCCESSOR], ids=["missing", "empty", "different"])
+def test_1942_plain_mcp_import_requires_matching_delegator(launched_receipt, delegated_from):
+    launched_receipt.receipt.write_text(json.dumps(dict(launched_receipt.sent(), thread=PLAIN_MCP)), encoding="utf-8")
+    before = launched_receipt.ledger().read_bytes()
+
+    done = launched_receipt.import_receipt(thread=PLAIN_MCP, delegated_from=delegated_from, caller=SUCCESSOR)
+
+    assert done.returncode == 2 and "--delegated-from must match" in done.stderr, done.stderr
+    assert launched_receipt.ledger().read_bytes() == before
+
+
+def test_1942_plain_mcp_import_accepts_the_recorded_requester(launched_receipt):
+    launched_receipt.receipt.write_text(json.dumps(dict(launched_receipt.sent(), thread=PLAIN_MCP)), encoding="utf-8")
+
+    done = launched_receipt.import_receipt(thread=PLAIN_MCP, delegated_from=REQUESTER, caller=SUCCESSOR)
+
+    assert done.returncode == 0, done.stderr
+    assert launched_receipt.row()["delivered_thread"] == PLAIN_MCP
 
 
 def test_ac2_legacy_assignment_cannot_import_launched_worker(launched_receipt):
