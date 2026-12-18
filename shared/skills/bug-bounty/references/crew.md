@@ -14,6 +14,19 @@ A finder hunts one lens and returns findings as JSON. It never files an issue an
 
 A project picks its own lenses. Name each finder (`finder`) so triage can score its false-positive rate.
 
+## Blind discovery (`bounty.py discover`)
+
+The built-in finder. It walks the journeys of a journey map (`adapter.md`) with real touch input, runs two generic detectors, then replays each finding twice in fresh contexts.
+
+| Detector | Finds | Default priority |
+|---|---|---|
+| `partial-cover` | An element partly covering a control | P2; P1 on a `main_route` journey |
+| `input-intercepted` | The point where the move input starts is taken by another element | P1 |
+
+Findings carry finder `journey:<id>`, source `blind-journey`, seed `empty-storage`, method `deterministic`. Detector priorities are defaults; the Lead sets the final priority. One covering element yields one finding per covered control, so triage may group them.
+
+`--scope nightly` runs every journey. `--scope changed` runs the journeys the impact map selects, or a bounded critical set when impact is unknown. Without a map a provisional first-visit journey runs. `coverage.json` records per journey `runtime_s`, `model_cost`, `findings`, walk `notes` and `uncovered`, plus totals and any gaps. A budget limit stops the run and says so.
+
 ## Finding shape
 
 ```json
@@ -36,7 +49,7 @@ A project picks its own lenses. Name each finder (`finder`) so triage can score 
 
 - The screens to cover (from `bounty.py impact`) and the budget (`max_runs`, `max_seconds`, `max_findings`).
 - The evidence-pack rule: every finding carries a boxed capture, measured facts, repro steps from empty storage with seed and viewport, and a clip when the bug needs input or motion.
-- Browser rules of the project (fresh context, muted).
+- Browser rules of the project (an adapter's `launcher`, fresh context, muted).
 - Stop at the budget and report incomplete coverage.
 - Out of scope: filing, fixing, dispatching.
 
