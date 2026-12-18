@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Flowstate</title>
-<link rel="stylesheet" href="looks.css">
-<link rel="stylesheet" href="looks-usage.css">
-<link rel="stylesheet" href="looks-dashboard.css">
+<link rel="stylesheet" href="looks.css" data-questions>
+<link rel="stylesheet" href="looks-dash.css" media="not all" data-dash>
+<link rel="stylesheet" href="looks-dash-phone.css" media="not all" data-dash>
+<link rel="stylesheet" href="looks-dash-live.css" media="not all" data-dash>
 </head>
 <body data-view="questions">
 <header class="top">
@@ -37,22 +38,10 @@
   </aside>
 </main>
 
-<main class="desk" id="dashboard" tabindex="-1"></main>
-
-<main class="status-view" id="status" tabindex="-1">
-  <section class="owner-decisions" aria-labelledby="owner-heading">
-    <h1 id="owner-heading">Owner decisions</h1>
-    <div id="owner-list" aria-live="polite"></div>
-  </section>
-  <details class="usage" id="token-usage">
-    <summary>Token usage</summary>
-    <div id="usage-content"></div>
-  </details>
-  <div id="status-work" aria-live="polite"></div>
-  <footer class="status-evidence">
-    <a class="ask" href="https://github.com/cylentd/flowstate/tree/main/examples/monitoring">Historical frozen-test review</a>
-  </footer>
-</main>
+<div id="dash" hidden>
+  <div id="app"></div>
+  <dialog aria-labelledby="preview"></dialog>
+</div>
 
 <div class="cart" id="cart" hidden>
   <p class="cart-text" id="cart-text" aria-live="polite"></p>
@@ -79,9 +68,9 @@
 <script src="looks-util.js"></script>
 <script src="looks-cart.js"></script>
 <script src="looks-viewer.js"></script>
+<script src="looks-dash-model.js"></script>
+<script src="looks-dash-views.js"></script>
+<script src="looks-dash.js"></script>
 <script src="looks.js"></script>
-<script src="looks-status.js"></script>
-<script src="looks-usage.js"></script>
-<script src="looks-dashboard.js"></script>
 </body>
 </html>

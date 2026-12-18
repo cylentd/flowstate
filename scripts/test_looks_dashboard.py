@@ -19,32 +19,9 @@ from looks_browser_fixture import FIXTURE_ORIGIN, fixture_page, launch_fixture_b
 sys.path.insert(0, api_tests.HERE)
 import looks_api  # noqa: E402
 import looks_dashboard  # noqa: E402
-import looks_status  # noqa: E402
 from devserver import CODE_FILES  # noqa: E402
 
 NOW = datetime(2026, 12, 4, 18, 0, 0, tzinfo=timezone.utc)
-EMPTY_QB_WINDOW = {
-    "total_runs": 0, "recorded_token_runs": 0, "unknown_token_runs": 0, "total_recorded_tokens": None,
-    "token_coverage": None, "by_provider_model": [], "by_stage": [],
-    "runs_per_landed_story": {"value": None, "runs": 0, "verified_landed_stories": 0, "undated_landed_stories": 0},
-    "rework": {"count": 0, "sample_count": 0, "unknown_count": 0, "rate": None},
-    "failure": {"count": 0, "sample_count": 0, "unknown_count": 0, "rate": None}, "warnings": [],
-}
-EMPTY_DASHBOARD = {
-    "generated": "2026-12-04T18:00:00Z", "lead_keys": [], "key_names": {}, "goal_labels": {},
-    "blocker_details": {}, "daily_throughput": [], "previous_week": None,
-    "metrics": {
-        "incomplete_item_count": 0, "goals": {}, "launch_blockers": [], "concurrency": {},
-        "throughput": {"day": {"verified_count": 0, "count": None}, "week": {"verified_count": 0, "count": None},
-                       "story_count": 0, "dated_landed_count": 0, "undated_landed_count": 0},
-        "cycle": {"story_count": 0, "stage_sample_counts": {}, "stories": []},
-        "review": {"first_pass": {"count": 0, "sample_count": 0, "unknown_count": 0, "rate": None},
-                   "rework": {"count": 0, "sample_count": 0, "unknown_count": 0, "rate": None}},
-    },
-    "quota_burn": {"24h": EMPTY_QB_WINDOW, "7d": EMPTY_QB_WINDOW},
-}
-
-
 def stamp(hours_ago):
     return (NOW - timedelta(hours=hours_ago)).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -165,7 +142,7 @@ def test_AC_1308_1_dashboard_metrics_joins_goals_and_throughput(verdict_ledger):
     assert metrics["throughput"]["day"]["count"] is None
     assert metrics["goals"]["calendar"]["goal-10"]["scope_count"] == 4
     assert metrics["launch_blockers"] == [{"key": "calendar", "item_id": 42, "category": "approval"}]
-    assert payload["blocker_details"]["42"] == {"label": "Pick starting week?", "href": "#42"}
+    assert "Pick starting week?" not in json.dumps(payload)
 
 
 def test_AC_1308_1_exact_head_verdict_join_ignores_panel_and_out_of_window(verdict_ledger):
@@ -201,7 +178,7 @@ def test_AC_1308_1_absent_denominators_and_unknown_tokens_never_fabricate_zeros(
     assert (qb24["rework"]["rate"], qb24["failure"]["rate"]) == (None, None)
 
 
-def test_AC_1308_1_dashboard_redacts_private_fields_and_enforces_trusted_origin(dash_home):
+def test_AC_1308_1_dashboard_omits_private_fields_and_enforces_trusted_origin(dash_home):
     items = [
         item(10, kind="goal", state="running", title="Ship C:/Users/Private/secret.md"),
         item(42, state="needs-david", title="PRIVATE_TITLE", question="PRIVATE_QUESTION", note="PRIVATE_NOTE"),
@@ -209,57 +186,26 @@ def test_AC_1308_1_dashboard_redacts_private_fields_and_enforces_trusted_origin(
     write_ledger(dash_home, items)
     serialized = json.dumps(looks_dashboard.build_dashboard(NOW, verdicts=[]))
     assert not any(secret in serialized for secret in ("PRIVATE_TITLE", "PRIVATE_QUESTION", "PRIVATE_NOTE", "C:/Users/Private"))
-    handler = Mock(path="/__looks/dashboard", headers={"Host": "foreign.invalid"}, command="GET", wfile=BytesIO())
+    handler = Mock(path="/__looks/live", headers={"Host": "foreign.invalid"}, command="GET", wfile=BytesIO())
     looks_api.handle(handler, "GET")
     assert handler.send_response.call_args.args[0] == 403
-
-
-def test_AC_1308_2_lead_status_lists_workers_queue_depth_recent_landings_and_holds(dash_home):
-    items = [
-        item(1, state="running", title="Week view"), item(2, state="queued", title="Queued item"),
-        item(3, state="landed", title="Keyboard shortcuts in C:/Users/priv/a.py", landed_at=stamp(1)),
-        item(4, state="landed", title="Undated landing"),
-        item(5, state="needs-david", status_summary={"question": "Approve week start?"}),
-    ]
-    attempts = {"open-1": attempt(1, "build", 2, None, outcome="open"), "closed-1": attempt(3, "build", 5, 4)}
-    write_ledger(dash_home, items, attempts, {"calendar": {"session": "s1", "seen": stamp(0.5)}})
-    status = looks_status.build_status(NOW)
-    cal = next(b for p in status["projects"] for b in p["keys"] if b["key"] == "calendar")
-    assert (cal["active_workers"], cal["queued_count"], cal["next_ask"]["id"]) == (1, 1, 5)
-    assert [r["id"] for r in status["recent_landings"]] == [3]
-    assert "C:/Users" not in status["recent_landings"][0]["title"]
 
 
 def test_AC_1308_3_packaged_devserver_serves_dashboard(packaged_dashboard):
     script = (
         "import json, sys; from types import SimpleNamespace; sys.path.insert(0, sys.argv[1]); import looks_api; "
-        "looks_api.send_json = lambda h, c, p: print(json.dumps([c, 'quota_burn' in p, p['metrics']['throughput']['dated_landed_count']])); "
-        "looks_api.handle(SimpleNamespace(path='/__looks/dashboard', headers={'Host': 'localhost'}), 'GET')"
+        "looks_api.send_json = lambda h, c, p: print(json.dumps([c, [i['id'] for i in p['items']]])); "
+        "looks_api.handle(SimpleNamespace(path='/__looks/snapshot', headers={'Host': 'localhost'}), 'GET')"
     )
     result = subprocess.run([sys.executable, "-I", "-c", script, str(packaged_dashboard)],
                             capture_output=True, text=True, timeout=15, check=False)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [200, True, 1]
+    assert json.loads(result.stdout) == [200, [1]]
 
 
 # --- Offline Browser / Playwright Integration Tests --------------------------------------------
 
 
-DASHBOARD_FIXTURE = json.loads(
-    (Path(__file__).with_name("flowstate_page") / "dashboard-fixture.json").read_text(encoding="utf-8")
-)
-STATUS_FIXTURE = {
-    "generated": "2026-12-04T18:00:00Z", "stale_hours": 3,
-    "decisions": [{"id": 42, "question": "Pick the starting week for Calendar?"}],
-    "recent_landings": [{"id": 101, "key": "calendar", "name": "Calendar", "title": "Keyboard shortcuts", "landed_at": "2026-12-04T15:40:00Z"}],
-    "projects": [{"project": "fieldnotes", "keys": [{
-        "key": "calendar", "name": "Calendar", "slot": 1, "lead": {"state": "live", "seen_hours": 0.2},
-        "active_workers": 2, "queued_count": 3,
-        "running": [{"id": 12, "title": "Week navigation", "state": "running", "blocker": "", "stale": False}],
-        "next_ask": {"id": 42, "title": "Pick the starting week for Calendar?", "waiting": 1, "href": "#42"},
-        "flags": [], "quiet": False,
-    }]}],
-}
 QUESTIONS_FIXTURE = {
     "generated": "2026-12-04T18:00:00Z",
     "open": [{
@@ -272,14 +218,6 @@ QUESTIONS_FIXTURE = {
     }],
     "answered": [],
 }
-USAGE_FIXTURE = {
-    "from_time": "2026-12-03T18:00:00Z", "through": "2026-12-04T18:00:00Z", "native_status": "ready",
-    "hourly": [{"hour": "2026-12-04T17:00:00Z", "provider": "codex", "model": "gpt-6.2-sol", "stage": "build",
-                "input": 5000, "cache_read": 45000, "cache_write": 0, "output": 1000}],
-    "outliers": [], "recorded_attempts": {"codex": 5}, "unknown_attempts": {"codex": 1}, "quota_points": None,
-}
-
-
 @pytest.fixture
 def app_page():  # shape: allow offline browser lifetime and fixture routes
     from playwright.sync_api import sync_playwright
@@ -287,44 +225,9 @@ def app_page():  # shape: allow offline browser lifetime and fixture routes
         with launch_fixture_browser(playwright) as browser:
             with fixture_page(browser, viewport={"width": 1280, "height": 900}) as page:
                 page.route(FIXTURE_ORIGIN + "/__looks/api", lambda r: r.fulfill(json=QUESTIONS_FIXTURE))
-                page.route(FIXTURE_ORIGIN + "/__looks/status", lambda r: r.fulfill(json=STATUS_FIXTURE))
-                page.route(FIXTURE_ORIGIN + "/__looks/dashboard", lambda r: r.fulfill(json=DASHBOARD_FIXTURE))
-                page.route(FIXTURE_ORIGIN + "/__looks/usage", lambda r: r.fulfill(json=USAGE_FIXTURE))
+                page.route(FIXTURE_ORIGIN + "/__looks/snapshot", lambda r: r.abort())
                 serve_assets(page, FIXTURE_ORIGIN + "/flowstate/")
                 yield page
-
-
-def test_AC_1308_1_three_tabs_default_questions_and_legacy_status_query(app_page):  # shape: allow browser journey
-    from playwright.sync_api import expect
-    page = app_page
-    page.goto(FIXTURE_ORIGIN + "/flowstate/index.html#42")
-    expect(page.locator("body")).to_have_attribute("data-view", "questions")
-    expect(page.get_by_role("heading", name="Starting week for Calendar")).to_be_visible()
-    page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=status")
-    expect(page.locator("body")).to_have_attribute("data-view", "status")
-    expect(page.locator("#status").get_by_text("2 active workers · 3 queued")).to_be_visible()
-    expect(page.locator("#status").get_by_text("Calendar · Keyboard shortcuts")).to_be_visible()
-    page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=dashboard")
-    expect(page.locator("body")).to_have_attribute("data-view", "dashboard")
-
-
-@pytest.mark.parametrize("width,height", [(390, 844), (1280, 900)], ids=["phone", "desktop"])
-def test_AC_1308_1_project_dashboard_renders_quota_burn_metrics_and_blockers(app_page, width, height):  # shape: allow responsive journey
-    from playwright.sync_api import expect
-    page = app_page
-    page.set_viewport_size({"width": width, "height": height})
-    page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=dashboard")
-    dash = page.locator("#dashboard")
-    expect(dash.get_by_role("heading", name="Quota & Burn")).to_be_visible()
-    expect(dash.get_by_text("Rework rate is 33% (>25%).")).to_be_visible()
-    expect(dash.get_by_text("24h native telemetry:")).to_be_visible()
-    expect(dash.get_by_role("heading", name="Goals burn-up")).to_be_visible()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    dash.get_by_role("button", name="7d").click()
-    expect(dash.get_by_text("Runs (7d)")).to_be_visible()
-    dash.get_by_role("link", name="Pick the starting week for Calendar?").click()
-    expect(page.locator("body")).to_have_attribute("data-view", "questions")
-    expect(page.get_by_role("heading", name="Starting week for Calendar")).to_be_visible()
 
 
 def test_AC_1308_2_draft_survives_tab_switch_and_hidden_shortcut_cannot_send(app_page):  # shape: allow browser journey
@@ -339,26 +242,11 @@ def test_AC_1308_2_draft_survives_tab_switch_and_hidden_shortcut_cannot_send(app
     page.get_by_role("button", name="Project Dashboard").click()
     expect(page.locator("#cart")).to_be_hidden()
     page.keyboard.press("Control+Enter")
-    page.get_by_role("button", name="Lead Status").click()
+    page.get_by_role("link", name="Lead Status").click()
     page.keyboard.press("Control+Enter")
     assert posted == []
-    page.get_by_role("button", name="Questions").click()
+    page.get_by_role("link", name="Questions").click()
     expect(choice).to_have_attribute("aria-pressed", "true")
-
-
-def test_AC_1308_3_dashboard_handles_empty_and_unavailable_states(app_page):
-    from playwright.sync_api import expect
-    page = app_page
-    page.unroute(FIXTURE_ORIGIN + "/__looks/dashboard")
-    page.route(FIXTURE_ORIGIN + "/__looks/dashboard", lambda r: r.fulfill(json=EMPTY_DASHBOARD))
-    page.route(FIXTURE_ORIGIN + "/__looks/dashboard", lambda r: r.abort(), times=1)
-    page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=dashboard")
-    dash = page.locator("#dashboard")
-    expect(dash.get_by_text("Project metrics are currently unavailable.")).to_be_visible()
-    dash.get_by_role("button", name="Retry").click()
-    expect(dash.get_by_text("No goals recorded in the ledger.")).to_be_visible()
-    expect(dash.get_by_text("No launch blockers.")).to_be_visible()
-    expect(dash.get_by_text("No runs recorded in the last 24h.")).to_be_visible()
 
 
 # --- #1436 AC2, AC3, AC4: Real landings, Antigravity tokens, and Dashboard de-clutter -----------
@@ -389,25 +277,6 @@ def ag_token_home(dash_home):
     return dash_home
 
 
-@pytest.fixture()
-def declutter_page(app_page):
-    dash = json.loads(json.dumps(DASHBOARD_FIXTURE))
-    dash["key_names"].update({"dead-a": "Dead A", "dead-b": "Dead B"})
-    dead = {"average_workers": None, "peak_workers": 0, "sample_count": 0, "unmeasured_attempt_count": 0}
-    dash["metrics"]["concurrency"] = {
-        "calendar": {"average_workers": 1.25, "peak_workers": 3, "sample_count": 10, "unmeasured_attempt_count": 0},
-        "dead-a": dead, "dead-b": dead,
-    }
-    usage = json.loads(json.dumps(USAGE_FIXTURE))
-    usage["hourly"].append({"hour": "2026-12-04T17:00:00Z", "provider": "antigravity", "model": "gemini-4-neon",
-                            "stage": "build", "input": 10000, "cache_read": 90000, "cache_write": 0, "output": 2000})
-    app_page.unroute(FIXTURE_ORIGIN + "/__looks/dashboard")
-    app_page.unroute(FIXTURE_ORIGIN + "/__looks/usage")
-    app_page.route(FIXTURE_ORIGIN + "/__looks/dashboard", lambda r: r.fulfill(json=dash))
-    app_page.route(FIXTURE_ORIGIN + "/__looks/usage", lambda r: r.fulfill(json=usage))
-    return app_page
-
-
 def test_AC_1436_2_landed_items_without_landed_at_use_updated_and_populate_cycle_and_throughput(dash_home):
     items = [item(201, state="landed", updated=stamp(3)), item(202, state="landed", updated=stamp(28)),
              item(203, state="landed", updated="")]
@@ -424,13 +293,3 @@ def test_AC_1436_3_quota_burn_resolves_antigravity_tokens_from_t3_store(ag_token
     qb24 = looks_dashboard.build_dashboard(NOW, verdicts=[])["quota_burn"]["24h"]
     assert (qb24["recorded_token_runs"], qb24["total_recorded_tokens"]) == (1, 62000)
     assert (qb24["by_provider_model"][0]["provider"], qb24["by_provider_model"][0]["recorded_tokens"]) == ("antigravity", 62000)
-
-
-def test_AC_1436_4_dashboard_folds_inactive_unavailable_repos_and_shows_antigravity_native(declutter_page):
-    from playwright.sync_api import expect
-    declutter_page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=dashboard")
-    dash = declutter_page.locator("#dashboard")
-    expect(dash.locator(".qb-native")).to_contain_text("Antigravity")
-    expect(dash.locator(".inactive-repos summary")).to_contain_text("Inactive repos (2)")
-    expect(dash.locator(".inactive-repos")).not_to_have_attribute("open", "")
-    expect(dash.get_by_text("Dead A")).to_be_hidden()

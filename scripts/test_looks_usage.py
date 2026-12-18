@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import pytest
 
 from test_looks_api import home  # noqa: F401
-from test_looks_status import page  # noqa: F401
 
 
 NOW = datetime(2026, 12, 4, 7, 30, tzinfo=timezone.utc)
@@ -131,67 +130,6 @@ def test_archived_rollouts_fill_the_window_without_recounting_an_active_copy(tmp
 
     samples = list(looks_usage.native_samples(tmp_path, NOW, {}, {}))
     assert sorted((sample.input, sample.output) for sample in samples) == [(5, 1), (10, 2)]
-
-
-def test_status_usage_filters_the_chart_and_displays_unknown_receipts(page):
-    from playwright.sync_api import expect
-    from looks_browser_fixture import FIXTURE_ORIGIN
-
-    row = dict(hour=HOUR, provider="codex", model="codex-model", stage=None, input=5, cache_read=20,
-               cache_write=0, output=2)
-    claude = dict(row, provider="claude", model="claude-model", stage="build", cache_read=90)
-    data = dict(from_time=BEFORE, through=NOW.isoformat(), hourly=[row, claude], outliers=[],
-                unknown_attempts={"codex": 2}, quota_points=None)
-    page.route(FIXTURE_ORIGIN + "/__looks/usage", lambda route: route.fulfill(json=data))
-    page.get_by_role("button", name="Status").click()
-    page.get_by_text("Token usage", exact=True).click()
-    page.get_by_label("Provider").select_option("codex")
-    expect(page.get_by_role("img", name="Hourly token usage")).to_be_visible()
-    expect(page.get_by_text("2 closed Codex attempts have no token count.")).to_be_visible()
-    expect(page.locator(".usage-hour").last).to_have_attribute("title", "Dec 4, 07:00 UTC · 27 tokens")
-
-
-@pytest.fixture
-def cache_heavy_chart(page):
-    from looks_browser_fixture import FIXTURE_ORIGIN
-
-    codex = dict(hour=HOUR, provider="codex", model="codex-model", stage="build", input=30_000_000,
-                 cache_read=1_470_000_000, cache_write=0, output=0)
-    prior = dict(codex, hour="2026-12-04T06:00:00Z", input=20_000_000, cache_read=980_000_000)
-    claude = dict(codex, provider="claude", model="claude-model", input=500_000_000, cache_read=0)
-    receipts = [dict(attempt=f"sample-{n}", provider="codex", model="codex-model", stage="build", tokens=20)
-                for n in range(4)]
-    data = dict(from_time=BEFORE, through=NOW.isoformat(), hourly=[codex, prior, claude], outliers=receipts,
-                recorded_attempts={"codex": 4}, unknown_attempts={"codex": 2}, quota_points=None)
-    page.route(FIXTURE_ORIGIN + "/__looks/usage", lambda route: route.fulfill(json=data))
-    page.get_by_role("button", name="Status").click()
-    page.get_by_text("Token usage", exact=True).click()
-    return page
-
-
-@pytest.mark.parametrize("width", [390, 1440], ids=["phone", "desktop"])
-def test_cache_heavy_codex_bar_renders_on_the_same_scale_after_filtering(cache_heavy_chart, width, record_property):
-    page = cache_heavy_chart
-    page.set_viewport_size({"width": width, "height": 900})
-    cache = page.locator(".usage-hour .usage-cache_read").last
-    height = page.locator(".usage-hour").last.bounding_box()["height"]
-    before = cache.bounding_box()["height"]
-    page.get_by_label("Provider").select_option("codex")
-    after = cache.bounding_box()["height"]
-    record_property("bar_geometry_px", f"plot={height} cache_before={before} cache_after={after}")
-
-    assert before / height == pytest.approx(0.735, abs=0.005)
-    assert after == pytest.approx(before, abs=0.5)
-
-
-def test_selected_total_and_cache_split_are_distinct_from_receipt_coverage(cache_heavy_chart):
-    from playwright.sync_api import expect
-
-    page = cache_heavy_chart
-    page.get_by_label("Provider").select_option("codex")
-    expect(page.get_by_text("2,500,000,000 tokens", exact=True)).to_be_visible()
-    expect(page.get_by_text("Cache read 2,450,000,000 (98%)", exact=True)).to_be_visible()
-    expect(page.get_by_text("4 of 6 closed Codex attempts have a token count.", exact=True)).to_be_visible()
 
 
 @pytest.fixture
@@ -353,21 +291,6 @@ def test_AC_1316_3_untrusted_host_cannot_read_usage(usage_get):
     assert usage_get("foreign.invalid") == (403, {"ok": False, "error": "untrusted host or origin"})
 
 
-def test_AC_1316_3_status_usage_polls_pending_then_shows_ready_empty(page):
-    from playwright.sync_api import expect
-    from looks_browser_fixture import FIXTURE_ORIGIN
-
-    data = dict(from_time=BEFORE, through=NOW.isoformat(), hourly=[], outliers=[], unknown_attempts={})
-    url = FIXTURE_ORIGIN + "/__looks/usage"
-    page.route(url, lambda route: route.fulfill(json=dict(data, native_status="ready")))
-    page.route(url, lambda route: route.fulfill(json=dict(data, native_status="pending")), times=1)
-    page.get_by_role("button", name="Status").click()
-    page.get_by_text("Token usage", exact=True).click()
-
-    expect(page.get_by_text("Reading local token usage…")).to_be_visible()
-    expect(page.get_by_text("No usage recorded for this selection.")).to_be_visible()
-
-
 def test_unchanged_rollout_recovers_after_transient_open_error(tmp_path, monkeypatch):
     from pathlib import Path
     from unittest.mock import Mock
@@ -383,22 +306,6 @@ def test_unchanged_rollout_recovers_after_transient_open_error(tmp_path, monkeyp
     recovered = list(read_files([path], cutoff, read_codex, first, {}))
     assert (missing, [sample.input for sample in recovered]) == ([], [10])
 
-
-
-def test_usage_poll_stops_when_questions_hide_status(page):
-    from playwright.sync_api import expect
-    from looks_browser_fixture import FIXTURE_ORIGIN
-
-    requests = []
-    data = dict(from_time=BEFORE, through=NOW.isoformat(), hourly=[], outliers=[], unknown_attempts={}, native_status="pending")
-    page.route(FIXTURE_ORIGIN + "/__looks/usage", lambda route: (requests.append(route.request), route.fulfill(json=data)))
-    page.clock.install()
-    page.get_by_role("button", name="Status").click()
-    page.get_by_text("Token usage", exact=True).click()
-    expect(page.get_by_role("heading", name="Hourly tokens")).to_be_visible()
-    page.get_by_role("button", name="Questions").click()
-    page.clock.run_for(1500)
-    assert len(requests) == 1
 
 
 def test_AC_1436_3_antigravity_transcripts_feed_hourly_usage_and_deduplicate_steps(tmp_path, monkeypatch):

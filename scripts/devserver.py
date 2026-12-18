@@ -44,7 +44,7 @@ STARTED = time.strftime("%Y-%m-%d %H:%M:%S")
 # devserver.ps1 compares this with the repo copy's hash and restarts the server when they differ,
 # so a change landed on main reaches the running server within one job interval.
 # The hash covers every file the server runs from, in this order; devserver.ps1 hashes the same list.
-CODE_FILES = ("devserver.py", "looks_api.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py")
+CODE_FILES = ("devserver.py", "looks_api.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py", "looks_public.py")
 VERSION_LEN = 12
 
 

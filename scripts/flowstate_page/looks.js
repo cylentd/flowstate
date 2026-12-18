@@ -30,6 +30,8 @@
     pointList } = window.Looks;
   const Cart = window.LooksCart;
   const Viewer = window.LooksViewer;
+  // The dashboard views (body data-view) may hold no free text, so this view reads and draws only while it shows.
+  const onQuestions = () => (document.body.dataset.view || "questions") === "questions";
   function draftOf(i) { return state.drafts[i.id] || null; }
   function saveSkips() { sessionStorage.setItem(SKIP_KEY, JSON.stringify([...state.skipped])); }
 
@@ -253,6 +255,7 @@
   }
 
   function renderCard() {
+    if (!onQuestions()) return;   // a late image or click must not redraw a blanked view
     const focus = $("focus");
     const item = current();
     if (!item) return renderDone();
@@ -305,15 +308,36 @@
 
   // Opening a skipped card clears its skip, whatever opened it; a card never reads "skipped".
   function render() {
+    if (!onQuestions()) return;
     const c = current();
     if (c && state.skipped.delete(c.id)) saveSkips();
-    writeHash(); renderTop();
+    writeHash(); paint();
+  }
+  // Draw without touching the hash, which a Back or Forward has just set.
+  function paint() {
+    renderTop();
     if (state.selection) {
       $("queue-wrap").hidden = true;
       $("focus").replaceChildren(el("div", { class: "done" }, el("p", {}, state.selection.message)));
       return;
     }
     renderQueue(); renderSent(); renderCard();
+  }
+
+  // Leaving Questions empties everything drawn from its feed; drafts and typed text stay in state.
+  function blank() {
+    Viewer.clear();
+    ["tabs", "games", "count", "focus", "queue-title", "queue", "sent-title", "sent"].forEach((id) => $(id).replaceChildren());
+    ["tabs", "games", "queue-wrap", "cart", "toast"].forEach((id) => { $(id).hidden = true; });
+    document.body.classList.remove("has-cart");
+  }
+  let shown = onQuestions();
+  function viewChanged() {
+    if (shown === onQuestions()) return;
+    shown = !shown;
+    if (!shown) return blank();
+    if (state.loaded) paint();
+    load();
   }
 
   // ---------- navigation ----------
@@ -441,6 +465,7 @@
   // ---------- data ----------
   let latestLoad = 0;
   async function load() {
+    if (!onQuestions()) return;
     const request = ++latestLoad;
     let data;
     try {
@@ -448,7 +473,7 @@
       if (!r.ok) throw new Error(String(r.status));
       data = await r.json();
     } catch (e) {
-      if (request !== latestLoad) return;
+      if (request !== latestLoad || !onQuestions()) return;
       if (state.selection) {
         state.selection.message = `Can't check decision #${state.selection.route.id}. Trying again in a minute.`;
         render();
@@ -457,7 +482,7 @@
       }
       return;
     }
-    if (request === latestLoad) merge(data);
+    if (request === latestLoad && onQuestions()) merge(data);
   }
 
   function merge(data) {
@@ -520,6 +545,7 @@
 
   // ---------- boot ----------
   window.Looks.openStatusDecision = openStatusDecision;
+  window.Looks.viewChanged = viewChanged;
   document.addEventListener("keydown", onKey);
   window.addEventListener("hashchange", () => {
     state.selection = null;

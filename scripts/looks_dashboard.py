@@ -1,18 +1,18 @@
-"""Read-only Project Dashboard data: GET /__looks/dashboard.
+"""Read-only Project Dashboard numbers: review rate, throughput and Quota & Burn.
 
 Combines Flowstate's scoped dashboard_metrics contract (#1306) with exact-head
-verdict joins and 24h / 7d Quota & Burn rollups. Read-only, no model calls,
-and preserves the same redaction boundary as looks_status.py.
+verdict joins and 24h / 7d Quota & Burn rollups. Read-only, no model calls.
+No route serves this payload whole: looks_snapshot reads the review counts from it (#1721).
 """
 import importlib
 import json
 import os
-import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import looks_api
+import looks_public
 import looks_status
 import looks_usage
 
@@ -24,11 +24,10 @@ ONE_WEEK = timedelta(weeks=1)
 MODEL_CONCENTRATION_THRESHOLD = 0.80
 REWORK_WARNING_THRESHOLD = 0.25
 PERCENT = 100
-CANONICAL_STAGES = ("build", "review", "qa", "design")
+CANONICAL_STAGES = looks_public.CANONICAL_STAGES
 FAILED_OUTCOMES = frozenset(("failed", "rejected", "expired", "error"))
 SUCCESS_OUTCOMES = frozenset(("accepted", "passed", "ok"))
 PROVIDER_NAMES = {"codex": "codex", "claudeAgent": "claude", "claude": "claude", "antigravity": "antigravity"}
-_GOAL_SLUG_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
 def _module(name):
@@ -62,18 +61,6 @@ def _normalize_stage(row):
 
 def _token_count(value):
     return type(value) is int and value >= 0
-
-
-def _safe_goal_slug(label, used):
-    cleaned = _GOAL_SLUG_RE.sub("-", str(label).strip()).strip("-._")
-    base = cleaned if cleaned and cleaned[0].isalnum() else f"g-{cleaned or 'goal'}"
-    candidate = base
-    suffix = 2
-    while candidate in used:
-        candidate = f"{base}-{suffix}"
-        suffix += 1
-    used.add(candidate)
-    return candidate
 
 
 def join_review_verdicts(attempts, verdicts, utc_time):
@@ -217,10 +204,8 @@ def _collect_keys(data, scope_for):
 
 
 def _collect_goals(items, scope_for, allowed):
-    """Build goals_by_key and safe display labels without leaking private paths."""
+    """{key: {goal id: selector}}. A goal named in text gets a positional id, never one made from its words."""
     goals_by_key = defaultdict(dict)
-    labels = {}
-    used_slugs = defaultdict(set)
     goal_ids = set()
 
     for item in items or ():
@@ -230,11 +215,8 @@ def _collect_goals(items, scope_for, allowed):
         if key not in allowed:
             continue
         if item.get("kind") == "goal" and type(item.get("id")) is int and item["id"] > 0:
-            gid = f"goal-{item['id']}"
-            goals_by_key[key][gid] = item["id"]
+            goals_by_key[key][f"goal-{item['id']}"] = item["id"]
             goal_ids.add((key, item["id"]))
-            clean_title = looks_status.clean(item.get("title"))
-            labels[f"{key}:{gid}"] = clean_title or f"Goal #{item['id']}"
 
     for item in items or ():
         if not isinstance(item, dict) or item.get("kind") != "epic":
@@ -246,21 +228,15 @@ def _collect_goals(items, scope_for, allowed):
         if type(parent) is int and (key, parent) in goal_ids:
             continue
         goal_str = item.get("goal")
-        if isinstance(goal_str, str) and goal_str.strip():
-            existing = next((gid for gid, sel in goals_by_key[key].items() if sel == goal_str), None)
-            if existing is None:
-                gid = _safe_goal_slug(goal_str, used_slugs[key])
-                goals_by_key[key][gid] = goal_str
-                clean_label = looks_status.clean(goal_str)
-                labels[f"{key}:{gid}"] = clean_label or gid
+        if isinstance(goal_str, str) and goal_str.strip() and goal_str not in goals_by_key[key].values():
+            goals_by_key[key][f"goal-text-{len(goals_by_key[key])}"] = goal_str
 
-    return dict(goals_by_key), labels
+    return dict(goals_by_key)
 
 
 def _collect_blockers(items, scope_for, allowed):
-    """Classify open asks and blocked items as launch blockers with safe display metadata."""
+    """Classify open asks and blocked items as launch blockers."""
     blockers = []
-    details = {}
     for item in items or ():
         if not isinstance(item, dict):
             continue
@@ -270,13 +246,9 @@ def _collect_blockers(items, scope_for, allowed):
             continue
         if looks_api.is_open(item):
             blockers.append({"key": key, "item_id": num, "category": "approval"})
-            decision = looks_status.status_decision(item)
-            details[str(num)] = {"label": decision["question"], "href": f"#{num}"}
         elif item.get("state") == "blocked":
             blockers.append({"key": key, "item_id": num, "category": "holding"})
-            clean_title = looks_status.clean(item.get("title")) or f"Item #{num}"
-            details[str(num)] = {"label": clean_title, "href": None}
-    return blockers, details
+    return blockers
 
 
 def _daily_series(dm, data, scope_for, allowed, landing_times, day, now):
@@ -488,8 +460,8 @@ def build_dashboard(now=None, *, verdicts=None):
     landing_times = verified_landing_times(data.get("items") or (), dm.utc_time, store_dir=store_dir)
     review_verdicts = join_review_verdicts(data.get("attempts") or {}, verdicts, dm.utc_time)
     resolved_tokens = looks_usage.resolve_attempt_tokens(Path(looks_api.HOME_DIR), data.get("attempts") or {})
-    goals_by_key, goal_labels = _collect_goals(data.get("items") or (), scope_for, allowed)
-    blockers, blocker_details = _collect_blockers(data.get("items") or (), scope_for, allowed)
+    goals_by_key = _collect_goals(data.get("items") or (), scope_for, allowed)
+    blockers = _collect_blockers(data.get("items") or (), scope_for, allowed)
 
     day = now.date()
     win_start = dm.midnight(day - timedelta(days=WINDOW_DAYS - 1))
@@ -502,11 +474,6 @@ def build_dashboard(now=None, *, verdicts=None):
     )
     daily_throughput, previous_week = _daily_series(dm, data, scope_for, allowed, landing_times, day, now)
 
-    key_names = {}
-    for key in lead_keys:
-        game = looks_api.game_of(key, data)
-        key_names[key] = looks_status.short_name(looks_status.close_cut(game["name"]))
-
     quota_burn = {
         "24h": _quota_burn_window(dm, data, lead_keys, scope_for, allowed, landing_times, review_verdicts,
                                   now - HOURS_24, now, resolved_tokens=resolved_tokens),
@@ -517,9 +484,6 @@ def build_dashboard(now=None, *, verdicts=None):
     return {
         "generated": looks_api.iso(now),
         "lead_keys": lead_keys,
-        "key_names": key_names,
-        "goal_labels": goal_labels,
-        "blocker_details": blocker_details,
         "metrics": metrics,
         "daily_throughput": daily_throughput,
         "previous_week": previous_week,

@@ -327,7 +327,7 @@ def test_looks_api_diffs_run_its_python_readers_and_devserver_hash(paths):
     pick = impact.select(paths, cfg)
     readers = [
         "test_devserver.py", "test_looks_api.py", "test_looks_dashboard.py", "test_looks_decision.py",
-        "test_looks_labels.py", "test_looks_points.py", "test_looks_store.py", "test_looks_text.py",
+        "test_looks_labels.py", "test_looks_no_text.py", "test_looks_points.py", "test_looks_snapshot.py", "test_looks_store.py", "test_looks_text.py",
         "test_looks_usage.py", "test_looks_viewport.py", "test_looks_wake.py", "test_looks_wake_repo_store.py",
         "test_looks_wake_store.py",
     ]
@@ -739,12 +739,11 @@ def test_other_full_suite_fallbacks_record_reason_and_paths(paths, cfg, expected
 
 @pytest.mark.parametrize("path", [
     "scripts/flowstate_page/index.html",
-    "scripts/flowstate_page/looks-dashboard.js",
+    "scripts/flowstate_page/looks-dash.js",
     "scripts/looks_dashboard.py",
     "scripts/looks_status.py",
     "scripts/looks_text.py",
     "scripts/looks_usage.py",
-    "scripts/check_looks_status.py",
     "scripts/devserver.py",
     "scripts/devserver.ps1",
     "scripts/test_looks_dashboard.py",

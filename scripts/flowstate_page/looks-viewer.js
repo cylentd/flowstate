@@ -92,6 +92,12 @@
     view = null; $("viewer").hidden = true; document.body.classList.remove("viewing");
     if (btn) btn.focus({ preventScroll: true });
   }
+  // Close and forget the captions, which are item text.
+  function clear() {
+    close();
+    $("viewer-img").removeAttribute("src"); $("viewer-img").alt = "";
+    $("viewer-cap").replaceChildren();
+  }
   function fitImage() {
     const stage = $("viewer-stage"), img = $("viewer-img");
     const ratio = img.naturalWidth && Math.min(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight);
@@ -218,5 +224,5 @@
     window.addEventListener("resize", () => { if (view) fitImage(); });
   }
 
-  window.LooksViewer = { shots, pair, open, key, wire, isOpen: () => view != null };
+  window.LooksViewer = { shots, pair, open, key, wire, clear, isOpen: () => view != null };
 })();
