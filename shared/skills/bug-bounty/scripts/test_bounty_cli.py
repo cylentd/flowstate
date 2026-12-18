@@ -1,4 +1,4 @@
-"""The bounty CLI end to end, as a subprocess: triage, gate, ledger."""
+"""The bounty CLI end to end, as a subprocess: triage, gate, ledger, can-close, board."""
 import json
 import subprocess
 import sys
@@ -93,3 +93,48 @@ def test_only_an_explicit_lead_decision_changes_an_existing_issues_priority(tmp_
     got = triage(tmp_path, [finding], {key: replay_record([True, True])}, '--lead-decisions', write_json(tmp_path / 'l.json', lead),
                  issues={key: open_issue(priority='P2')})
     assert json.loads(got.stdout)['decisions'][0]['priority_update']['to'] == 'P1'
+
+
+def test_can_close_refuses_an_issue_without_its_retro(tmp_path, case):
+    retro = write_json(tmp_path / 'retro.json', {'issue': 7})
+    got = bounty('can-close', '--issue', '23', '--retro', retro, '--base-dir', str(case.base), '--repo', str(case.repo['path']))
+    assert (got.returncode, 'retro is for issue 7, not 23' in got.stdout) == (1, True)
+
+
+def test_can_close_passes_only_when_the_receipt_the_replays_and_git_back_the_retro(tmp_path, case):
+    got = bounty('can-close', '--issue', '7', '--retro', case.save_retro(tmp_path / 'retro.json'), '--base-dir', str(case.base),
+                 '--repo', str(case.repo['path']))
+    assert (got.returncode, json.loads(got.stdout)['problems']) == (0, [])
+
+
+def test_can_close_refuses_a_retro_whose_receipt_is_missing(tmp_path, case):
+    case.retro['prevention']['receipt'] = 'gone.json'
+    got = bounty('can-close', '--issue', '7', '--retro', case.save_retro(tmp_path / 'retro.json'), '--base-dir', str(case.base),
+                 '--repo', str(case.repo['path']))
+    assert (got.returncode, json.loads(got.stdout)['problems']) == (1, ['receipt file not found: gone.json'])
+
+
+def test_board_prints_the_contract_and_runs_nothing(tmp_path):
+    got = bounty('board', '--owner', 'me', '--number', '4', '--repos', 'me/a', 'me/b', '--project-name', 'Quality')
+    contract = json.loads(got.stdout)
+    assert (got.returncode, contract['executed'], contract['requires_scope']) == (0, False, K.BOARD_SCOPE)
+
+
+def test_board_reads_the_project_name_from_the_adapter(tmp_path):
+    adapter = tmp_path / 'adapter.py'
+    adapter.write_text("PROJECT_NAME = 'From Adapter'\n")
+    got = bounty('board', '--owner', 'me', '--number', '4', '--repos', 'me/a', '--adapter', str(adapter))
+    assert (got.returncode, json.loads(got.stdout)['project']['name']) == (0, 'From Adapter')
+
+
+def test_board_without_any_project_name_exits_1(tmp_path):
+    got = bounty('board', '--owner', 'me', '--number', '4', '--repos', 'me/a')
+    assert (got.returncode, 'project name' in got.stderr) == (1, True)
+
+
+@pytest.mark.parametrize('scopes, code', [("'gist', 'repo'", 1), (f"'repo', '{K.BOARD_SCOPE}'", 0)])
+def test_board_scope_exits_1_while_the_token_cannot_use_projects(tmp_path, scopes, code):
+    auth = tmp_path / 'auth.txt'
+    auth.write_text(f'  - Token scopes: {scopes}\n')
+    got = bounty('board-scope', '--auth-file', str(auth))
+    assert (got.returncode, json.loads(got.stdout)['ok']) == (code, code == 0)
