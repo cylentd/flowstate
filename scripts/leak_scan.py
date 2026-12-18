@@ -21,6 +21,15 @@ RULES = {
 }
 PATTERNS = {label: re.compile(pattern, re.I) for label, pattern in RULES.items()}
 COMPAT = re.compile(r"(?<![\w-])(?:needs-david|--david)(?![\w-])")
+# Third-party icon name that merely contains the personal-name pattern: Phosphor's "star-of-..." religious-symbol glyph
+# (drawings.tsv keys it without hyphens).
+# Allowed only as that exact token, and only in the vendored Phosphor tables of the synced
+# iphone-widget-builder skill (a stray copy or any other use of the name elsewhere still flags).
+PHOSPHOR_ICON = re.compile(r"(?<![\w-])star-?of-?da[v]id(?![\w-])", re.I)
+PHOSPHOR_TABLES = re.compile(
+    r"^shared/skills/synced/[^/]+/(?:\.staging/\d+/iphone-widget-builder/)?"
+    r"iphone-widget-builder/phosphor(?:-names|/[^/]+)\.tsv$"
+)
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache"}
 
 
@@ -28,8 +37,11 @@ def findings(name, raw):
     text = raw.decode("utf-8", errors="replace")
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         text = raw.decode("utf-16", errors="replace")
+    icon_table = bool(PHOSPHOR_TABLES.match(name))
     for number, line in enumerate([name, *text.splitlines()]):
         clean = COMPAT.sub("", line)
+        if icon_table and number:
+            clean = PHOSPHOR_ICON.sub("", clean)
         for label, pattern in PATTERNS.items():
             if pattern.search(clean):
                 # Never echo potentially sensitive content into a CI log.
