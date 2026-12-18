@@ -56,6 +56,35 @@ def test_two_suites_run_at_once(tmp_path):
     assert failed == []
 
 
+@pytest.fixture
+def batch_events(monkeypatch):
+    events = []
+    run_batch = run_suites.run_batch
+
+    def record(batch, timing):
+        names = tuple(name for name, _ in batch)
+        events.append(("start", names))
+        try:
+            return run_batch(batch, timing)
+        finally:
+            events.append(("end", names))
+
+    monkeypatch.setattr(run_suites, "run_batch", record)
+    return events
+
+
+def test_land_subprocess_suites_run_alone_after_parallel_batches(batch_events, tmp_path):
+    isolated = [f"scripts/test_{name}.py" for name in ("git_land", "land", "land_safety")]
+    a, b = tmp_path / "a", tmp_path / "b"
+    commands = [(name, PASS) for name in isolated]
+    commands += [("a", waits_for_the_other(a, b)), ("b", waits_for_the_other(b, a))]
+
+    assert run_suites.run_land_batches(commands, workers=2) == []
+    parallel = [(phase, (name,)) for phase in ("start", "end") for name in ("a", "b")]
+    assert sorted(batch_events[:len(parallel)]) == sorted(parallel)
+    assert batch_events[len(parallel):] == [(phase, (name,)) for name in isolated for phase in ("start", "end")]
+
+
 def test_every_failure_is_reported_in_suite_order(capsys):
     failed = run_suites.run_all([("x", FAIL), ("y", PASS), ("z", FAIL)], workers=2)
 
