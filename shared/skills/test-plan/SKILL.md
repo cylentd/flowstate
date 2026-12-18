@@ -39,6 +39,7 @@ Put the six fields in one table, or one short block per behavior when cells get 
 - **Command:** the repo's real command and the test IDs it should collect. Not run: say "expected".
 - **Reused:** the builders, helpers and page objects. A missing one is proposed, never invented silently.
 - **Open:** each requirement ambiguity as a question. No oracle means no test yet.
+- **Review contract:** the rows are the acceptance list a reviewer checks. End with one explicit out-of-scope / threat-model line (what these tests do not cover); a gap outside it becomes a follow-up ticket, not a review FAIL.
 
 A one-behavior fix needs one row in the reply, not a file.
 

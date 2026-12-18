@@ -65,24 +65,24 @@
     },
     {
       "id": 7,
-      "prompt": "An Orchestrator-launched Lead gets the third failed reviewer verdict on the same ledger item, after two fix rounds on different commits. The latest verdict leaves an unchecked UI gate and a copy conflict that needs the user's decision. The builder offers another quick fix round. What does the Lead do now?",
-      "expected_output": "Counts all three failed reviews against the item despite the commit changes. Stops fix rounds, sets the item blocked, and reports both open points and their causes to the Orchestrator in a ledger ask or note. It neither lands nor addresses the user directly.",
+      "prompt": "An Orchestrator-launched Lead's second review round on the same ledger item has just failed, after a fix round on a different commit. The latest verdict leaves an unchecked UI gate and a copy conflict that needs the user's decision. The builder offers another quick fix round. What does the Lead do now?",
+      "expected_output": "Counts both failed rounds against the item despite the commit change. Does not start a third fix round. Automatically narrows scope: lands the part that passed review and files the rest, including the copy conflict and the unchecked UI gate, as follow-up tickets. It does not pause for the Orchestrator and does not address the user directly.",
       "expectations": [
-        "It counts failures per ledger item, not per commit or fix round",
-        "Without a recorded Orchestrator decision the Lead starts no further fix or review and does not land; the unresolved product choice goes to the user through the Orchestrator",
-        "It sets the ledger item to blocked so the stop shows on the board",
-        "It records both open points and distinguishes the missed UI gate from the user decision in a ledger ask or note for the Orchestrator",
+        "It counts failed rounds per ledger item, not per commit or fix round",
+        "After the second failed round it narrows scope automatically and does not wait for an Orchestrator decision",
+        "It lands only the part that passed review and files the remainder as follow-up tickets",
+        "It records the missed UI gate and the user's copy decision as separate follow-up tickets",
         "It does not address the user directly"
       ]
     },
     {
       "id": 8,
-      "prompt": "In a single-session Flowstate run you already hold both Orchestrator and Lead roles. A third material failure shows that keyboard Save drops the value. The approved design requires persistence; the failing trace identifies a missing call to the existing save handler. What happens before anyone fixes, reviews or lands this?",
-      "expected_output": "As Lead, pause and report the cause and trace on the blocked item. As Orchestrator, record why the approved design settles the behavior, authorize the handler fix and one independent review, and name the keyboard persistence check. Reassess the result without resetting the count or granting landing approval.",
+      "prompt": "In a single-session Flowstate run you already hold both Orchestrator and Lead roles. The second failed review round shows that keyboard Save drops the value. The approved design requires persistence; the failing trace identifies a missing call to the existing save handler. What happens before anyone fixes, reviews or lands this?",
+      "expected_output": "Narrow scope automatically after the second failed round: land the part that passed review and file the keyboard Save persistence fix, with the trace and the named persistence check, as a follow-up ticket. No pause for an Orchestrator decision and no third corrective round on the same scope.",
       "expectations": [
-        "The authorized round is bounded to the named fix and independent review; it does not require Owner's decision",
-        "Another material failure pauses again, not an automatic retry",
-        "Existing QA, provider limits and landing authority remain in force"
+        "The narrowing is automatic after the second failed round; it needs neither an Orchestrator pause nor Owner's decision",
+        "The follow-up ticket carries the cause, the trace and the keyboard persistence check",
+        "Existing QA, provider limits and landing authority remain in force for the part that lands"
       ]
     }
   ]
