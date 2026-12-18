@@ -67,11 +67,11 @@ def check_match(assignment, receipt, args):
 
 
 def check_delegator(remote, args):
-    if not remote_attempt.launched(args.thread):
+    if not remote_attempt.needs_delegator(args.thread):
         return
     requester = remote.get('requester')
     if not requester:
-        raise Fail('this launch assignment has no recorded requester; start a new attempt from the Lead thread', 2)
+        raise Fail('this assignment has no recorded requester; start a new attempt from the Lead thread', 2)
     if args.delegated_from != requester:
         raise Fail('--delegated-from must match the recorded requester; read delegatedFrom.threadId in T3 thread metadata', 2)
 
@@ -115,6 +115,6 @@ def register(sub, locked, load, save):
     take.add_argument('--environment', required=True, help='from the T3 environment list, not from the receipt')
     take.add_argument('--thread', required=True, help='the delegated thread ID from T3, not from the receipt')
     take.add_argument('--checkout-path', required=True, help="that thread's worktree path from T3 metadata")
-    take.add_argument('--delegated-from', help="required for mcp:launch: threads: the worker's delegatedFrom.threadId from T3")
+    take.add_argument('--delegated-from', help="required for mcp:launch: and plain mcp:<uuid> threads: the worker's delegatedFrom.threadId from T3")
     for parser in (issue, take):
         parser.set_defaults(func=execute)

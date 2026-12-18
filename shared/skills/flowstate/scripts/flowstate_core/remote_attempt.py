@@ -21,8 +21,8 @@ LAUNCH_PREFIX = 'mcp:launch:'
 ASSIGNMENT_FIELDS = ('version', 'attempt', 'scope', 'repo_roots', 'revision', 'environment', 'correlation', 'expires')
 RECEIPT_FIELDS = (*ASSIGNMENT_FIELDS, 'thread', 'checkout', 'head', 'report')
 OBJECT_ID = re.compile(r'[0-9a-f]{40}|[0-9a-f]{64}')
-MCP_THREAD = re.compile(r'mcp:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
-CORRELATION =re.compile(r'[0-9a-f]{32}')  # secrets.token_hex(16); also safe as a file name
+MCP_THREAD = re.compile(r'mcp:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')  # lowercase, as T3 writes it
+CORRELATION = re.compile(r'[0-9a-f]{32}')  # secrets.token_hex(16); also safe as a file name
 
 
 def run_git(checkout, *args):
@@ -70,12 +70,16 @@ def launched(thread):
 
 
 def plain_mcp(thread):
-    """A bare MCP thread ID, mcp:<uuid> (#1942); it carries no delegator, so import has nothing to check."""
+    """A bare MCP thread ID, mcp:<uuid> (#1942); like a launch ID, import checks its delegator."""
     return bool(MCP_THREAD.fullmatch(thread))
 
 
+def needs_delegator(thread):
+    return launched(thread) or plain_mcp(thread)
+
+
 def worker_thread_shape(thread):
-    """A launch ID needs a separate delegation check on the PC."""
+    """A launch ID or plain MCP ID needs a separate delegation check on the PC."""
     return thread.startswith(WORKER_PREFIX) or launched(thread) or plain_mcp(thread)
 
 
