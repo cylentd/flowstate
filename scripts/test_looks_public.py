@@ -112,3 +112,24 @@ def test_a_listed_folder_shaped_like_a_label_cannot_collide_with_one(tmp_path, m
     monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
     known = looks_public.known_repos()
     assert len(set(known.values())) == len(known)
+    assert known["repo 3"] != "repo 3"
+
+
+@pytest.mark.parametrize("name", ["repo 2", "repo  2", "repo\t2"], ids=["nbsp", "two-spaces", "tab"])
+def test_a_listed_folder_with_a_label_look_alike_spelling_is_published_as_a_neutral_label(tmp_path, monkeypatch, name):
+    home = make_home(tmp_path, [name])
+    (home / "Github" / name).mkdir()
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
+    known = looks_public.known_repos()
+    assert known[name] != name
+    assert known[name].startswith("repo ") and known[name].removeprefix("repo ").isdigit()
+    assert len(set(known.values())) == len(known)
+
+
+def test_a_listed_folder_named_like_the_unknown_repo_is_not_published_under_that_name(tmp_path, monkeypatch):
+    home = make_home(tmp_path, [looks_public.UNKNOWN_REPO])
+    (home / "Github" / looks_public.UNKNOWN_REPO).mkdir()
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
+    known = looks_public.known_repos()
+    assert known[looks_public.UNKNOWN_REPO] != looks_public.UNKNOWN_REPO
+    assert known[looks_public.UNKNOWN_REPO].startswith("repo ")
