@@ -49,16 +49,19 @@ flowstate is one public repo. Nothing personal, private or machine-specific goes
 
 | Where | What it holds |
 |---|---|
-| `~/.flowstate/config.json` | Per-machine settings: where the ledger is stored (`store`), the optional Looks page and link URLs (`looks_url`, `link_url`), routing and budget doc pointers, and other keys the scripts read. `install.py` creates it when it is missing and keeps it on later runs. |
-| `~/.flowstate/overrides/` | Your private or custom files: extra agents, docs, skills, scripts or hooks. |
+| `~/.flowstate/config.json` | Per-machine settings: where the ledger is stored (`store`), the optional Looks page and link URLs (`looks_url`, `link_url`), routing and budget doc pointers, and other keys the scripts read. The root `install.py` creates it when it is missing and keeps it on later runs. |
+| `~/.flowstate/overrides/` | Your private or custom files: extra agents, docs, skills, scripts or hooks. Create the folder yourself. |
 
 How overrides apply today:
 
-- The Agent Framework installer applies them. Run `python packages/agent-framework/install.py install --profile framework-only --overrides-dir ~/.flowstate/overrides --target $HOME`.
-- A file at `<overrides>/<path>` is copied to `<target>/<path>`. The tree mirrors the target, so with `--target $HOME` a file at `<overrides>/.claude/agents/mine.md` installs to `~/.claude/agents/mine.md`.
-- Overrides are copies, not links. A link inside the overrides directory is refused. An override replaces a repo file at the same path, so the override wins.
-- `check` reports a modified override and `uninstall` removes it.
-- The root `install.py` does not read `~/.flowstate/overrides/` yet. Rerun the framework installer after you change an override.
+- Only the Agent Framework installer (`packages/agent-framework/install.py`) reads overrides. The root `install.py` does not read `~/.flowstate/overrides/` yet.
+- Use a separate `--target`, not `$HOME`. The root `install.py` links `~/.claude/agents`, `~/.claude/skills` and `~/.agents/skills` back into this checkout. The framework installer refuses those paths as foreign files, and `--adopt` would write your override into the checkout.
+- Example: `mkdir -p ~/.flowstate/overrides`, then `python packages/agent-framework/install.py install --profile framework-only --overrides-dir ~/.flowstate/overrides --target <dir>`.
+- A file at `<overrides>/<path>` is copied to `<target>/<path>`. The tree mirrors the target, not the repo layout. An override replaces a repo file at the same path, so the override wins.
+- Overrides are copies, not links. A link inside the overrides directory is refused.
+- `check` reports a modified override. `uninstall` removes the files it installed, restores a backup if it adopted one, and refuses a file you changed locally.
+- Copying a hook only places the file. Register it in your own `settings.json`.
+- Rerun the framework installer after you change an override.
 
 Rules for contributors:
 
