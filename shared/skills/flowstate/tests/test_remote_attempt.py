@@ -31,6 +31,7 @@ THREAD = "thread:delegated-task:mac-worker"
 LAUNCHED = "mcp:launch:mac-worker"
 REQUESTER = "mcp:launch:requesting-lead"
 SUCCESSOR = "mcp:launch:successor-lead"
+PLAIN_MCP = "mcp:3f2b8c1e-5a47-4d9e-9b60-1c2d3e4f5a6b"
 ATTEMPT = "a1"
 
 
@@ -204,6 +205,25 @@ def test_ac1_launched_worker_checks_in_and_delivers_from_registered_worktree(ass
     assert done.returncode == 0, done.stderr
     assert assigned.sent()["thread"] == LAUNCHED
     assert assigned.sent()["checkout"] == str(assigned.worktree)
+
+
+def test_1942_a_plain_mcp_thread_id_checks_in_and_delivers(assigned):
+    checked = assigned.check(thread=PLAIN_MCP)
+    assert checked.returncode == 0, checked.stderr
+
+    done = assigned.deliver(thread=PLAIN_MCP)
+
+    assert done.returncode == 0, done.stderr
+    assert assigned.sent()["thread"] == PLAIN_MCP
+
+
+@pytest.mark.parametrize("thread", ["mcp:", "mcp:not-a-uuid", "MCP:" + PLAIN_MCP.removeprefix("mcp:"), PLAIN_MCP + "-x"],
+                         ids=["empty", "not-a-uuid", "case", "longer"])
+def test_1942_a_near_miss_mcp_thread_id_is_still_refused(assigned, thread):
+    refused = assigned.check(thread=thread)
+
+    assert refused.returncode == 2 and "no supported T3 thread ID" in refused.stderr, refused.stderr
+    assert not assigned.store.exists()
 
 
 @pytest.fixture
