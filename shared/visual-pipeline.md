@@ -60,6 +60,7 @@ When another round is allowed, the art-director turns an ITERATE verdict into at
 
 - About 40 tool calls per unit. One visual target per unit, except targets that share the same files and scene, which group into one unit while it stays under 40 calls. Five unrelated targets are five units; splitting alone does not cut calls, the small context does.
 - After 2 rounds without convergence, stop polishing and change the method for round 3. Record what stayed off target and what the new method changes.
+- Judge a capture by whether it looks good to a visitor at native size, never by "better than last round" or the round count. If rounds plateau on the same flaws, restart through keyframes, not polish.
 - After round 3, park the look for Owner regardless of verdict. Include the latest capture, verdict, and any open fixes. A fourth round requires Owner's recorded answer directing another round.
 - After a rate limit, a crash or a stall: never resume the old context. The stopped unit's worktree is kept as it is (uncommitted diff included). The fresh unit starts there with a handoff of 10 lines or fewer: what is done, the diff state, capture paths, the hypothesis that failed, the next check.
 

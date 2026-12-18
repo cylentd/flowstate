@@ -80,7 +80,7 @@ A message through `t3_thread_send` or `SendMessage` is a work request, never the
 
 Launch only when the key has no live Lead, or the user retired its owner (then pass `--replace`; never otherwise).
 
-1. `t3_thread_launch`: same project, with the explicit provider, model and effort from [Flowstate Lead launches](../../../model-routing.md#flowstate-lead-launches). For a Claude Lead set `modelSelection.instanceId` to `claudeLead` (trimmed tool set, -19% first turn). Title it `Lead · <key> #<n+1>`. Thread-title propagation of `persona.name` is tracked in #1929. Read `n` from the key's `lead` in `who --json --all`. Use `#1` when the key has no registration. The launch returns the new thread id.
+1. `t3_thread_launch`: pass `projectId` of the T3 project for the scope's repo (match `t3_project_list` to the key's `path` in `who --json`); omitting it inherits this thread's project and the Lead cannot build. Omit it only when the key's project is this thread's. Use the explicit provider, model and effort from [Flowstate Lead launches](../../../model-routing.md#flowstate-lead-launches). For a Claude Lead set `modelSelection.instanceId` to `claudeLead` (trimmed tool set, -19% first turn). Title it `Lead · <key> #<n+1>`. Thread-title propagation of `persona.name` is tracked in #1929. Read `n` from the key's `lead` in `who --json --all`. Use `#1` when the key has no registration. The launch returns the new thread id.
 2. Register the move:
 
    ```

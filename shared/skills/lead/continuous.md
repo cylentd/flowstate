@@ -13,6 +13,9 @@ Otherwise immediately self-pull and start the next eligible unblocked `queued` P
 
 - An item that needs the user is parked: `ask` with a) b) c) options and its capture path ([asks](reference/asks.md)). The Orchestrator relays it. Then move on to the next item.
 - Never end a turn on a menu, "reply 1/2/3" or "reply X". Under "go with your recommendation", start the work. "Next: #N, unless something else ranks first" is a menu too: start #N (2026-11-25: a Lead named #726 and stopped overnight).
+- When every queued item waits on the user's looks, take filler work: refactor files over the size budget, or run a UI audit at both viewports. Audit findings become ledger items for the owning scope. A Lead blocked on one item is not idle-legit.
+- A gap between a build and the repo's UI standards is the Lead's call: follow the standards and keep building. Park only what the standards do not settle.
+- A feature the user requested ships on for every visitor. If it sits behind a default-off flag, say so and ask, or ship it on.
 - A Lead registered with `--rotate` opts into rotation checkpoints. A Lead registered before 2026-11-21 keeps the clear note until it re-runs `hello --david --rotate` as described in its host adapter.
 
 ## Self-rotation
