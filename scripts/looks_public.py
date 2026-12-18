@@ -5,12 +5,14 @@ it is matched against a set built here, or parsed into a number.
 """
 import json
 import os
+import re
 
 import looks_api
 
 UNKNOWN_REPO = "unidentified"
 NEUTRAL_LABEL = "repo"  # an unlisted repo is published as "repo 1", "repo 2", ...
-ALLOW_LIST = (".flowstate", "public-repos.json")  # under home: a JSON list of folder names safe to publish
+LABEL_SHAPE = re.compile(rf"{NEUTRAL_LABEL} \d+")  # a folded folder name that reads as a neutral label
+ALLOW_LIST =(".flowstate", "public-repos.json")  # under home: a JSON list of folder names safe to publish
 REPO_PARENTS = ("Projects", "Github")  # the folders under home that hold repos; their names are the known set
 STATES = frozenset({"landed", "running", "queued", "blocked", "needs-david"})
 CANONICAL_STAGES = ("build", "review", "qa", "design")
@@ -19,7 +21,7 @@ CANONICAL_STAGES = ("build", "review", "qa", "design")
 def allowed_names():
     """Folder names Owner opted in to publish: a JSON list in the allow-list file; absent or unreadable = none."""
     try:
-        with open(os.path.join(looks_api.HOME_DIR, *ALLOW_LIST), encoding="utf-8") as handle:
+        with open(os.path.join(looks_api.HOME_DIR, *ALLOW_LIST), encoding="utf-8-sig") as handle:  # PowerShell adds a BOM
             listed = json.load(handle)
     except (OSError, ValueError):
         return frozenset()
@@ -29,23 +31,27 @@ def allowed_names():
 def known_repos():
     """{casefolded folder name: published name} for every folder directly under a repo parent.
 
-    Only an allow-listed folder is published under its own name. Every other one is "repo N", N counting
-    from 1 in folder-name order, so a private repo name never reaches a data file (#1805).
+    Only an allow-listed folder is published under its own name. Every other one is "repo N", N being its
+    place among all folders in folder-name order, so listing a repo never renumbers the rest, and a private
+    repo name never reaches a data file (#1805). A name that two folders share once case is ignored, or that
+    looks like a label itself, is never published by name: it could pass for another repo.
     """
     found = {}
     for parent in REPO_PARENTS:
         try:
             with os.scandir(os.path.join(looks_api.HOME_DIR, parent)) as entries:
-                found.update({e.name.casefold(): e.name for e in entries if e.is_dir()})
+                for entry in entries:
+                    if entry.is_dir():
+                        found.setdefault(entry.name.casefold(), set()).add(entry.name)
         except OSError:
             continue
-    allowed, published, count = allowed_names(), {}, 0
-    for folded in sorted(found):
-        if folded in allowed:
-            published[folded] = found[folded]
+    allowed, published = allowed_names(), {}
+    for place, folded in enumerate(sorted(found), 1):
+        (name,) = found[folded] if len(found[folded]) == 1 else (None,)
+        if folded in allowed and name and not LABEL_SHAPE.fullmatch(folded):
+            published[folded] = name
         else:
-            count += 1
-            published[folded] = f"{NEUTRAL_LABEL} {count}"
+            published[folded] = f"{NEUTRAL_LABEL} {place}"
     return published
 
 
