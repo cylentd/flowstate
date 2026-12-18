@@ -1,0 +1,6 @@
+[
+  {"query": "New repo: a pipeline that pulls box scores nightly, computes ratings and publishes a static page. How should I structure this?", "should_trigger": true},
+  {"query": "This repo has no tests at all and app.py is 1,400 lines. Retrofit test layers and structure.", "should_trigger": true},
+  {"query": "Write a throwaway script to dedupe lines in a text file.", "should_trigger": false},
+  {"query": "Review my diff for bugs before I merge.", "should_trigger": false}
+]

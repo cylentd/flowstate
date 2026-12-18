@@ -1,0 +1,16 @@
+# install.py sets core.excludesFile to git/ignore through scripts/install_entrypoints.py.
+# Personal-tool and agent-harness artifacts. Never need to repeat these in every repo's .gitignore.
+**/.claude/settings.local.json
+**/CLAUDE.local.md
+**/.claude/worktrees/
+**/.claude/wake-home/
+**/.copilot/
+**/.impeccable/
+**/.t3/
+# Claude Code's local copy of the claude.ai account's skills, rewritten on every sync.
+**/skills/synced/
+# Local profiling and OS junk
+*.cpuprofile
+*.heapsnapshot
+.DS_Store
+Thumbs.db

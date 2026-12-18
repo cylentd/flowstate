@@ -1,0 +1,55 @@
+{
+  "source": [
+    "testsched/**/*.py",
+    "shared/hooks/*.py",
+    "shared/skills/**/*.py",
+    "shared/skills/**/*.md",
+    "scripts/*.py",
+    "scripts/*.ps1",
+    "scripts/*.sh",
+    "scripts/impact.json",
+    "git-hooks/pre-*",
+    "install.ps1"
+  ],
+  "tests": [
+    "**/tests/**",
+    "!shared/skills/**/*.md",
+    "**/test_*.py",
+    "scripts/test_*",
+    "git-hooks/test_*"
+  ],
+  "ignore": [
+    "dist/**",
+    "build/**",
+    "**/*.md",
+    "!shared/skills/**/*.md",
+    "docs/**",
+    "**/tests/**/*.json",
+    "**/*.css",
+    "**/*.html",
+    "**/*.min.js"
+  ],
+  "verdict": {
+    "required": true,
+    "nit_paths": ["README.md", "TODO.md", "claude/docs/**/*.md"],
+    "never_nit": ["shared/instructions.md", "shared/skills/**"]
+  },
+  "freeze": {
+    "approvals": false
+  },
+  "lint": {
+    "paths": [
+      "testsched/tests"
+    ]
+  },
+  "mutate": {
+    "include": [
+      "testsched/testsched/**/*.py"
+    ],
+    "timeout_s": 240,
+    "budget_s": 1800,
+    "test_command": {
+      "py": "python -m pytest -x -q -p no:cacheprovider -n 0 {tests}"
+    }
+  }
+}

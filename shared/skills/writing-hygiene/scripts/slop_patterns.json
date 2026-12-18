@@ -1,0 +1,43 @@
+{
+  "limits": {
+    "em_dash_per_100_words": 1.0,
+    "em_dash_min_words": 150,
+    "html_min_words": 50
+  },
+  "phrases": [
+    {"label": "delve", "regex": "\\bdelv(e|es|ed|ing)\\b"},
+    {"label": "seamless", "regex": "\\bseamless(ly)?\\b"},
+    {"label": "elevate", "regex": "\\belevat(e|es|ed|ing)\\b"},
+    {"label": "unlock", "regex": "\\bunlock(s|ed|ing)? (the|your|new|a)\\b"},
+    {"label": "unleash", "regex": "\\bunleash(es|ed|ing)?\\b"},
+    {"label": "empower", "regex": "\\bempower(s|ed|ing|ment)?\\b"},
+    {"label": "robust", "regex": "\\brobust(ly|ness)?\\b"},
+    {"label": "leverage", "regex": "\\bleverag(e|es|ed|ing)\\b"},
+    {"label": "supercharge", "regex": "\\bsupercharg(e|es|ed|ing)\\b"},
+    {"label": "game-changer", "regex": "\\bgame[- ]chang(er|ing)\\b"},
+    {"label": "cutting-edge", "regex": "\\bcutting[- ]edge\\b"},
+    {"label": "revolutionize", "regex": "\\brevolutioni[sz](e|es|ed|ing)\\b"},
+    {"label": "harness the power", "regex": "\\bharness(es|ing)? the power\\b"},
+    {"label": "tapestry", "regex": "\\btapestry\\b"},
+    {"label": "testament to", "regex": "\\ba testament to\\b"},
+    {"label": "meticulous", "regex": "\\bmeticulous(ly)?\\b"},
+    {"label": "pivotal", "regex": "\\bpivotal\\b"},
+    {"label": "embark", "regex": "\\bembark(s|ed|ing)? on\\b"},
+    {"label": "realm of", "regex": "\\bthe realm of\\b"},
+    {"label": "navigate the complexities", "regex": "\\bnavigat(e|es|ing) the (complexities|intricacies)\\b"},
+    {"label": "in today's ...", "regex": "\\bin today['\u2019]s (fast[- ]paced|digital|ever[- ]changing|modern)\\b"},
+    {"label": "ever-evolving", "regex": "\\bever[- ](evolving|changing)\\b"},
+    {"label": "whether you're a ...", "regex": "\\bwhether you['\u2019]re (a|an|new)\\b"},
+    {"label": "look no further", "regex": "\\blook no further\\b"},
+    {"label": "worth noting", "regex": "\\b(it['\u2019]s|it is) worth noting\\b"},
+    {"label": "important to note", "regex": "\\b(it['\u2019]s|it is) important to note\\b"},
+    {"label": "in summary / in conclusion", "regex": "\\bin (summary|conclusion)\\b"},
+    {"label": "next level", "regex": "\\bto the next level\\b"},
+    {"label": "dive into", "regex": "\\b(dive|diving) (into|in)\\b"},
+    {"label": "deep dive", "regex": "\\bdeep[- ]dive\\b"},
+    {"label": "not just X, but Y", "regex": "\\bnot (just|only|merely) [^.!?]{1,60}?\\s*[,\u2014\u2013-]?\\s*but\\b"},
+    {"label": "closing ', not Y' contrast", "regex": ",\\s*not \\w+(ed|en)\\s*[.!]"},
+    {"label": "the moment it", "regex": "\\bthe moment (it|they|you)\\b"},
+    {"label": "it's not X, it's Y", "regex": "\\b(it['\u2019]s not|isn['\u2019]t|is not) [^.!?]{1,60}?[.,;\u2014\u2013-]\\s*it['\u2019]s\\b"}
+  ]
+}

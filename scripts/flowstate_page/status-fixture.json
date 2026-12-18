@@ -1,0 +1,68 @@
+{
+  "generated": "2026-12-03T18:40:00Z",
+  "stale_hours": 3,
+  "decisions": [
+    {"id": 7, "question": "Walk the river path and judge the close-up trees."},
+    {"id": 1, "question": "Which tree style should the valley use? Walk the river path before you pick.", "impact": ["That fix comes next either way."]},
+    {"id": 2, "question": "The team picker works on phone and desktop. Ship it to the public site?"},
+    {"id": 3, "question": "Move the Settings button from the top bar into the Residents menu?"},
+    {"id": 4, "question": "Sky colour at dusk"},
+    {"id": 5, "question": "Residents now say hello when the room opens before 10 am. Keep it?"},
+    {"id": 6, "question": "Say \"Lineup locks in 30 minutes\" instead of \"Lock soon\" in the Discord ping?"}
+  ],
+  "recent_landings": [
+    {"id": 19, "key": "demo-app", "name": "demo-app", "title": "Resident picker duplicate labels", "landed_at": "2026-12-03T16:20:00Z"},
+    {"id": 18, "key": "plush-valley", "name": "Plush Valley", "title": "River path lighting", "landed_at": "2026-12-03T14:05:00Z"}
+  ],
+  "projects": [
+    {
+      "project": "demo-app",
+      "keys": [
+        {
+          "key": "demo-app", "name": "demo-app", "slot": 0,
+          "lead": {"state": "live", "seen_hours": 0.2},
+          "active_workers": 2, "queued_count": 3,
+          "running": [
+            {"id": 12, "title": "Resident picker: tell duplicate names apart", "state": "running", "blocker": "", "stale": false},
+            {"id": 13, "title": "Hosted dashboard deploy and smoke test", "state": "blocked", "blocker": "Parked by you on 2026-11-20 until the look is approved.", "stale": false}
+          ],
+          "next_ask": {"id": 7, "title": "Close-up tree pass: leaf cards, trunk bark, wind sway and the new river-bank shrubs, ready to judge on phone and desktop", "waiting": 6},
+          "flags": [], "quiet": false
+        },
+        {
+          "key": "plush-valley", "name": "Plush Valley", "slot": 1,
+          "lead": {"state": "live", "seen_hours": 1.4},
+          "active_workers": 1, "queued_count": 2,
+          "running": [
+            {"id": 21, "title": "River foam edge on phone", "state": "running", "blocker": "", "stale": true},
+            {"id": 22, "title": "Boss intro camera", "state": "running", "blocker": "", "stale": false},
+            {"id": 23, "title": "Shrub wind sway", "state": "running", "blocker": "", "stale": false},
+            {"id": 24, "title": "Night sky palette", "state": "blocked", "blocker": "Waiting on the dusk colour answer.", "stale": false},
+            {"id": 25, "title": "Leaf card atlas", "state": "blocked", "blocker": "Texture budget over by a third; needs a smaller atlas.", "stale": false}
+          ],
+          "next_ask": {"id": 1, "title": "Tree look at mid distance", "waiting": 3},
+          "flags": ["Context 182k", "1 stale"], "quiet": false
+        },
+        {
+          "key": "loft-rumble", "name": "Loft Rumble", "slot": 2,
+          "lead": {"state": "stale", "seen_hours": 31},
+          "running": [],
+          "next_ask": {"id": 9, "title": "Boss intro length", "waiting": 1},
+          "flags": ["Idle"], "quiet": false
+        }
+      ]
+    },
+    {
+      "project": "sample-ui",
+      "keys": [
+        {
+          "key": "sample-ui", "name": "Team Lock", "slot": 0,
+          "lead": {"state": "stale", "seen_hours": 882},
+          "running": [],
+          "next_ask": {"id": 6, "title": "Lock alert wording", "waiting": 1},
+          "flags": [], "quiet": true
+        }
+      ]
+    }
+  ]
+}

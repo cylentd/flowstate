@@ -1,0 +1,47 @@
+# Domain pack: game
+
+Read with [proof.md](../proof.md) when the repo's `flowstate.json` lists `"game"` in `domains`. Source: a game studio's agent playbook (r/gamedev, read 2026-11-30), cut to the rules that change what a Story must prove.
+
+## Day-one requirements
+
+Check these exist before the first feature Epic. A missing one is its own Story, ahead of features.
+
+- **Seeded gameplay randomness.** All gameplay rolls go through seeded generators; rendering may use plain random. A new roll goes at the end of a sequence or gets its own generator, never in the middle.
+- **One step function.** Tests, tools and bots call the game's own step, never a copy of the loop.
+- **Reset on new game.** Each module has a reset hook. One test plays a busy game, starts two new games, and fails if they differ.
+- **Versioned saves.** Real save files from every format stay in the repo as fixtures, with a test that loads them all. A format change gets a migration, never a refusal.
+- **Tuning in one file.** Balance numbers live in one tuning file, game data in data files.
+
+## Evidence rows (added to proof.md)
+
+| Change type | Evidence |
+|---|---|
+| **Gameplay** | The scenario played out by the step function, not faked by setting the end state. Count who did what. |
+| **Save format or saved field** | The all-formats load test passes, and a save-then-load test covers the new field. |
+| **Look change** | Built behind a switch, off by default. An options sheet of 2-3 variants: same camera, close and far, low angle, mid-animation. The user picks; the switch is removed once a look has shipped. |
+| **Frame cost** | Measured on the dedicated GPU in the game's own window, with paced frames and a fresh profile for first-time costs. Report "arriving" and "staying" separately. |
+| **Simulation balance** | The seed-noise floor first: the same build with one extra roll. A delta smaller than that floor is no result. |
+
+## Brief lines
+
+- "Before saying it works in the game, read the version the running build reports." Browsers and caches serve stale scripts.
+- "Change only that part." Name what must not change in the brief.
+- Balance and difficulty belong to the user. A hard section is design until a `VISION.md` line says otherwise; a worker reports it, never retunes it.
+
+## Review traps
+
+- A function that gains a new reason to return "no": read what every caller does with that "no".
+- A fix to one copy of a behaviour: search for the other copies.
+- A benchmark that does not count what it exercised (how many of the test objects actually carried the feature) proves nothing.
+- A licence on an asset's site is a claim; read each file's own licence line. Permissive only for a shipped game.
+
+## Play gates
+
+An Epic whose check is "the user plays it and says yes" is a play gate. Write its check as the exact session the user plays (what to press, how long, what question it answers), park it as an `ask` with the session in the question and no captures, and start no Story that depends on it until the answer is recorded. Add the gate item with `--gate play` and each dependent with `--after <gate id>`, so the ledger refuses to start them early.
+
+## Reference shelves
+
+Pass 1-2 matching shelf paths in a disposable worker's brief on demand; never inline full shelves into Lead prompts:
+
+- `~/.agents/references/domains/game-dev.md`
+- `~/.agents/references/domains/performance.md` (when profiling or frame-cost work applies)

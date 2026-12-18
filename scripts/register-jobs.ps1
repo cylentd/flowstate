@@ -1,0 +1,115 @@
+<#
+.SYNOPSIS
+  Register the scheduled jobs declared in jobs.ps1 with Task Scheduler. Idempotent.
+
+.DESCRIPTION
+  Called by install.py. A job that is registered, enabled, pointed at its script and on its declared
+  schedule is left alone; anything else is (re)registered. Jobs a project owns are only verified.
+  Exit code is 0 when every selected job is in place, 1 otherwise.
+
+.PARAMETER Check
+  Report each job without registering anything.
+
+.PARAMETER Only
+  Comma-separated job names. Default: every job this repo owns.
+#>
+[CmdletBinding()]
+param(
+    [switch]$Check,
+    [string]$Only
+)
+
+$ErrorActionPreference = "Stop"
+$Here = Split-Path $PSScriptRoot -Parent
+$OwnedHere = @("agent-config", "flowstate")
+. "$PSScriptRoot\jobs.ps1"
+. "$PSScriptRoot\job-log.ps1"
+
+$selected = if ($Only) { @($Only -split ",") } else { @() }
+$problems = 0
+
+function Write-JobStatus($ok, $text) {
+    Write-Host ("{0} job      {1}" -f $(if ($ok) { "OK " } else { "FIX" }), $text)
+}
+
+# Every registered job runs out of $JobsRepo (~/.agent-config-code), so it must exist before any task fires.
+$codeOk = Test-Path "$JobsRepo\scripts\run-job.ps1"
+if (-not $codeOk -and -not $Check) {
+    git -C $Here fetch --quiet origin main
+    if (-not (Test-Path "$JobsRepo\.git")) { git -C $Here worktree add --detach $JobsRepo origin/main --quiet }
+    else { git -C $JobsRepo checkout --detach --force --quiet origin/main }
+    $codeOk = Test-Path "$JobsRepo\scripts\run-job.ps1"
+}
+Write-JobStatus $codeOk "$JobsRepo  (detached origin/main; the code every job runs)"
+if (-not $codeOk) { $problems++ }
+
+foreach ($job in $Jobs) {
+    if ($selected.Count -gt 0 -and $job.Name -notin $selected) { continue }
+    $owned = $job.Owner -in $OwnedHere
+    $task = Get-ScheduledTask -TaskName $job.Name -ErrorAction SilentlyContinue
+    $registered = $null -ne $task
+    $enabled = $registered -and $task.State -ne "Disabled"
+    $pointsRight = $true
+    if ($registered -and $owned) {
+        $pointsRight = @($task.Actions | Where-Object {
+            $_.Arguments -like "*$($job.Script)*" -and $_.Arguments -like "*run-job.ps1*" }).Count -gt 0
+    }
+    $drift = $null
+    if ($registered -and $owned) { $drift = Get-JobTriggerDrift $job $task }
+    $ok = $registered -and $enabled -and $pointsRight -and -not $drift
+    $detail = $job.Name
+    if ($drift) { $detail += "  SCHEDULE DRIFT: $drift" }
+    if (-not $registered) { $detail += "  NOT REGISTERED" }
+    Write-JobStatus $ok $detail
+    if ($ok) { continue }
+    if (-not $owned) {
+        Write-Host "     $($job.Owner) owns this one. Register with: $($job.Installer)"
+        if ($job.Name -eq "TCG Restock Watch") {
+            Write-Host "     first confirm no watch.py is already running -- two pollers on one IP get the IP blocked"
+        }
+        $problems++
+        continue
+    }
+    if ($Check) { $problems++; continue }
+
+    # A Hidden job goes through wscript, whose Run() can suppress the console window outright.
+    $scriptArgs = if ($job.Arguments) { " $($job.Arguments)" } else { "" }
+    $runJob = "$JobsRepo\scripts\run-job.ps1"
+    if ($job.Hidden) {
+        $action = New-ScheduledTaskAction -Execute "wscript.exe" `
+            -Argument "//nologo `"$JobsRepo\scripts\run-hidden.vbs`" `"$runJob`" `"$($job.Script)`"$scriptArgs" `
+            -WorkingDirectory $job.WorkDir
+    } else {
+        $action = New-ScheduledTaskAction -Execute "powershell.exe" `
+            -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$runJob`" `"$($job.Script)`"$scriptArgs" `
+            -WorkingDirectory $job.WorkDir
+    }
+    if ($job.EveryMinutes) {
+        # TimeSpan::MaxValue is rejected by the 5.1 cmdlet; a decade is forever enough.
+        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) `
+            -RepetitionInterval (New-TimeSpan -Minutes $job.EveryMinutes) `
+            -RepetitionDuration (New-TimeSpan -Days 3650)  # magic-ok: a decade, as in the old install.ps1
+    } else {
+        $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $job.Day -At $job.At
+    }
+    if ($job.Until) { $trigger.EndBoundary = $job.Until }
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    $settings.DisallowStartIfOnBatteries = $false
+    $settings.StopIfGoingOnBatteries = $false
+    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+    try {
+        Register-ScheduledTask -TaskName $job.Name -Action $action -Trigger $trigger `
+            -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
+        if (-not $job.EveryMinutes) {
+            $localXml = Get-JobLocalXml (Export-ScheduledTask -TaskName $job.Name)
+            Register-ScheduledTask -TaskName $job.Name -Xml $localXml -Force -ErrorAction Stop | Out-Null
+        }
+        Write-Host "     registered"
+    } catch {
+        Write-Host "     REGISTRATION FAILED: $($_.Exception.Message)"
+        $problems++
+    }
+}
+
+Write-Host "$problems job problem(s)"
+exit [int]($problems -gt 0)

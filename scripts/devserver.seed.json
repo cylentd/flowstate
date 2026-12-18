@@ -1,0 +1,4 @@
+{
+  "agent-jobs": "~/.agent-jobs",
+  "flowstate": "~/.agent-config-code/scripts/flowstate_page"
+}

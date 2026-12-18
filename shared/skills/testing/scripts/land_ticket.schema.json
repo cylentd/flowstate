@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Landing queue ticket",
+  "description": "One reviewed change enqueued on its repository's origin. The runner checks verdict independence and recomputes patch evidence before landing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "ticket_id", "created_at", "lead", "head", "base", "patch_id", "diff_sha256", "scope",
+    "builder_attempt", "review_attempt", "builder_provider", "verdict"
+  ],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "ticket_id": {
+      "description": "Unique within the queue and safe to use as a single ref component.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?![\\s\\S])"
+    },
+    "created_at": {
+      "description": "UTC enqueue time, with optional fractional seconds up to microsecond precision.",
+      "$comment": "The application validates calendar dates. The pattern checks timestamp syntax.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z(?![\\s\\S])"
+    },
+    "lead": { "$ref": "#/$defs/identity" },
+    "head": { "$ref": "#/$defs/object_id", "description": "Reviewed commit." },
+    "base": { "$ref": "#/$defs/object_id", "description": "Base of the reviewed patch." },
+    "patch_id": { "$ref": "#/$defs/object_id", "description": "Stable patch ID of the reviewed change." },
+    "diff_sha256": {
+      "description": "SHA-256 of the verdict store's normalised diff from base to head, as the reviewer recorded it.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "scope": { "$ref": "#/$defs/identity", "description": "Landing scope from the builder's attempt receipt." },
+    "builder_attempt": { "$ref": "#/$defs/identity", "description": "Ledger attempt ID of the build receipt." },
+    "review_attempt": { "$ref": "#/$defs/identity", "description": "Ledger attempt ID of the accepted review receipt." },
+    "builder_provider": { "$ref": "#/$defs/provider" },
+    "owner_yes": {
+      "description": "Optional ledger item whose answered ask is the owner's yes. Only then does the runner pass -Yes.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "verdict": { "$ref": "#/$defs/verdict" }
+  },
+  "$defs": {
+    "object_id": { "type": "string", "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?(?![\\s\\S])" },
+    "provider": { "enum": ["claude", "codex"] },
+    "identity": { "type": "string", "pattern": "\\S" },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "provider", "patch_id", "by"],
+      "properties": {
+        "verdict": { "enum": ["pass", "fail"] },
+        "provider": { "$ref": "#/$defs/provider" },
+        "patch_id": { "$ref": "#/$defs/object_id" },
+        "by": { "$ref": "#/$defs/identity" }
+      }
+    }
+  }
+}

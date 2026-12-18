@@ -1,0 +1,36 @@
+{
+  "modes": {
+    "budget": {
+      "description": "Weekly routing policy (Owner 2026-12-14, 5-Stage Feature Pipeline): Gemini 4 Neon (low) runs Orchestrator & all Scope Leads (0 Codex) and Gemini 4 Neon/Carbon (medium) runs Stage 5 (wiring, unit/component tests, verdict.py code reviews, bug fixes, docs, CI, all flowstate repo work; 0 Codex); Codex gpt-6.3-astra (medium default; high for hard gameplay physics/feel, hero 3D worlds/shaders/rigs, and complex keyframe-to-code fidelity passes) runs Stage 1 (Game Design & Loop Brief), Stage 3 (Playable Prototype), and Stage 4 (Art, 3D & Juice Pass); Stage 2 uses Imagegen (ART-PIPELINE.md); Claude Opus handles Stage 4 Visual Gate (taste-reviewer), art direction, and visitor-facing ship review.",
+      "allow": {
+        "antigravity": {
+          "models": ["gemini-4-neon", "gemini-4-carbon"],
+          "roles": ["implementation", "research", "review", "design", "test", "general"],
+          "effort": {
+            "orchestrator": "low",
+            "leads": "low",
+            "default": "medium"
+          },
+          "scope": "Orchestrator & all Scope Leads (Gemini 4 Neon low, 0 Codex); Stage 5 (wiring, unit/component tests, verdict.py code reviews, bug fixes, docs, CI, all flowstate repo work; Gemini 4 Neon medium, 0 Codex); routine work."
+        },
+        "codex": {
+          "models": ["gpt-6.3-astra"],
+          "roles": ["implementation", "design"],
+          "effort": {
+            "default": "medium",
+            "high": "hard gameplay physics/feel, hero 3D worlds/shaders/rigs, complex keyframe-to-code fidelity passes"
+          },
+          "scope": "Stage 1 (Game Design & Loop Brief), Stage 3 (Playable Prototype), Stage 4 (Art, 3D & Juice Pass). Medium default; high effort for hard gameplay physics/feel, hero 3D worlds/shaders/rigs, and complex keyframe-to-code fidelity passes. 0 Codex for Orchestrator, Scope Leads, Stage 5, or flowstate repo work."
+        },
+        "claudeAgent": {
+          "models": ["claude-opus-5-5", "claude-haiku-5-5"],
+          "roles": ["design", "review"],
+          "scope": "Stage 4 Visual Gate (taste-reviewer), Opus art direction, and visitor-facing ship review."
+        }
+      },
+      "native_claude": ["taste-reviewer", "art-director"],
+      "max_active_leads": 3,
+      "fallback": "queue"
+    }
+  }
+}

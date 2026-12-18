@@ -1,0 +1,66 @@
+"""Role-only rules stay accessible at their decision points, not in the global preload."""
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+GLOBAL = ROOT / "claude/CLAUDE.md"
+LEAD = ROOT / "shared/skills/lead/SKILL.md"
+ADAPTERS = LEAD.parent / "reference/adapters"
+
+
+@pytest.mark.parametrize("name,section,next_section,rule", [
+    ("landing-authority", "## 7. Landing", "## 8.", "A conductor lands its own repo's work without asking"),
+    ("context-rotation", "## 8. Context discipline", "## 9.",
+     "the hook prompts a clear or points a T3 Lead registered with `hello --rotate` to the rotation procedure"),
+    ("lead-reply-guard", "## 10. Asks", "## 11.", "flags a launched Lead's reply"),
+])
+def test_role_only_rules_are_linked_at_their_step(name, section, next_section, rule):
+    global_text = GLOBAL.read_text(encoding="utf-8")
+    lead_text = LEAD.read_text(encoding="utf-8")
+    step = lead_text.split(section, 1)[1].split(next_section, 1)[0]
+    reference = ADAPTERS / f"{name}.md"
+
+    assert rule not in global_text
+    assert f"](../{reference.relative_to(ROOT).as_posix()})" in global_text
+    assert f"]({reference.relative_to(LEAD.parent).as_posix()})" in step
+    assert rule in reference.read_text(encoding="utf-8")
+
+
+def test_continuous_playbook_read_is_tied_to_board_work():
+    lead_text = LEAD.read_text(encoding="utf-8")
+    host_intro = lead_text.split("## Host adapters", 1)[1].split("## 0.", 1)[0]
+    loop = lead_text.split("## 6.", 1)[1].split("## 7.", 1)[0]
+
+    assert "continuous.md" not in host_intro
+    assert "](continuous.md)" in loop
+
+
+def test_claude_lead_launcher_sets_medium_effort():
+    launcher = (ROOT / "bin/claude-lead.cmd").read_text(encoding="utf-8")
+    command = next(line for line in launcher.splitlines() if line.startswith("claude "))
+    assert " --effort medium " in command
+
+
+DEFAULT_ON_PHRASES = (
+    "ON by default",
+    "desktop & mobile",
+    "fresh & returning",
+    "?flag",
+    "Settings toggle",
+    "unreachable tier",
+    "explicitly asked to ship it disabled",
+)
+
+
+@pytest.mark.parametrize("rel_path,section,next_section", [
+    ("shared/skills/lead/SKILL.md", "## 7. Landing", "## 8."),
+    ("claude/lead-core.md", "## Review and land", "## Hard limits"),
+    ("claude/agents/reviewer.md", "## Method", "## Report"),
+])
+def test_default_on_standing_rule_in_lead_and_reviewer_instructions(rel_path, section, next_section):
+    text = (ROOT / rel_path).read_text(encoding="utf-8")
+    body = text.split(section, 1)[1].split(next_section, 1)[0]
+    missing = [phrase for phrase in DEFAULT_ON_PHRASES if phrase not in body]
+    assert missing == [], f"{rel_path} {section} missing: {missing}"
+

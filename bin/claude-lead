@@ -1,0 +1,33 @@
+#!/bin/sh
+
+if [ "$#" -eq 0 ]; then
+    printf '%s\n' 'Usage: claude-lead <repo or path> [Claude options]' >&2
+    exit 1
+fi
+
+case "$1" in
+    /*) repo=$1 ;;
+    .*|*/*) repo=$PWD/$1 ;;
+    *)
+        repo=$HOME/Github/$1
+        if [ ! -d "$repo" ]; then repo=$HOME/Projects/$1; fi
+        ;;
+esac
+shift
+if [ ! -d "$repo" ]; then
+    printf 'claude-lead: no repo folder %s\n' "$repo" >&2
+    exit 1
+fi
+repo=$(cd -P -- "$repo" && pwd) || exit
+CLAUDE_CONDUCTOR_PATH=$repo
+CLAUDE_CONDUCTOR=${repo##*/}
+CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1
+export CLAUDE_CONDUCTOR_PATH CLAUDE_CONDUCTOR CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH
+if [ -d "$HOME/Github" ]; then
+    cd -- "$HOME/Github" || exit
+elif [ -d "$HOME/Projects" ]; then
+    cd -- "$HOME/Projects" || exit
+else
+    cd -- "${repo%/*}" || exit
+fi
+exec claude --name "lead-$CLAUDE_CONDUCTOR" --model opus --effort medium --autocompact 200000 "$@" "/lead greet"

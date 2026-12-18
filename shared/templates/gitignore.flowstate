@@ -1,0 +1,35 @@
+# Flowstate generic project .gitignore template
+# Agent/tool caches (also covered by Flowstate's global git/ignore via core.excludesFile)
+.impeccable/
+.claude/worktrees/
+.claude/wake-home/
+.claude/settings.local.json
+.t3/
+
+# Dependencies & build outputs
+node_modules
+dist/
+dist-*/
+build/
+.vite/
+.cache/
+.turbo/
+__pycache__/
+*.pyc
+
+# Test, coverage, and profiling artifacts
+.pytest_cache/
+coverage/
+test-results/
+playwright-report/
+*.log
+*.tmp
+*.cpuprofile
+*.heapsnapshot
+
+# Local secrets & OS metadata
+.env
+.env.local
+.env.*.local
+.DS_Store
+Thumbs.db

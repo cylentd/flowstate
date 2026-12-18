@@ -1,0 +1,16 @@
+[
+  {"query": "Here's the landing page I built in site/index.html. Can you review the copy and tighten it?", "should_trigger": true},
+  {"query": "Does this README read like it was written by AI? Clean up the wording.", "should_trigger": true},
+  {"query": "Build me a one-page strategy guide for my Valheim build as an HTML file, with a summary for each boss.", "should_trigger": true},
+  {"query": "Draft the text for the quarterly metrics report in docs/q3-report.md; the audience is the engineering leads.", "should_trigger": true},
+  {"query": "The dashboard labels and section summaries feel generic. Rewrite them for people who already know the product.", "should_trigger": true},
+  {"query": "Write a commit message for the staged changes.", "should_trigger": false},
+  {"query": "Change the accent color on the pricing page to teal and make the hero font bigger.", "should_trigger": false},
+  {"query": "Add docstrings and comments to utils/parse.py.", "should_trigger": false},
+  {"query": "Rewrite the error message shown when the login form rejects a password.", "should_trigger": false},
+  {"query": "Explain how CSS grid auto-flow works.", "should_trigger": false},
+  {"query": "Write the brief for the builder agent that will implement the parser change.", "should_trigger": false},
+  {"query": "Add the next steps to TODO.md so the next session can pick them up.", "should_trigger": false},
+  {"query": "Update the AGENTS.md rules for the reviewer agent.", "should_trigger": false},
+  {"query": "Write the handoff notes for the next session.", "should_trigger": false}
+]

@@ -1,0 +1,113 @@
+{
+  "about": "Closing parts of real replies from T3 Lead and Coordinator threads (session transcripts, 2026-11). Play links, thread links, hostnames and paths are replaced with <link>. parked lists the item ids that hold an open ledger ask in the test ledger. Samples named \"review 1: ...\" are the false positives review 1 found, written as replies.",
+  "samples": [
+    {
+      "name": "want me to queue",
+      "expect": "block",
+      "parked": [],
+      "text": "The action item hasn't changed: type `reapprove <token>` in the demo-app Lead thread so #722 can land.\n\n#711 also covers renaming the old names in the tools so this mix-up stops. It moves files that govern agents, so it needs your yes, and it has to start from a thread you create. Want me to queue it as the next Flowstate task?"
+    },
+    {
+      "name": "reply menu table",
+      "expect": "block",
+      "parked": [],
+      "text": "That reply matches my example word for word, so I haven't recorded anything yet.\n\n| Reply | What happens |\n|---|---|\n| `both` | 657 lands with the 2 gate rows waived, and 762 lands with the louder stomp |\n| `657` | Only the dirt fix lands, with the 2 rows waived |\n| `762` | Only the stomp lands |\n\nNext: reply `both`, `657` or `762`."
+    },
+    {
+      "name": "should I, reply yes or no",
+      "expect": "block",
+      "parked": [],
+      "text": "2. **Idle dev server.** The Vite server on port 5193 has run for 7 minutes, which may be idle time.\n\nNext: should I tell agent-config Lead #25 to have its workers run only the impact lane, keep the full suite for the land, and stop the Vite server on port 5193? Reply yes or no. #810 also still needs your answer: a, b or c."
+    },
+    {
+      "name": "still waiting on you, before a clear notice",
+      "expect": "block",
+      "parked": [],
+      "text": "| Tests | Pass |\n|---|---|\n| Prototypes | 1873 of 1873 |\n| Export | 71 |\n\n**Still waiting on you:** reply `yes tests` to approve the lull-test rewrite and the two page-test edits. That is the last thing blocking the squash.\n\n**Next:** if the review passes, I squash the branch into one commit and ask you to approve the land. If it fails, a fresh builder takes its list.\n\nState is saved in ledger item #507. When you're ready, `/clear`, then type `continue #507` (saved as ledger item #509)."
+    },
+    {
+      "name": "keep list ask, not parked",
+      "expect": "block",
+      "parked": [],
+      "text": "**Holo work is blocked on your keep list (#498).** The cleanup, the #512 creation pool and the binder build are all waiting on it. Reply `a` to keep all six with Classic on the normal card, or list the holos you want.\n\nNext: open <link> and reply `a` or your list.\n\nNext task: /clear first."
+    },
+    {
+      "name": "want me to check, item ask not parked",
+      "expect": "block",
+      "parked": [],
+      "text": "Separately: the ledger still lists plush-combat as live, registered at 09:31 today, even though you stopped it. Want me to check whether that Lead is still running?\n\nNext: #810 still needs your answer. Reply `810 a`, `810 b` or `810 c`."
+    },
+    {
+      "name": "keep list ask, parked",
+      "expect": "pass",
+      "parked": [498],
+      "text": "**Holo work is blocked on your keep list (#498).** The cleanup, the #512 creation pool and the binder build are all waiting on it. Reply `a` to keep all six with Classic on the normal card, or list the holos you want.\n\nNext: open <link> and reply `a` or your list.\n\nNext task: /clear first."
+    },
+    {
+      "name": "item options, parked",
+      "expect": "pass",
+      "parked": [810],
+      "text": "The biggest of the 3 fixes is in the successor Lead's instructions: they leave out your never-edit-main rule. The other 2 are small text fixes.\n\nI'd pick **a**. The fixes are small, and one of them puts your main rule back.\n\nNext: reply `810 a`, `810 b` or `810 c`."
+    },
+    {
+      "name": "next steps, parks a question for the user",
+      "expect": "pass",
+      "parked": [],
+      "text": "- **Next item:** #853 (a land step that runs only the tests the change touches) starts after these three, as the handoff orders.\n\nNext: when each worker's result is forwarded here, I act on it.\n- **#839:** if QA passes, I rebase onto `main` and land it.\n- **#776:** once the designer finishes, it goes to review, then QA, then land.\n- **#743:** I park the plan as a question with options for the user."
+    },
+    {
+      "name": "next step waits on the user's answer",
+      "expect": "pass",
+      "parked": [],
+      "text": "- **#743 next step:** if U0 shows less than 24% on L6 (the screen-share rule the user set at 24%), the question goes back to the user before the Reveal unit (U3) is built.\n- **#839 next step:** after the fix, the branch needs a fresh review, then QA, before it lands, because its content changed.\n\nNext: I act on each worker's report as it arrives. #743's build waits on the user's answer."
+    },
+    {
+      "name": "status bullets, no decisions",
+      "expect": "pass",
+      "parked": [],
+      "text": "- **Ledger:** notes and owners match the workers that are running.\n- **Decisions:** no new decisions from the user have come in, so there is nothing to add to the ledger or the vision file.\n- **Codex:** I'm sending Codex nothing more until its usage resets.\n\nNext: I act on each worker's report as it arrives."
+    },
+    {
+      "name": "no second question needed",
+      "expect": "pass",
+      "parked": [],
+      "text": "U0 result: phone Reveal L6 is 24.04%, which meets the 24% the user kept, so no second question is needed. Recording it."
+    },
+    {
+      "name": "resume command after a clear",
+      "expect": "pass",
+      "parked": [],
+      "text": "**Brief review:** 4 findings, 3 real. I split U5: U5b, which hooks the lantern into play (pickup prompt, burst on a fight, 5-minute timer), starts after U5a's view is done.\n\n**Context: this thread is near 150k.** A `/clear` now would mean these 2 workers' finish notices never arrive. The full plan is saved in the #491 ledger note. If you clear later, reply `/conductor plush-valley go 491` to resume from that note."
+    },
+    {
+      "name": "review then land",
+      "expect": "pass",
+      "parked": [],
+      "text": "- **Phone gap:** the 80 px gap in the phone drawer stays a separate decision. The reviewer is checking the worker's claim that `main` already has it.\n- **QA for #776:** QA will check the Create button's focus ring on phone, which the designer only checked on desktop.\n\nNext: if the #776 review passes, QA runs, then I land it."
+    },
+    {
+      "name": "review 1: next step names a pick",
+      "expect": "pass",
+      "parked": [],
+      "text": "#853 landed on main.\n\nNext: pick up #854 now."
+    },
+    {
+      "name": "review 1: next step names a choice",
+      "expect": "pass",
+      "parked": [],
+      "text": "Both test lanes cover the change.\n\nNext: choose the cheaper lane for #854's tests and start the run."
+    },
+    {
+      "name": "review 1: quoted reviewer reply",
+      "expect": "pass",
+      "parked": [],
+      "text": "The reviewer reply \"PASS\" came in, and QA reported `PASS` too.\n\nNext: I land #776."
+    },
+    {
+      "name": "review 1: self-answered question",
+      "expect": "pass",
+      "parked": [],
+      "text": "#839 is back from its fix.\n\nDid the flaky test you saw recur? No, 3 of 3 green."
+    }
+  ]
+}

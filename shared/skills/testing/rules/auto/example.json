@@ -1,0 +1,7 @@
+{
+  "id": "example",
+  "description": "Example only: this rule never matches.",
+  "glob": "**/example-additive-rule-target.txt",
+  "regex": "(?!)",
+  "message": "Example finding."
+}

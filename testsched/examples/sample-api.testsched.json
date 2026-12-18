@@ -1,0 +1,16 @@
+{
+  "test": ["python", "-m", "pytest"],
+  "test_full": ["python", "-m", "pytest"],
+  "branch_checks": [
+    ["python", "{testing_scripts}/land_gate.py", "--base", "{base}"]
+  ],
+  "quiet": ["*.md", "tests/**"],
+  "dirty_ok": ["untracked:data/**"],
+  "pre_build": null,
+  "build": null,
+  "after_land": {"argv": ["python", "scripts/sync-main.py"], "detached": false},
+  "record": null,
+  "env": [],
+  "never_cache": [],
+  "declared": {}
+}

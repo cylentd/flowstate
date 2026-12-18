@@ -1,0 +1,298 @@
+"""Exercise the root installer in disposable homes and canonical checkouts."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from personal_jobs import LEGACY_CATALOG
+from flowstate_platform.folder_links import ensure
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(("shell", "existing", "expected"), [
+    ("zsh", (), ".zprofile"),
+    ("bash", (".bash_profile", ".bash_login"), ".bash_profile"),
+    ("bash", (".bash_login",), ".bash_login"),
+    ("bash", (), ".profile"),
+    ("sh", (".bash_profile",), ".profile"),
+])
+def test_login_shell_reads_installed_environment(tmp_path, shell, existing, expected):
+    from install_entrypoints import login_profile
+    for name in existing:
+        (tmp_path / name).touch()
+    assert login_profile(tmp_path, f"/bin/{shell}") == tmp_path / expected
+
+
+@pytest.fixture
+def home(tmp_path):
+    return tmp_path / "portable home é"
+
+
+@pytest.fixture
+def repo(home):
+    checkout = home / "Projects\x2fflowstate"
+    for name in ("claude", "git", "git-hooks", "bin", "testsched", "shared/hooks", "shared/skills",
+                 "shared/scripts", "packages/agent-framework/references", "codex"):
+        shutil.copytree(ROOT / name, checkout / name,
+                        ignore=shutil.ignore_patterns("__pycache__", ".git", ".pytest_cache"))
+    shutil.copyfile(ROOT / "shared/instructions.md", checkout / "shared/instructions.md")
+    git(checkout, "init", "-q", "-b", "main")
+    return checkout
+
+
+def git(repo, *args):
+    config = repo.parent.parent / ".gitconfig"
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                          text=True, encoding="utf-8", check=True, env=env).stdout.strip()
+
+
+def run_install(home, *args):
+    return subprocess.run([sys.executable, str(ROOT / "install.py"), "--user-home", str(home), *args],
+                          env=isolated_env(home), capture_output=True, text=True, encoding="utf-8")
+
+
+def isolated_env(home):
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home), "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"), "PYTHONIOENCODING": "utf-8"}
+    env.pop("FLOWSTATE_HOME", None)
+    return env
+
+
+def installed(home, *args):
+    result = run_install(home, *args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
+
+
+def publish_base(repo, origin):
+    git(repo, "config", "user.name", "T")
+    git(repo, "config", "user.email", "t@example.test")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "base")
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "fetch", "-q", "origin")
+
+
+def test_install_check_fails_when_origin_main_is_unknown(home, repo):
+    installed(home)
+    result = run_install(home, "--check")
+
+    assert result.returncode == 1
+    assert "FIX live-checkout" in result.stdout and "unknown ref or not a git repo" in result.stdout
+    assert "level with" not in result.stdout and "fix: git -C" in result.stdout
+
+
+def test_install_check_and_reinstall_are_idempotent(home, repo, tmp_path):
+    publish_base(repo, tmp_path / "origin.git")
+    assert run_install(home, "--check").returncode == 1
+    assert not (home / ".claude").exists()
+    installed(home)
+    settings = home / ".claude/settings.json"
+    before = settings.stat().st_mtime_ns
+    installed(home, "--check")
+    installed(home)
+    assert settings.stat().st_mtime_ns == before
+    assert (home / ".claude/hooks").resolve() == (repo / "claude/hooks").resolve()
+    assert (home / ".agents/references").resolve() == (repo / "packages/agent-framework/references").resolve()
+    assert not (home / ".flowstate/personal-jobs").exists()
+
+
+def test_install_check_fails_when_the_checkout_is_behind_origin_main(home, repo, tmp_path):
+    publish_base(repo, tmp_path / "origin.git")
+    installed(home)
+    assert "live-checkout" in installed(home, "--check")
+
+    git(repo, "-c", "core.hooksPath=", "commit", "--allow-empty", "-qm", "newer")
+    git(repo, "-c", "core.hooksPath=", "push", "-q", "origin", "main")
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    result = run_install(home, "--check")
+
+    assert result.returncode == 1
+    assert "FIX live-checkout" in result.stdout and "1 commit" in result.stdout
+    assert f"git -C {repo.resolve()} merge --ff-only origin/main" in result.stdout
+
+
+def test_settings_render_hooks_and_capture_local_edits(home, repo):
+    installed(home)
+    settings = home / ".claude/settings.json"
+    config = json.loads(settings.read_bytes())
+    command = config["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert (home / ".claude/hooks/conductor-read-cap.py").as_posix() in command
+    assert '"~/.claude/hooks/conductor-read-cap.py"' not in command
+    config["model"] = "local-model"
+    settings.write_text(json.dumps(config), encoding="utf-8")
+    installed(home, "--capture")
+    snapshot = (repo / "claude/settings.json").read_text(encoding="utf-8")
+    assert json.loads(snapshot)["model"] == "local-model"
+    assert home.as_posix() not in snapshot
+
+
+@pytest.fixture
+def old(home):
+    source = home / "Github\x2fagent-config"
+    (source / "scripts").mkdir(parents=True)
+    (source / "claude/hooks").mkdir(parents=True)
+    (source / "scripts/personal_jobs.py").write_text('PERSONAL_SCRIPT_PATHS = ("scripts/sample.ps1",)')
+    for name in ("scripts/sample.ps1", LEGACY_CATALOG):
+        (source / name).write_bytes(b"pre-upgrade bytes")
+    ensure(home / ".claude/hooks", source / "claude/hooks", set())
+    return source
+
+
+def test_upgrade_archives_pre_upgrade_bytes_and_rollback_restores_owned_link(home, repo, old):
+    xml = old / "paused-task.xml"
+    xml.write_bytes(b"<Task><Enabled>false</Enabled></Task>")
+    installed(home, "--upgrade-from", str(old), "--archive-config", f"tasks/paused.xml={xml}")
+    bundle = home / ".flowstate/personal-jobs"
+    assert (bundle / "scripts/sample.ps1").read_bytes() == b"pre-upgrade bytes"
+    assert (home / ".claude/hooks").resolve() == (repo / "claude/hooks").resolve()
+    installed(home, "--rollback")
+    assert (home / ".claude/hooks").resolve() == (old / "claude/hooks").resolve()
+    assert (bundle / "manifest.json").is_file()
+    assert (bundle / "config/tasks/paused.xml").read_bytes() == b"<Task><Enabled>false</Enabled></Task>"
+
+
+def test_upgrade_refuses_tampered_archive_before_relinking(home, repo, old):
+    installed(home, "--upgrade-from", str(old))
+    installed(home, "--rollback")
+    (home / ".flowstate/personal-jobs/scripts/sample.ps1").write_bytes(b"modified")
+    result = run_install(home, "--upgrade-from", str(old))
+    assert result.returncode != 0
+    assert "personal bundle differs" in result.stderr
+    assert (home / ".claude/hooks").resolve() == (old / "claude/hooks").resolve()
+
+
+def test_upgrade_preserves_divergent_settings_and_refuses_to_clobber_later_edits(home, repo, old):
+    config = home / ".claude/settings.json"
+    config.write_bytes(b'{"model": "custom", "permissions": {"deny": ["Edit"]}}')
+    output = installed(home, "--upgrade-from", str(old))
+    assert "weekly-review-rollup" in output
+    assert all(name not in output for name in ("sample-scan", "worker-app-flake", "TCG Restock Watch"))
+    assert json.loads(config.read_bytes())["model"] == "custom"
+    assert "Edit" in json.loads(config.read_bytes())["permissions"]["deny"]
+    config.write_bytes(b'{"model": "changed after upgrade"}')
+    result = run_install(home, "--rollback")
+    assert "changed since upgrade" in result.stderr
+    assert (home / ".claude/hooks").resolve() == (repo / "claude/hooks").resolve()
+
+
+def test_upgrade_recovers_owned_links_after_failed_verification(home, repo, old):
+    (repo / "shared/skills/testing/framework/PROVENANCE.json").unlink()
+    result = run_install(home, "--upgrade-from", str(old))
+    assert result.returncode == 1
+    assert "installed test strategy did not pass verification" in result.stderr
+    assert (home / ".claude/hooks").resolve() == (old / "claude/hooks").resolve()
+    assert not (home / ".gitconfig").exists()
+    assert not (home / ".flowstate/install-upgrade.json").exists()
+    assert (home / ".flowstate/personal-jobs/manifest.json").is_file()
+
+
+def test_install_repairs_dangling_owned_link(home, repo, old):
+    (old / "claude/hooks").rmdir()
+    installed(home, "--repo", str(repo))
+    assert (home / ".claude/hooks").resolve() == (repo / "claude/hooks").resolve()
+
+
+@pytest.mark.parametrize("shell", ["powershell.exe"] if os.name == "nt" else [])
+def test_windows_shim_checks_and_captures_with_python_exit_status(home, repo, shell, tmp_path):
+    publish_base(repo, tmp_path / "origin.git")
+    command = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"),
+               "-UserHome", str(home)]
+    options = dict(env=isolated_env(home), capture_output=True, text=True, encoding="utf-8")
+    assert subprocess.run([*command, "-Check"], **options).returncode == 1
+    installed(home)
+    assert subprocess.run([*command, "-Check"], **options).returncode == 0
+    status = home / ".claude/statusline.py"
+    status.write_bytes(b"# local snapshot\n")
+    assert subprocess.run([*command, "-Capture"], **options).returncode == 0
+    assert (repo / "claude/statusline.py").read_bytes() == b"# local snapshot\n"
+
+
+def test_installed_lead_core_hook_injects_the_checkout_rules(home, repo):
+    installed(home)
+    settings = json.loads((home / ".claude/settings.json").read_bytes())
+    entry = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    assert (home / ".claude/hooks/lead-core.py").as_posix() in entry
+    result = subprocess.run([sys.executable, str(home / ".claude/hooks/lead-core.py")],
+                            input='{"prompt": "ticket-wake demo"}', env=isolated_env(home), capture_output=True,
+                            text=True, encoding="utf-8", check=True)
+    assert result.stdout == (repo / "claude/lead-core.md").read_text(encoding="utf-8")
+
+
+def test_posix_conductor_forwards_repo_and_claude_arguments(home, repo):
+    shell = "sh" if os.name != "nt" else Path(git(repo, "--exec-path")).parents[2] / "bin/bash.exe"
+    launcher = repo / "bin/claude-conductor"
+    launcher.chmod(launcher.stat().st_mode | 0o100)
+    lead = repo / "bin/claude-lead"
+    lead.chmod(lead.stat().st_mode | 0o100)
+    fake = home / "claude"
+    fake.write_bytes(b'#!/bin/sh\nprintf "%s\\n" "$CLAUDE_CONDUCTOR" "$PWD" "$@"\n')
+    fake.chmod(fake.stat().st_mode | 0o100)
+    env = dict(isolated_env(home), PATH=os.pathsep.join((str(home), os.environ["PATH"])))
+    result = subprocess.run([str(shell), launcher.as_posix(), "flowstate", "--label", "two words"],
+                            capture_output=True, text=True, encoding="utf-8", env=env, check=True)
+    lines = result.stdout.splitlines()
+    assert lines[0] == "flowstate" and lines[2:4] == ["--name", "lead-flowstate"]
+    assert lines[-3:] == ["--label", "two words", "/lead greet"]
+
+
+def test_install_exposes_domain_references_without_inlining_into_codex_agents(home, repo):
+    installed(home)
+    source_domains = ROOT / "packages/agent-framework/references/domains"
+    installed_domains = home / ".agents/references/domains"
+    expected = sorted(p.name for p in source_domains.glob("*.md"))
+    actual = sorted(p.name for p in installed_domains.glob("*.md"))
+    assert expected and actual == expected
+    agents_md = (home / ".codex/AGENTS.md").read_text(encoding="utf-8")
+    assert "~/.agents/references/domains/" in agents_md
+    assert "| Repo | What it is for | Reach for it when |" not in agents_md
+    for shelf in source_domains.glob("*.md"):
+        title = shelf.read_text(encoding="utf-8").splitlines()[0].strip()
+        assert title not in agents_md, f"{shelf.name} title was inlined into AGENTS.md"
+
+
+def test_install_fails_cleanly_when_domain_reference_index_is_missing(home, repo):
+    (repo / "packages/agent-framework/references/domains/index.md").unlink()
+    result = run_install(home)
+    assert result.returncode == 1
+    assert "domain reference index missing" in result.stderr
+
+
+def test_lead_domain_packs_point_to_existing_reference_shelves():
+    import re
+
+    domains_dir = ROOT / "packages/agent-framework/references/domains"
+    packs = sorted((ROOT / "shared/skills/lead/reference/domains").glob("*.md"))
+    assert {"game.md", "sim.md", "web-ui.md", "poller.md"} <= {p.name for p in packs}
+    pattern = re.compile(r"~/.agents/references/domains/([a-z0-9-]+\.md)")
+    refs = {p.name: pattern.findall(p.read_text(encoding="utf-8")) for p in packs}
+    assert all(refs.values()), refs
+    missing = [(pack, name) for pack, names in refs.items() for name in names if not (domains_dir / name).is_file()]
+    assert missing == []
+
+
+def test_game_domain_pack_points_to_game_dev_without_inlining_tables():
+    packs = sorted((ROOT / "shared/skills/lead/reference/domains").glob("*.md"))
+    inlined = [p.name for p in packs if "| Repo | What it is for |" in p.read_text(encoding="utf-8")]
+    assert inlined == []
+    game_text = (ROOT / "shared/skills/lead/reference/domains/game.md").read_text(encoding="utf-8")
+    assert "~/.agents/references/domains/game-dev.md" in game_text
+    assert "pixijs/pixijs" not in game_text
+
+
+def test_domain_index_and_lead_prompts_wire_progressive_disclosure():
+    index_text = (ROOT / "packages/agent-framework/references/domains/index.md").read_text(encoding="utf-8")
+    missing_owners = [name for name in ("game.md", "sim.md", "web-ui.md", "poller.md") if name not in index_text]
+    assert missing_owners == []
+    assert "~/.agents/references/domains/*.md" in (ROOT / "shared/skills/lead/SKILL.md").read_text(encoding="utf-8")
+    assert "~/.agents/references/domains/*.md" in (ROOT / "claude/lead-core.md").read_text(encoding="utf-8")
+

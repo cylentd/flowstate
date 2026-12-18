@@ -23,7 +23,7 @@ Verified: 2026-12-03. Start with the simplest interpretable baseline (mean, pers
 | --- | --- | --- |
 | [rmcelreath/stat_rethinking_2024](https://github.com/rmcelreath/stat_rethinking_2024) | Bayesian workflow, DAGs, multilevel models, causal thinking | Designing hierarchical models or avoiding collider/confounder mistakes |
 | [pymc-devs/pymc-resources](https://github.com/pymc-devs/pymc-resources) | Applied Bayesian case studies and model-checking notebooks | Translating a domain problem (sports, pricing, survival, A/B) into PyMC |
-| [CamDavidsonPilon/Probabilistic-Programming-and-Bayesian-Methods-for-Hackers](https://github.com/CamDavidsonPilon/Probabilistic-Programming-and-Bayesian-Methods-for-Hackers) | Practical intuition for probabilistic modeling in Python | Quick applied recipes for Bayesian inference and loss functions |
+| [CamOwnersonPilon/Probabilistic-Programming-and-Bayesian-Methods-for-Hackers](https://github.com/CamOwnersonPilon/Probabilistic-Programming-and-Bayesian-Methods-for-Hackers) | Practical intuition for probabilistic modeling in Python | Quick applied recipes for Bayesian inference and loss functions |
 | [trevorhastie/ISLP](https://github.com/trevorhastie/ISLP) | *Introduction to Statistical Learning* (Python labs) | Resampling, shrinkage, splines, GAMs, and tree-based model selection |
 | [google-research/tuning_playbook](https://github.com/google-research/tuning_playbook) | Systematic empirical model tuning methodology | Running disciplined experiments instead of ad-hoc knob-twisting |
 | [K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) | Large catalog of scientific, statistical, and ML agent skills | Surveying domain-specific statistical or scientific workflows |

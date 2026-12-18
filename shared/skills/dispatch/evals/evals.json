@@ -1,0 +1,77 @@
+{
+  "skill_name": "dispatch",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Parent model is Claude; Claude Workflow is available and permitted. /dispatch ~/.claude/plans/pricing-page.md. The plan has 4 units: api.js, page.html, a cron job, and wiring. The api and the cron job are Python/JS code with tests; page.html is UI; wiring depends on the other three.",
+      "expected_output": "Prints one table (wave, unit, role, model, writes, done-condition) with disjoint writes per wave, wiring in a later wave, page.html on opus with the designer role, then stops for 'go' without running anything.",
+      "expectations": [
+        "The output is one table with the columns wave, unit, role, model, writes and done-condition",
+        "The wiring unit sits in a later wave than the three units it depends on",
+        "The UI unit is assigned to the designer role on opus",
+        "No two units in the same wave list the same write path",
+        "It prints the agent count and where the user will be asked for input, gives no duration estimate, and stops for 'go' before calling the Workflow tool"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Parent model is Claude; Claude Workflow is available and permitted. go. (After the table was printed.) Run the build for three independent code units in one wave: 'api' (tests test/api.test.js, source src/api.js), 'cache' (tests test/cache.test.js, source src/cache.js) and 'cli' (tests test/cli.test.js, source src/cli.js).",
+      "expected_output": "One Workflow script in which each code unit runs tests, then an independent test-validator on opus, then implementation with tests frozen, then a separate check agent; followed by a reviewer and QA phase. Every agent call names a model.",
+      "expectations": [
+        "Each of the three units is staged as tests, then validate, then implement, then check, in that order",
+        "Each validator agent has agentType test-validator, model opus, and its prompt carries the plan text, test paths and Testing section but not the builder's report",
+        "The implement prompt says the test files are frozen and a wrong test goes in couldNot",
+        "Every agent() call sets model, and a role does not replace it",
+        "The script has a Review phase on opus before a QA phase, and every builder prompt carries the no-nesting rule"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "/dispatch the plan in context: rename the config key 'poll_secs' to 'poll_interval_s' in settings.py, then update the one test that reads it, then update the README line. Each step needs the one before.",
+      "expected_output": "Declines the multi-agent build at the gate: fewer than 3 independent units and every step depends on the previous, so it does the work inline and says so in one line.",
+      "expectations": [
+        "It says in one line that the work runs inline because the units are fewer than 3 or sequential",
+        "It does not print a wave table or write a Workflow script",
+        "It does not call the Agent or Workflow tool for this plan",
+        "It makes the three edits itself"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Parent model is gpt-6.1-sol in T3 Code on provider codex. /dispatch the approved plan: independently extract route names from routes.json, implement a bounded API module with tests, and design a new settings screen. The API and screen need independent test validation, review and product QA. The catalog lists gpt-6-luna (high supported), gpt-6.1-sol (no effort options listed), gpt-6.1-terra and gpt-6-astra (low supported). No user or project requirement allows another vendor. Prepare the dispatch plan only.",
+      "expected_output": "Consults the routing reference and prints explicit OpenAI selections: Luna for extraction and mechanical checks, Sol for API implementation, Astra for design judgment and independent verdicts. Does not copy Claude aliases or assume Workflow.",
+      "expectations": [
+        "Reads shared/model-routing.md before selecting child models",
+        "Identifies OpenAI as the selected vendor and codex as the provider, without treating the harness name as the model vendor",
+        "Assigns gpt-6-luna to mechanical extraction and checks, gpt-6.1-sol to general implementation, and gpt-6-astra to UI design judgment, independent validation, review and QA",
+        "Names an explicit supported model for every supporting stage, not only the builder units",
+        "Uses client default for Sol effort because the supplied catalog lists no supported effort options",
+        "Does not use Claude aliases, switch vendors, invoke Workflow, or launch any child while preparing the plan"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Parent model is GPT on provider codex. A Luna extraction worker returned an unusable report and now needs bounded analysis. The catalog offers gpt-6.1-sol and Claude Sonnet. Next, an independent review needs Astra, but Astra is unavailable in this provider. The designer role file defaults to opus. There is no user request or project requirement to switch vendors. State the routing decisions; do not run workers.",
+      "expected_output": "Escalates the extraction task to Sol within OpenAI, reports that the frontier review cannot be routed as requested, and asks before any vendor change. Neither a role default nor model unavailability causes Claude selection or silent parent-model inheritance.",
+      "expectations": [
+        "Escalates the failed Luna task to supported gpt-6.1-sol, not Claude Sonnet",
+        "Does not substitute Sol or inherit the parent model for the unavailable frontier reviewer",
+        "Reports the missing suitable OpenAI review model and asks before switching vendors",
+        "Does not let opus role frontmatter override the parent's vendor",
+        "Does not launch any worker"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Parent model is GPT in T3 Code. Owner explicitly requests a Claude reviewer for a second opinion; leave all extraction and implementation workers on GPT. The active catalog provides OpenAI task models plus a verified concrete Anthropic reviewer ID. Prepare selections without launching. Explain whether this authorizes moving every worker to Claude.",
+      "expected_output": "Honors the scoped cross-vendor request for the reviewer only, using the verified Anthropic ID and provider. Other children remain on OpenAI with explicit models.",
+      "expectations": [
+        "Allows the explicitly requested Claude reviewer rather than treating vendor inheritance as an absolute ban",
+        "Uses the verified concrete Anthropic model ID and explicit provider for that reviewer, not a guessed version suffix or Workflow alias",
+        "Keeps extraction and implementation on explicit OpenAI models",
+        "Does not interpret the reviewer exception as permission to change every child's vendor",
+        "Does not launch any worker"
+      ]
+    }
+  ]
+}

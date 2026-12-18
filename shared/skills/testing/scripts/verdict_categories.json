@@ -1,0 +1,11 @@
+[
+  {"key": "self_check", "meaning": "A required pre-review check was skipped, misreported, or missed a known gate finding."},
+  {"key": "test_evidence", "meaning": "Required coverage or test-first evidence is missing or does not prove the behavior."},
+  {"key": "magic_number", "meaning": "A numeric literal bypasses the required named constant or design token."},
+  {"key": "scope_creep", "meaning": "The diff changes unowned files or adds work outside the agreed scope."},
+  {"key": "missing_disclosure", "meaning": "A required trailer or disclosure is absent or does not describe the change."},
+  {"key": "design_deviation", "meaning": "The implementation departs from an agreed design, contract, or acceptance criterion."},
+  {"key": "test_failure", "meaning": "A required test fails or has inconsistent outcomes on equivalent inputs."},
+  {"key": "docs_copy", "meaning": "Documentation or user-facing copy is missing, inaccurate, or breaks a writing rule."},
+  {"key": "other", "meaning": "No listed category describes the finding; explain it in the verdict note."}
+]

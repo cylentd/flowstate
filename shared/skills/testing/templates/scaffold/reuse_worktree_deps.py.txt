@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Reuse main-worktree dependency folders via junction/symlink when the lockfile matches origin/main.
+
+    python scripts/reuse_worktree_deps.py --stack python|node [--base origin/main] [--dry-run] [--json]
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+LOCKFILES = {
+    "python": ("uv.lock", "poetry.lock", "requirements.txt", "pyproject.toml"),
+    "node": ("package-lock.json", "pnpm-lock.yaml", "yarn.lock"),
+}
+DEP_DIRS = {"python": ".venv", "node": "node_modules"}
+
+
+def _git(root, *args):
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _sha256_bytes(data):
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _main_worktree(root):
+    out = _git(root, "worktree", "list", "--porcelain")
+    if not out:
+        return None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            return pathlib.Path(line[len("worktree "):].strip()).resolve()
+    return None
+
+
+def _lockfile_hash_at_ref(root, ref, rel):
+    proc = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{rel}"], capture_output=True, check=False)
+    return _sha256_bytes(proc.stdout) if proc.returncode == 0 else None
+
+
+def _link_dir(source, target):
+    if os.name == "nt":
+        proc = subprocess.run(["cmd", "/c", "mklink", "/J", str(target), str(source)],
+                              capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            raise OSError((proc.stderr or proc.stdout).strip() or "mklink /J failed")
+        return "junction"
+    os.symlink(str(source), str(target), target_is_directory=True)
+    return "symlink"
+
+
+def reuse_deps(root, stack, base="origin/main", dry_run=False):
+    root = pathlib.Path(root).resolve()
+    dep_name = DEP_DIRS[stack]
+    target = root / dep_name
+    if target.exists() or target.is_symlink():
+        return {"status": "kept", "path": dep_name, "reason": "already exists in worktree"}
+    main_root = _main_worktree(root)
+    if main_root is None or main_root == root:
+        return {"status": "skipped", "path": dep_name, "reason": "not in a secondary git worktree"}
+    source = main_root / dep_name
+    if not source.is_dir():
+        return {"status": "skipped", "path": dep_name, "reason": f"{dep_name} missing in main worktree"}
+    lockfile = next((name for name in LOCKFILES[stack] if (root / name).is_file()), None)
+    if lockfile is None:
+        return {"status": "skipped", "path": dep_name, "reason": "no lockfile present"}
+    cur_hash = _sha256_bytes((root / lockfile).read_bytes())
+    main_lock = main_root / lockfile
+    ref_hash = _lockfile_hash_at_ref(root, base, lockfile)
+    base_hash = ref_hash or (_sha256_bytes(main_lock.read_bytes()) if main_lock.is_file() else None)
+    if base_hash is None or cur_hash != base_hash:
+        return {"status": "install_required", "path": dep_name, "lockfile": lockfile,
+                "reason": f"{lockfile} differs from {base}; run a clean dependency install"}
+    if dry_run:
+        return {"status": "would_link", "path": dep_name, "lockfile": lockfile, "source": str(source)}
+    mode = _link_dir(source, target)
+    return {"status": "linked", "mode": mode, "path": dep_name, "lockfile": lockfile, "source": str(source)}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Reuse main worktree dependencies when the lockfile matches.")
+    ap.add_argument("--stack", required=True, choices=sorted(DEP_DIRS))
+    ap.add_argument("--base", default="origin/main", help="base ref for lockfile comparison")
+    ap.add_argument("--dry-run", action="store_true", help="check without creating a link")
+    ap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    args = ap.parse_args(argv)
+    result = reuse_deps(pathlib.Path.cwd(), args.stack, args.base, args.dry_run)
+    if args.as_json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"worktree deps ({result['path']}): {result['status']} - {result.get('reason') or result.get('source')}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

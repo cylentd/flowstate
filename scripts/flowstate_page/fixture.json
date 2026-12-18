@@ -1,0 +1,461 @@
+{
+  "generated": "2026-11-19T15:00:00Z",
+  "open": [
+    {
+      "id": 7,
+      "repo": "plush-valley",
+      "project": "demo-app",
+      "game": {
+        "key": "plush-valley",
+        "name": "Plush Valley",
+        "slot": 2
+      },
+      "title": "Close-up tree pass: leaf cards, trunk bark, wind sway and the new river-bank shrubs, ready to judge on phone and desktop",
+      "question": "Walk the river path at /plush/play.html?trees=1 and judge the close-up trees. a) good, land all three b) land the leaves, redo the bark c) hold everything for another pass",
+      "question_text": "Walk the river path at /plush/play.html?trees=1 and judge the close-up trees.",
+      "options": [
+        {
+          "key": "a",
+          "text": "good, land all three"
+        },
+        {
+          "key": "b",
+          "text": "land the leaves, redo the bark"
+        },
+        {
+          "key": "c",
+          "text": "hold everything for another pass"
+        }
+      ],
+      "note": "Close-up tree pass: leaf cards, trunk bark, wind sway and the new river-bank shrubs, ready to judge on phone and desktop\nBuilt from 9cf0da96 on 83a5c23d. Trees: /plush/play.html?trees=1\nWind test: https://demo-app.example.org/plush/wind.html\nDev build: http://localhost:5173/plush-dev/",
+      "note_text": "Built from 9cf0da96 on 83a5c23d. Trees: /plush/play.html?trees=1\nWind test: https://demo-app.example.org/plush/wind.html\nDev build: http://localhost:5173/plush-dev/",
+      "links": [
+        {
+          "url": "/plush/play.html?trees=1",
+          "label": "plush",
+          "local_only": false
+        },
+        {
+          "url": "/plush/play.html?shrubs=1",
+          "label": "plush",
+          "local_only": false
+        },
+        {
+          "url": "https://demo-app.example.org/plush/wind.html",
+          "label": "plush",
+          "local_only": false
+        },
+        {
+          "url": "http://localhost:5173/plush-dev/",
+          "label": "plush-dev",
+          "local_only": true
+        }
+      ],
+      "updated": "2026-11-19T13:00:00Z",
+      "age_hours": 2,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": [
+        {
+          "name": "after-step1-walk-desktop.png",
+          "label": "After step1 walk desktop",
+          "viewport": "desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23cfe3ef'/><rect y='625' width='1500' height='295' fill='%2397b878'/><circle cx='750' cy='460' r='165' fill='%23e7a3b4'/><text x='75' y='153' font-size='115' font-family='sans-serif' fill='%231f1b16'>1</text></svg>"
+        },
+        {
+          "name": "after-step1-walk-landscape.png",
+          "label": "After step1 walk landscape",
+          "viewport": "landscape",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 844 390'><rect width='844' height='390' fill='%23cfe3ef'/><rect y='265' width='844' height='125' fill='%2397b878'/><circle cx='422' cy='195' r='70' fill='%23e7a3b4'/><text x='42' y='65' font-size='48' font-family='sans-serif' fill='%231f1b16'>1</text></svg>"
+        },
+        {
+          "name": "after-step1-walk-phone.png",
+          "label": "After step1 walk phone",
+          "viewport": "phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%23cfe3ef'/><rect y='573' width='390' height='271' fill='%2397b878'/><circle cx='195' cy='503' r='70' fill='%23e7a3b4'/><text x='19' y='140' font-size='105' font-family='sans-serif' fill='%231f1b16'>1</text></svg>"
+        },
+        {
+          "name": "after-step2-jump-desktop.png",
+          "label": "After step2 jump desktop",
+          "viewport": "desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23f3c98f'/><rect y='625' width='1500' height='295' fill='%2397b878'/><circle cx='750' cy='460' r='165' fill='%23e7a3b4'/><text x='75' y='153' font-size='115' font-family='sans-serif' fill='%231f1b16'>2</text></svg>"
+        },
+        {
+          "name": "after-step2-jump-landscape.png",
+          "label": "After step2 jump landscape",
+          "viewport": "landscape",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 844 390'><rect width='844' height='390' fill='%23f3c98f'/><rect y='265' width='844' height='125' fill='%2397b878'/><circle cx='422' cy='195' r='70' fill='%23e7a3b4'/><text x='42' y='65' font-size='48' font-family='sans-serif' fill='%231f1b16'>2</text></svg>"
+        },
+        {
+          "name": "after-step2-jump-phone.png",
+          "label": "After step2 jump phone",
+          "viewport": "phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%23f3c98f'/><rect y='573' width='390' height='271' fill='%2397b878'/><circle cx='195' cy='503' r='70' fill='%23e7a3b4'/><text x='19' y='140' font-size='105' font-family='sans-serif' fill='%231f1b16'>2</text></svg>"
+        },
+        {
+          "name": "after-step3-pick-up-desktop.png",
+          "label": "After step3 pick up desktop",
+          "viewport": "desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23d9c8ee'/><rect y='625' width='1500' height='295' fill='%2397b878'/><circle cx='750' cy='460' r='165' fill='%23e7a3b4'/><text x='75' y='153' font-size='115' font-family='sans-serif' fill='%231f1b16'>3</text></svg>"
+        },
+        {
+          "name": "after-step3-pick-up-landscape.png",
+          "label": "After step3 pick up landscape",
+          "viewport": "landscape",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 844 390'><rect width='844' height='390' fill='%23d9c8ee'/><rect y='265' width='844' height='125' fill='%2397b878'/><circle cx='422' cy='195' r='70' fill='%23e7a3b4'/><text x='42' y='65' font-size='48' font-family='sans-serif' fill='%231f1b16'>3</text></svg>"
+        },
+        {
+          "name": "after-step3-pick-up-phone.png",
+          "label": "After step3 pick up phone",
+          "viewport": "phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%23d9c8ee'/><rect y='573' width='390' height='271' fill='%2397b878'/><circle cx='195' cy='503' r='70' fill='%23e7a3b4'/><text x='19' y='140' font-size='105' font-family='sans-serif' fill='%231f1b16'>3</text></svg>"
+        },
+        {
+          "name": "after-step4-talk-desktop.png",
+          "label": "After step4 talk desktop",
+          "viewport": "desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23f0a46b'/><rect y='625' width='1500' height='295' fill='%2397b878'/><circle cx='750' cy='460' r='165' fill='%23e7a3b4'/><text x='75' y='153' font-size='115' font-family='sans-serif' fill='%231f1b16'>4</text></svg>"
+        },
+        {
+          "name": "after-step4-talk-landscape.png",
+          "label": "After step4 talk landscape",
+          "viewport": "landscape",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 844 390'><rect width='844' height='390' fill='%23f0a46b'/><rect y='265' width='844' height='125' fill='%2397b878'/><circle cx='422' cy='195' r='70' fill='%23e7a3b4'/><text x='42' y='65' font-size='48' font-family='sans-serif' fill='%231f1b16'>4</text></svg>"
+        },
+        {
+          "name": "after-step4-talk-phone.png",
+          "label": "After step4 talk phone",
+          "viewport": "phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%23f0a46b'/><rect y='573' width='390' height='271' fill='%2397b878'/><circle cx='195' cy='503' r='70' fill='%23e7a3b4'/><text x='19' y='140' font-size='105' font-family='sans-serif' fill='%231f1b16'>4</text></svg>"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "repo": "plush-valley",
+      "project": "demo-app",
+      "game": {
+        "key": "plush-valley",
+        "name": "Plush Valley",
+        "slot": 2
+      },
+      "title": "Tree look at mid distance",
+      "question": "Which tree style should the valley use? Walk the river path at /plush/play.html?boss=1 before you pick.",
+      "links": [
+        {
+          "url": "/plush/play.html?boss=1",
+          "label": "plush",
+          "local_only": false
+        },
+        {
+          "url": "http://localhost:5173/plush-dev/",
+          "label": "plush-dev",
+          "local_only": true
+        },
+        {
+          "url": "javascript:alert(1)",
+          "label": "bad",
+          "local_only": false
+        }
+      ],
+      "options": [
+        {
+          "key": "a",
+          "text": "Soft round canopies, like the left screenshot",
+          "effect": "The valley reads soft and cosy from the river path",
+          "cost": "No tests change; 1 day of art",
+          "recommended": true,
+          "why": "Matches the plush look you picked on 2026-11-12"
+        },
+        {
+          "key": "b",
+          "text": "Taller pines with painted edges",
+          "effect": "Hills read taller and sharper",
+          "cost": "Rewrites 2 tree-silhouette tests"
+        },
+        {
+          "key": "c",
+          "text": "Mix both: pines on the hills, round trees by the river",
+          "effect": "Two styles in one view",
+          "cost": "2 days of art; blocks the river pass"
+        }
+      ],
+      "note": "Close-up trees are still blurry. That fix comes next either way. The mid-distance pass is the last art item before the river walk. Pines need a new shader.",
+      "updated": "2026-11-17T09:10:00Z",
+      "age_hours": 80,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": [
+        {
+          "name": "Round canopies, desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23cfe3ef'/><rect y='560' width='1500' height='360' fill='%2397b878'/><circle cx='300' cy='520' r='120' fill='%235f8f4e'/><circle cx='620' cy='500' r='150' fill='%236c9b57'/><circle cx='1000' cy='530' r='110' fill='%235f8f4e'/><circle cx='1280' cy='510' r='130' fill='%23739f5c'/></svg>",
+          "viewport": "desktop"
+        },
+        {
+          "name": "Round canopies, phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%23cfe3ef'/><rect y='520' width='390' height='324' fill='%2397b878'/><circle cx='110' cy='480' r='70' fill='%235f8f4e'/><circle cx='280' cy='470' r='90' fill='%236c9b57'/></svg>",
+          "viewport": "phone",
+          "label": "a",
+          "labelled": true
+        },
+        {
+          "name": "Pines, desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23d9e6ee'/><rect y='600' width='1500' height='320' fill='%238fae74'/><polygon points='250,620 330,300 410,620' fill='%233f6b45'/><polygon points='600,620 700,240 800,620' fill='%23477a4c'/><polygon points='1050,620 1130,320 1210,620' fill='%233f6b45'/></svg>",
+          "viewport": "desktop"
+        },
+        {
+          "name": "Pines, phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%23d9e6ee'/><rect y='560' width='390' height='284' fill='%238fae74'/><polygon points='60,580 120,300 180,580' fill='%233f6b45'/><polygon points='210,580 280,260 350,580' fill='%23477a4c'/></svg>",
+          "viewport": "phone",
+          "label": "b",
+          "labelled": true
+        }
+      ],
+      "goal": "G3 valley art",
+      "stale": true,
+      "note_lead": "Close-up trees are still blurry. That fix comes next either way.",
+      "note_rest": "The mid-distance pass is the last art item before the river walk. Pines need a new shader.",
+      "lead_points": [
+        {"tag": "evidence", "text": "Close-up trees are still blurry in all 4 captures."},
+        {"tag": "why", "text": "That fix comes next either way."}
+      ],
+      "rest_points": [
+        {"tag": "risk", "text": "Pines need a new shader, about a day."},
+        {"tag": "cost", "text": "No tests rewritten."},
+        {"tag": "", "text": "The mid-distance pass is the last art item before the river walk."}
+      ]
+    },
+    {
+      "id": 2,
+      "repo": "loft-rumble",
+      "project": "demo-app",
+      "game": {
+        "key": "loft-rumble",
+        "name": "Loft Rumble",
+        "slot": 1
+      },
+      "title": "Ship the team picker",
+      "question": "The team picker works on phone and desktop. Ship it to the public site?",
+      "links": [
+        {
+          "url": "https://demo-app.example.org/rumble/",
+          "label": "rumble",
+          "local_only": false
+        }
+      ],
+      "options": [],
+      "note": "",
+      "updated": "2026-11-18T10:00:00Z",
+      "age_hours": 29,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": [
+        {
+          "name": "Team picker, desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%232c2340'/><rect x='150' y='200' width='360' height='520' rx='24' fill='%23e8a24a'/><rect x='570' y='200' width='360' height='520' rx='24' fill='%2370b6c9'/><rect x='990' y='200' width='360' height='520' rx='24' fill='%23d46a8a'/></svg>",
+          "viewport": "desktop"
+        },
+        {
+          "name": "Team picker, phone",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 844'><rect width='390' height='844' fill='%232c2340'/><rect x='30' y='120' width='330' height='180' rx='18' fill='%23e8a24a'/><rect x='30' y='320' width='330' height='180' rx='18' fill='%2370b6c9'/><rect x='30' y='520' width='330' height='180' rx='18' fill='%23d46a8a'/></svg>",
+          "viewport": "phone"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "repo": "demo-app",
+      "project": "demo-app",
+      "game": {
+        "key": "demo-app",
+        "name": "demo-app",
+        "slot": 0
+      },
+      "title": "Settings button placement",
+      "question": "Move the Settings button from the top bar into the Residents menu?",
+      "options": [
+        {
+          "key": "a",
+          "text": "Yes, move it"
+        },
+        {
+          "key": "b",
+          "text": "No, keep it in the top bar"
+        }
+      ],
+      "note": "",
+      "updated": "2026-11-19T07:30:00Z",
+      "age_hours": 7,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": []
+    },
+    {
+      "id": 4,
+      "repo": "plush-valley",
+      "project": "demo-app",
+      "game": {
+        "key": "plush-valley",
+        "name": "Plush Valley",
+        "slot": 2
+      },
+      "title": "Sky colour at dusk",
+      "question": "Sky colour at dusk",
+      "question_text": "",
+      "links": [
+        {
+          "url": "/plush/play.html?dusk=1",
+          "label": "plush",
+          "local_only": false
+        }
+      ],
+      "options": [
+        {
+          "key": "a",
+          "text": "Warm orange dusk"
+        },
+        {
+          "key": "b",
+          "text": "Keep the old sky for now"
+        }
+      ],
+      "note": "Lands together with the trees.",
+      "updated": "2026-11-19T11:00:00Z",
+      "age_hours": 4,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": [
+        {
+          "name": "Orange dusk, desktop",
+          "url": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1500 920'><rect width='1500' height='920' fill='%23f0a46b'/><rect y='620' width='1500' height='300' fill='%236e7a52'/><circle cx='1100' cy='560' r='90' fill='%23ffd9a0'/></svg>",
+          "viewport": "desktop"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "repo": "demo-app",
+      "project": "demo-app",
+      "game": {
+        "key": "demo-app",
+        "name": "demo-app",
+        "slot": 0
+      },
+      "title": "Morning greeting text",
+      "question": "Residents now say hello when the room opens before 10 am. Keep it?",
+      "options": [],
+      "note": "Shown once per day.",
+      "updated": "2026-11-19T14:20:00Z",
+      "age_hours": 0.5,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": []
+    },
+    {
+      "id": 6,
+      "repo": "worker-app",
+      "project": "sample-ui",
+      "game": {
+        "key": "worker-app",
+        "name": "Team Watch",
+        "slot": 0
+      },
+      "title": "Lock alert wording",
+      "question": "Say \"Lineup locks in 30 minutes\" instead of \"Lock soon\" in the Discord ping?",
+      "options": [
+        {
+          "key": "a",
+          "text": "Yes, use the longer line"
+        },
+        {
+          "key": "b",
+          "text": "Keep \"Lock soon\""
+        }
+      ],
+      "note": "",
+      "updated": "2026-11-19T12:00:00Z",
+      "age_hours": 3,
+      "answer": null,
+      "answered_via": null,
+      "answered_at": null,
+      "captures": []
+    }
+  ],
+  "answered": [
+    {
+      "id": 9,
+      "repo": "loft-rumble",
+      "project": "demo-app",
+      "game": {
+        "key": "loft-rumble",
+        "name": "Loft Rumble",
+        "slot": 1
+      },
+      "title": "Boss intro length",
+      "question": "Shorten the boss intro to 2 seconds?",
+      "options": [],
+      "note": "",
+      "updated": "2026-11-19T08:00:00Z",
+      "age_hours": 7,
+      "answer": "Approve",
+      "answered_via": "page",
+      "answered_at": "2026-11-19T09:12:00Z",
+      "captures": []
+    },
+    {
+      "id": 10,
+      "repo": "plush-valley",
+      "project": "demo-app",
+      "game": {
+        "key": "plush-valley",
+        "name": "Plush Valley",
+        "slot": 2
+      },
+      "title": "River foam: keep the white edge where the water meets the bank, or fade it out on phone to save fill rate",
+      "question": "Keep the foam edge?",
+      "options": [
+        {
+          "key": "a",
+          "text": "Keep it"
+        },
+        {
+          "key": "b",
+          "text": "Fade it on phone"
+        }
+      ],
+      "note": "",
+      "updated": "2026-11-19T10:00:00Z",
+      "age_hours": 5,
+      "answer": "b: Fade it on phone",
+      "answered_via": "page",
+      "answered_at": "2026-11-19T11:40:00Z",
+      "captures": []
+    },
+    {
+      "id": 11,
+      "repo": "demo-app",
+      "project": "demo-app",
+      "game": {
+        "key": "demo-app",
+        "name": "demo-app",
+        "slot": 0
+      },
+      "title": "Resident name length cap",
+      "question": "Cap resident names at 16 characters?",
+      "options": [],
+      "note": "",
+      "updated": "2026-11-19T12:00:00Z",
+      "age_hours": 3,
+      "answer": "Approve",
+      "answered_via": "page",
+      "answered_at": "2026-11-19T13:05:00Z",
+      "captures": []
+    }
+  ]
+}

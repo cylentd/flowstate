@@ -1,14 +1,129 @@
 {
   "schemaVersion": 1,
   "modules": {
-    "standards-baseline": {
-      "description": "Portable coding, architecture, and verification baseline rules.",
+    "testing-standards": {
+      "description": "Portable TDD-first strategy, starting-state/precondition rules, rulebook, POM guide, reporting and rollout specs.",
       "requiresCoordinator": false,
       "entries": [
         {
+          "kind": "dir",
+          "source": "shared/skills/testing/framework",
+          "dest": ".agents/skills/testing/framework",
+          "exclude": ["__pycache__", ".pytest_cache", "test_*.py"]
+        }
+      ]
+    },
+    "testing-skill": {
+      "description": "Testing skill loop, design/pipeline references, templates, and deterministic gate scripts.",
+      "requiresCoordinator": false,
+      "dependsOn": ["testing-standards"],
+      "entries": [
+        {
           "kind": "file",
-          "source": "packages/agent-framework/standards/baseline.md",
-          "dest": ".agents/standards/baseline.md"
+          "source": "shared/skills/testing/SKILL.md",
+          "dest": ".agents/skills/testing/SKILL.md"
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/references",
+          "dest": ".agents/skills/testing/references",
+          "exclude": ["__pycache__"]
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/templates",
+          "dest": ".agents/skills/testing/templates",
+          "exclude": ["__pycache__"]
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/scripts",
+          "dest": ".agents/skills/testing/scripts",
+          "exclude": ["__pycache__", ".pytest_cache", "test_*.py", "conftest.py"]
+        }
+      ]
+    },
+    "test-plan-skill": {
+      "description": "Test-plan skill for behavior rows, starting state, setup, layer choice, doubles and residual risk.",
+      "requiresCoordinator": false,
+      "dependsOn": ["testing-standards"],
+      "entries": [
+        {
+          "kind": "dir",
+          "source": "shared/skills/test-plan",
+          "dest": ".agents/skills/test-plan",
+          "exclude": ["__pycache__", ".pytest_cache", "test_*.py"]
+        }
+      ]
+    },
+    "testing-rules": {
+      "description": "Path-scoped test and architecture rules for Claude Code.",
+      "requiresCoordinator": false,
+      "dependsOn": ["testing-standards"],
+      "entries": [
+        {
+          "kind": "file",
+          "source": "claude/rules/tests.md",
+          "dest": ".claude/rules/tests.md"
+        },
+        {
+          "kind": "file",
+          "source": "claude/rules/architecture.md",
+          "dest": ".claude/rules/architecture.md"
+        }
+      ]
+    },
+    "claude-skills": {
+      "description": "Mirror installed testing and test-plan skills into .claude/skills for Claude Code discovery without Flowstate.",
+      "requiresCoordinator": false,
+      "dependsOn": ["testing-standards", "testing-skill", "test-plan-skill"],
+      "entries": [
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/framework",
+          "dest": ".claude/skills/testing/framework",
+          "exclude": ["__pycache__", ".pytest_cache", "test_*.py"]
+        },
+        {
+          "kind": "file",
+          "source": "shared/skills/testing/SKILL.md",
+          "dest": ".claude/skills/testing/SKILL.md"
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/references",
+          "dest": ".claude/skills/testing/references",
+          "exclude": ["__pycache__"]
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/templates",
+          "dest": ".claude/skills/testing/templates",
+          "exclude": ["__pycache__"]
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/testing/scripts",
+          "dest": ".claude/skills/testing/scripts",
+          "exclude": ["__pycache__", ".pytest_cache", "test_*.py", "conftest.py"]
+        },
+        {
+          "kind": "dir",
+          "source": "shared/skills/test-plan",
+          "dest": ".claude/skills/test-plan",
+          "exclude": ["__pycache__", ".pytest_cache", "test_*.py"]
+        }
+      ]
+    },
+    "codex-pointer": {
+      "description": "Minimal Codex AGENTS.md pointing fresh sessions to installed Agent Framework standards without Flowstate.",
+      "requiresCoordinator": false,
+      "dependsOn": ["testing-standards"],
+      "entries": [
+        {
+          "kind": "generated",
+          "template": "codex-agents-md",
+          "dest": ".codex/AGENTS.md"
         }
       ]
     },
@@ -20,9 +135,7 @@
           "kind": "dir",
           "source": "packages/agent-framework/references/domains",
           "dest": ".agents/references/domains",
-          "exclude": [
-            "__pycache__"
-          ]
+          "exclude": ["__pycache__"]
         }
       ]
     },
@@ -34,17 +147,13 @@
           "kind": "dir",
           "source": "packages/agent-framework/project-management/templates",
           "dest": ".agents/project-management/templates",
-          "exclude": [
-            "__pycache__"
-          ]
+          "exclude": ["__pycache__"]
         },
         {
           "kind": "dir",
           "source": "packages/agent-framework/project-management/rules",
           "dest": ".agents/project-management/rules",
-          "exclude": [
-            "__pycache__"
-          ]
+          "exclude": ["__pycache__"]
         }
       ]
     }

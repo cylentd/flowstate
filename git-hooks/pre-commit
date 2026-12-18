@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Refuse a commit made directly on main/master. Personal repos have no PR review to
+# catch this, and work started on the default branch is what turns into dirty-main
+# findings in /tidy. Branch first; it's one command.
+set -euo pipefail
+
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo "")"
+
+if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+  echo "pre-commit: refusing to commit directly on '$branch'." >&2
+  echo "  git checkout -b <branch-name>   # then retry the commit" >&2
+  echo "Escape hatch (rare, e.g. a repo where main IS the only branch by design):" >&2
+  echo "  git commit --no-verify" >&2
+  exit 1
+fi
+
+# Warn, never block, when a repo has grown past the one-off-script line with no
+# tests/. A blocking hook gets --no-verify'd within a week; a one-line nudge does
+# not. /build-right (shared/skills/build-right) is the retrofit path it names.
+if [ -z "$(git ls-files -- 'tests' 'test' '*test_*.py' '*.test.*' '*.spec.*')" ]; then
+  # `|| true`: a tracked file deleted but not yet committed makes cat fail, and under
+  # pipefail + set -e that aborted the commit with exit 1 and no message (2026-10-03).
+  total="$(git ls-files -z -- '*.py' '*.js' '*.ts' | xargs -0 cat 2>/dev/null | wc -l | tr -d ' ')" || true
+  if [ "${total:-0}" -gt 1000 ]; then
+    echo "pre-commit: ${total} lines of source and no tests. Run /build-right (warning only)." >&2
+  fi
+fi
+
+exit 0

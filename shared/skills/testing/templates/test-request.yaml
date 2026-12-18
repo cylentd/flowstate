@@ -1,0 +1,40 @@
+# Test request: the spec the tests are written against (pipeline Phase 2).
+# Copy to <scratchpad>/testing/<requirement_id>/test-request.yaml and fill it
+# before any analysis or test code. The test-validator receives this file.
+
+# Short slug for a solo repo; a ticket ID where one exists.
+requirement_id: waiver-sort
+
+# One line, from the repo's STATUS or backlog entry.
+title: Waiver report sorts claims by projected points gained
+
+# Each AC is one behaviour. `then` is the observable outcome the test asserts.
+acceptance_criteria:
+  - id: AC-1
+    given: a roster and three free agents with known projections
+    when: the waiver report is built
+    then: claims are listed in descending order of projected points gained
+  - id: AC-2
+    given: a roster with no open slot and no droppable player
+    when: the waiver report is built
+    then: the report lists no claims and states why
+
+# Minimum depth per level: references/design.md section 2.
+risk_level: medium
+
+# Lowest layer that can catch the defect; see references/design.md.
+target_layers:
+  - unit
+
+# State that must hold before the test starts, built by the test itself.
+preconditions:
+  - projections fixture loaded from tests/fixtures/
+
+# Data each AC needs; name existing builders where they exist.
+test_data:
+  - three free agents with distinct projected points
+  - one roster with every slot filled and no droppable player
+
+# Behaviours deliberately not covered here, so the validator does not flag them.
+out_of_scope:
+  - Discord formatting of the report

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Flowstate</title>
+<link rel="stylesheet" href="looks.css">
+<link rel="stylesheet" href="looks-usage.css">
+<link rel="stylesheet" href="looks-dashboard.css">
+</head>
+<body data-view="questions">
+<header class="top">
+  <nav class="views" aria-label="View">
+    <button class="chip" id="view-dashboard" type="button" data-view="dashboard" aria-pressed="false">Project Dashboard</button>
+    <button class="chip" id="view-status" type="button" data-view="status" aria-pressed="false">Lead Status</button>
+    <button class="chip" id="view-questions" type="button" data-view="questions" aria-pressed="true">Questions</button>
+  </nav>
+  <nav class="tabs" id="tabs" aria-label="Projects" hidden></nav>
+  <nav class="tabs games" id="games" aria-label="Games in this project" hidden></nav>
+  <p class="count" id="count" aria-live="polite">Loading</p>
+  <div class="bar" aria-hidden="true"><span id="bar-done"></span></div>
+</header>
+
+<main class="layout">
+  <section class="focus" id="focus" tabindex="-1" aria-live="polite"></section>
+
+  <aside class="queue" id="queue-wrap" hidden>
+    <details id="queue-box" open>
+      <summary id="queue-title">Up next</summary>
+      <ul class="queue-list" id="queue"></ul>
+    </details>
+    <details id="sent-box" hidden>
+      <summary id="sent-title">Sent today</summary>
+      <ul class="queue-list sent-list" id="sent"></ul>
+    </details>
+  </aside>
+</main>
+
+<main class="desk" id="dashboard" tabindex="-1"></main>
+
+<main class="status-view" id="status" tabindex="-1">
+  <section class="owner-decisions" aria-labelledby="owner-heading">
+    <h1 id="owner-heading">Owner decisions</h1>
+    <div id="owner-list" aria-live="polite"></div>
+  </section>
+  <details class="usage" id="token-usage">
+    <summary>Token usage</summary>
+    <div id="usage-content"></div>
+  </details>
+  <div id="status-work" aria-live="polite"></div>
+  <footer class="status-evidence">
+    <a class="ask" href="https://github.com/cylentd/flowstate/tree/main/examples/monitoring">Historical frozen-test review</a>
+  </footer>
+</main>
+
+<div class="cart" id="cart" hidden>
+  <p class="cart-text" id="cart-text" aria-live="polite"></p>
+  <button class="cart-send" id="cart-send" type="button">Send</button>
+</div>
+
+<p class="toast" id="toast" role="status" hidden></p>
+
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Screenshot" hidden>
+  <button class="viewer-close" id="viewer-close" type="button" aria-label="Close">Close</button>
+  <div class="viewer-zoom" role="group" aria-label="Screenshot zoom">
+    <button id="viewer-zoom-out" type="button" aria-label="Zoom out" aria-keyshortcuts="-">&minus;</button>
+    <button id="viewer-reset" type="button" aria-label="Reset zoom" aria-keyshortcuts="0">Fit</button>
+    <button id="viewer-zoom-in" type="button" aria-label="Zoom in" aria-keyshortcuts="+ =">+</button>
+  </div>
+  <figure class="viewer-frame">
+    <div class="viewer-stage" id="viewer-stage"><img id="viewer-img" alt="" draggable="false"></div>
+    <figcaption id="viewer-cap"></figcaption>
+  </figure>
+  <button class="viewer-nav prev" id="viewer-prev" type="button" aria-label="Previous screenshot">&lsaquo;</button>
+  <button class="viewer-nav next" id="viewer-next" type="button" aria-label="Next screenshot">&rsaquo;</button>
+</div>
+
+<script src="looks-util.js"></script>
+<script src="looks-cart.js"></script>
+<script src="looks-viewer.js"></script>
+<script src="looks.js"></script>
+<script src="looks-status.js"></script>
+<script src="looks-usage.js"></script>
+<script src="looks-dashboard.js"></script>
+</body>
+</html>

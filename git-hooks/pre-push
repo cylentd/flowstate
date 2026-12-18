@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Global pre-push hook (core.hooksPath). Two rules for a push to main on GitHub:
+#   1. Never a rewind or a delete, whatever made the push. git's own deny rules are per repo and off.
+#   2. A repo with scripts/land.py or scripts/land.ps1 lands through its runner, whose tests and gate keep
+#      main green and a bare `git land` or `git push` runs neither. The marker is an environment
+#      variable set by land.py, existing PowerShell runners, ts.py and jobs that push data.
+# A race reads "(fetch first)" or "(non-fast-forward)", the words git-land.sh maps to its exit 2.
+# `git push --no-verify` is the hatch for Owner's own terminal; the deny rules keep agents off it.
+set -euo pipefail
+
+url="${2:-}"
+case "$url" in
+  *github.com*) ;;
+  *) exit 0 ;;
+esac
+
+zero="0000000000000000000000000000000000000000"
+status=0
+refuse() {
+  echo "pre-push: $1" >&2
+  status=1
+}
+
+while read -r _local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master) ;;
+    *) continue ;;
+  esac
+  if [ "$local_sha" = "$zero" ]; then
+    refuse "refusing to delete $remote_ref."
+    continue
+  fi
+  if [ "$remote_sha" != "$zero" ]; then
+    if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+      refuse "$remote_ref has commits this repo lacks (fetch first)."
+      continue
+    fi
+    if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+      refuse "refusing to rewind $remote_ref (non-fast-forward)."
+      continue
+    fi
+  fi
+  if [ -z "${LAND_VIA:-}" ]; then
+    for script in scripts/land.py scripts/land.ps1; do
+      if git cat-file -e "$local_sha:$script" 2>/dev/null; then
+        refuse "this repo lands through $script, which runs its tests and land gate. On a branch that predates the script, rebase onto origin/main first."
+        break
+      fi
+    done
+  fi
+done
+
+exit "$status"

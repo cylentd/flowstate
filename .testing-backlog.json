@@ -1,0 +1,5 @@
+{
+  "lint": [
+    "testsched/tests/test_ts_cli.py::sleep::SLEEP"
+  ]
+}

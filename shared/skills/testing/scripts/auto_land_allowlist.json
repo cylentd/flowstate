@@ -1,0 +1,5 @@
+{
+  "globs": [
+    "shared/skills/testing/rules/auto/*.json"
+  ]
+}

@@ -1,0 +1,25 @@
+# In production, enforce this gate with a GitHub required workflow ruleset
+# from a protected branch. A PR can edit its own workflow to pass without checking.
+# PRs check size, ownership and disclosures. Merge groups check disclosures only.
+name: Flowstate PR gate
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  pr-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check committed changes with the trusted base gate
+        env:
+          BASE: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        run: |
+          base="origin/${BASE#refs/heads/}"
+          git show "$base:scripts/pr_gate.py" > "$RUNNER_TEMP/pr_gate.py"
+          python -I "$RUNNER_TEMP/pr_gate.py" --base "$base" --head HEAD --event "${{ github.event_name }}"

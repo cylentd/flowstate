@@ -1,0 +1,5 @@
+{
+  "version": "0.6",
+  "source": "~/Github/agentic-testing-framework, moved here 2026-10-30 by Owner's decision",
+  "normative": "strategy.md, test-reporting.md and repository-rollout.md in this folder; the old folder is retired once this lands"
+}

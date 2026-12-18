@@ -1,0 +1,22 @@
+{
+  "test": ["python", "-m", "pytest", "testsched/tests", "-q", "-rs", "-p", "no:cacheprovider"],
+  "test_full": ["python", "-m", "pytest", "testsched/tests", "-q", "-rs", "-p", "no:cacheprovider"],
+  "test_skip": ["python", "scripts/impact.py", "--base", "{base}", "--skips", "testsched"],
+  "branch_checks": [
+    ["python", "{testing_scripts}/land_gate.py", "--base", "{base}"],
+    ["python", "scripts/run_suites.py", "--base", "{base}"]
+  ],
+  "docs_only": {
+    "paths": ["claude/docs/*", "TODO.md"],
+    "branch_checks": [["python", "{testing_scripts}/land_gate.py", "--base", "{base}"]]
+  },
+  "quiet": ["claude/docs/*", "TODO.md", "testsched/tests/*", "shared/hooks/test_*", "claude/hooks/test_*", "shared/skills/*/test_*", "scripts/test_*", "git-hooks/test_*"],
+  "dirty_ok": [],
+  "pre_build": null,
+  "build": null,
+  "after_land": ["python", "scripts/codex_rules.py"],
+  "record": null,
+  "env": [],
+  "never_cache": [],
+  "declared": {}
+}

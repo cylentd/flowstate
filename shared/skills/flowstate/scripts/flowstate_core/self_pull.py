@@ -1,0 +1,185 @@
+"""Which queued items a live Lead must pull, shared by the Lead reply guard and `idle-check` (#1498).
+
+Pure functions on the ledger dict. A hold comes only from the ledger (a held, paused or hold flag on
+the conductor entry or the item, or an item in state blocked), never from a Lead's reply text.
+"""
+from datetime import datetime, timezone
+
+from .attempt_receipts import expiry_due
+from .conductor_registry import Fail, chain_root, is_coordinator, is_stale, live_scope
+from .constants import (
+    ANSWER_GRACE_MINUTES, ATTEMPT_EXPIRY_HOURS, DEFAULT_PRIORITY, DELIVERED_GRACE_MINUTES, MINUTES_PER_HOUR,
+    SECONDS_PER_MINUTE, SELF_PULL_PRIORITIES)
+from .play_gate import DROPPED, LANDED, blocking_gate
+
+
+def effective_priority(item: dict):
+    """Priority for self-pull ranking: omitted or None defaults to P2."""
+    priority = item.get("priority")
+    return DEFAULT_PRIORITY if priority is None else priority
+
+
+def is_runnable(data: dict, item: dict) -> bool:
+    """A queued item whose prerequisites (its and its parent's depends_on, play gates) are met."""
+    if item.get("state") != "queued":
+        return False
+    by_id = {row.get("id"): row for row in data.get("items", [])}
+    parent = by_id.get(item.get("parent"), {})
+    for dep in (*item.get("depends_on", ()), *parent.get("depends_on", ())):
+        row = by_id.get(dep)
+        if row and row.get("state") not in (LANDED, DROPPED):
+            return False
+    return blocking_gate(data, item) is None
+
+
+def is_eligible_self_pull(data: dict, item: dict) -> bool:
+    """An unblocked queued P1/P2 item not explicitly held or paused."""
+    if effective_priority(item) not in SELF_PULL_PRIORITIES:
+        return False
+    if item.get("held") or item.get("paused") or item.get("hold"):
+        return False
+    return is_runnable(data, item)
+
+
+def _parse_utc(stamp) -> datetime | None:
+    if not isinstance(stamp, str) or not stamp.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _minutes_since(stamp, now):
+    then = _parse_utc(stamp)
+    if then is None:
+        return None
+    return (now - then).total_seconds() / SECONDS_PER_MINUTE
+
+
+def _has_direct_child_after(data: dict, item: dict, answered: datetime) -> bool:
+    item_id = item.get("id")
+    if item_id is None:
+        return False
+    for child in data.get("items", []):
+        if child is item or child.get("id") == item_id or child.get("parent") != item_id:
+            continue
+        started = _parse_utc(child.get("started"))
+        if started is not None and started > answered:
+            return True
+    return False
+
+
+def is_handled_answer(data: dict, item: dict) -> bool:
+    """True when an answered item was acted on: state left queued, valid `acted_at` >= `answered_at`,
+    or a direct child started strictly after `answered_at`. Missing or malformed stamps do not count."""
+    if not item.get("answer"):
+        return False
+    answered = _parse_utc(item.get("answered_at"))
+    if answered is None:
+        return False
+    if item.get("state") != "queued":
+        return True
+    acted = _parse_utc(item.get("acted_at"))
+    if acted is not None and acted >= answered:
+        return True
+    return _has_direct_child_after(data, item, answered)
+
+
+def answer_lines(data: dict, scope: str) -> list[str]:
+    """One printed line per answer in `scope` no one acted on, with no grace: the handing-over Lead
+    lists them in its handoff and `launch --replace` prints them for the successor (#1513)."""
+    now = datetime.now(timezone.utc)
+    return [f"unacted answer: #{item['id']} ({item.get('answered_via', '')}) {item.get('title', '')}"
+            for item, _ in unacted_answers(data, now, grace=0) if item.get("repo") == scope]
+
+
+def unacted_answers(data: dict, now: datetime, grace: int = ANSWER_GRACE_MINUTES) -> list[tuple[dict, int]]:
+    """(item, minutes waiting) for queued, unheld items answered over ANSWER_GRACE_MINUTES ago that
+    nobody acted on since: no `acted_at` at or after `answered_at` and no direct child started
+    strictly after `answered_at`. Only a note, a state change, an attempt start or a child item
+    counts, so owner, priority and wake edits do not hide an answer. Any priority."""
+    found = []
+    for item in data.get("items", []):
+        if item.get("state") != "queued" or not item.get("answer") or not item.get("answered_at"):
+            continue
+        if item.get("held") or item.get("paused") or item.get("hold") or is_handled_answer(data, item):
+            continue
+        waited = _minutes_since(item["answered_at"], now)
+        if waited is not None and waited >= grace:
+            found.append((item, int(waited)))
+    return found
+
+
+def delivered_unclosed(data: dict, now: datetime) -> list[tuple[str, dict, int]]:
+    """(attempt id, record, minutes since delivery) for open attempts delivered over
+    DELIVERED_GRACE_MINUTES ago, and under ATTEMPT_EXPIRY_HOURS ago, that no Lead has closed
+    (#1503). Older ones are stale session debris. A missing or unparseable `delivered` stamp,
+    or a record without a scope, is skipped."""
+    found = []
+    for attempt_id, record in (data.get("attempts") or {}).items():
+        if record.get("outcome") != "open" or not record.get("delivered"):
+            continue
+        if not (record.get("expected") or {}).get("scope"):
+            continue
+        waited = _minutes_since(record["delivered"], now)
+        if waited is not None and DELIVERED_GRACE_MINUTES <= waited < ATTEMPT_EXPIRY_HOURS * MINUTES_PER_HOUR:
+            found.append((attempt_id, record, int(waited)))
+    return found
+
+
+def same_scope(key, scope):
+    return isinstance(key, str) and isinstance(scope, str) and key.casefold() == scope.casefold()
+
+
+def scope_items(data: dict, scope: str):
+    return (item for item in data.get("items", []) if same_scope(item.get("repo"), scope))
+
+
+def scope_is_held(data: dict, scope: str) -> bool:
+    """True when the scope's conductors entry is held, paused or on hold (idle by order)."""
+    return any(entry.get("held") or entry.get("paused") or entry.get("hold")
+               for key, entry in (data.get("conductors") or {}).items()
+               if same_scope(key, scope) and isinstance(entry, dict))
+
+
+def scope_has_open_attempt(data: dict, scope: str) -> bool:
+    current = datetime.now(timezone.utc)
+    for row in (data.get("attempts") or {}).values():
+        if not isinstance(row, dict) or row.get("outcome") != "open":
+            continue
+        expected = row.get("expected")
+        if isinstance(expected, dict) and same_scope(expected.get("scope"), scope) and not expiry_due(row, current):
+            return True
+    return False
+
+
+def scope_has_running_work(data: dict, scope: str) -> bool:
+    """True when the scope has an item in state running or an open attempt. A wake task or a
+    parked ask is not running work."""
+    return any(i.get("state") == "running" for i in scope_items(data, scope)) or scope_has_open_attempt(data, scope)
+
+
+def eligible_queue(data: dict, scope: str) -> list[dict]:
+    """The scope's eligible queued P1/P2 items, highest priority first, then lowest id."""
+    return sorted((i for i in scope_items(data, scope) if is_eligible_self_pull(data, i)),
+                  key=lambda i: (effective_priority(i), i.get("id", 0)))
+
+
+def is_live_lead_token(data: dict, token: str) -> bool:
+    """A live, non-stale Lead a Coordinator launched: its predecessor chain ends at a
+    Coordinator. Owner's own `hello --david` thread and its rotation successors end at a
+    conductor root instead, so they are never checked; a broken chain is not checked either."""
+    scope = live_scope(data, token)
+    if scope is None or is_coordinator(data, token):
+        return False
+    entry = data["conductors"][scope]
+    if is_stale(entry.get("seen")) or not entry.get("predecessor"):
+        return False
+    try:
+        root = chain_root(data, token)
+        retired = (data.get("settled") or {}).get(root, {})
+        return is_coordinator(data, root) or bool(retired.get("coordinator_successor"))
+    except Fail:
+        return False

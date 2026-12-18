@@ -1,0 +1,156 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from platform_check import invoke
+from platform_ci import evidence, smoke
+
+
+def _load_workflow():
+    path = Path(__file__).resolve().parents[1] / ".github/workflows/platform.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_platform_workflow_requires_a_self_hosted_runner_for_each_native_os():
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/platform.yml").read_text()
+    assert 'runs-on: [self-hosted, "${{ matrix.os }}"]' in workflow
+    assert "os: [Windows, macOS, Linux]" in workflow
+    assert "    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'\n" in workflow
+
+
+def test_every_platform_workflow_job_uses_self_hosted_runners_only():
+    workflow = _load_workflow()
+    jobs = workflow["jobs"]
+    assert jobs
+    for name, job in jobs.items():
+        runs_on = job["runs-on"]
+        labels = [runs_on] if isinstance(runs_on, str) else list(runs_on)
+        assert "self-hosted" in labels, f"job {name} must target a self-hosted runner: {runs_on!r}"
+        for hosted in ("ubuntu-", "windows-", "macos-"):
+            assert not any(str(label).lower().startswith(hosted) for label in labels), (
+                f"job {name} must not use paid GitHub-hosted runner: {runs_on!r}"
+            )
+
+
+def test_pr_job_targets_mac_mini_self_hosted_runner_only():
+    pr_job = _load_workflow()["jobs"]["pr"]
+    assert pr_job["runs-on"] == ["self-hosted", "macOS", "ARM64", "mac-mini"]
+    assert "strategy" not in pr_job
+    assert pr_job["if"] == (
+        "github.event_name == 'pull_request' && "
+        "github.event.pull_request.head.repo.full_name == github.repository"
+    )
+    run_scripts = "\n".join(step.get("run", "") for step in pr_job["steps"])
+    assert "platform_check.py" not in run_scripts
+    assert 'python3 -m venv "$RUNNER_TEMP/pr-venv"' in run_scripts
+    assert '"pr-venv" / "bin"' in run_scripts
+
+
+def test_pr_job_runs_scoped_suites_land_gate_and_impacted_testsched():
+    pr_job = _load_workflow()["jobs"]["pr"]
+    step = next(s for s in pr_job["steps"] if "scripts/run_suites.py" in s.get("run", ""))
+    script = step["run"]
+    assert step["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    assert "unset GIT_EDITOR" in script
+    assert "land_gate.py --repo . --base" in script and "--skip verdict" in script
+    assert "scripts/run_suites.py --base" in script
+    assert "scripts/impact.py --base" in script and "--skips testsched" in script
+    assert "pytest testsched/tests" in script
+
+
+def test_pr_job_provisions_chromium_for_selected_browser_suites():
+    pr_job = _load_workflow()["jobs"]["pr"]
+    install = next(s for s in pr_job["steps"] if "pip install" in s.get("run", ""))
+    run_step = next(s for s in pr_job["steps"] if "scripts/run_suites.py" in s.get("run", ""))
+    assert "python -m playwright install chromium" in install["run"]
+    assert install["run"].index("pip install") < install["run"].index("playwright install chromium")
+    assert install["env"]["PLAYWRIGHT_BROWSERS_PATH"] == "${{ runner.temp }}/pr-chromium"
+    assert run_step["env"]["PLAYWRIGHT_BROWSERS_PATH"] == install["env"]["PLAYWRIGHT_BROWSERS_PATH"]
+
+
+@pytest.mark.parametrize("command", ['python "~/.claude/hooks/lead-core.py"',
+                                      'python "{home}/.claude/hooks/missing.py"'])
+def test_install_rejects_a_foreign_or_missing_hook(tmp_path, command):
+    hooks = tmp_path / ".claude/hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "lead-core.py").touch()
+    with pytest.raises(ValueError, match="installed lead-core hook"):
+        smoke.installed_hook(command.format(home=tmp_path.as_posix()), hooks)
+
+
+def test_a_successful_exit_without_a_remote_update_is_a_failed_land():
+    with pytest.raises(ValueError, match="remote main"):
+        smoke.verify_land("expected", {"remote main": "old", "local main": "expected",
+                                       "detached HEAD": "expected", "branch": ""})
+
+
+def test_self_hosted_dependencies_use_a_job_virtual_environment():
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/platform.yml").read_text()
+    assert "actions/setup-python" not in workflow
+    assert "actions/setup-node" not in workflow
+    assert "-m venv" in workflow
+    assert "--with-deps" not in workflow
+
+
+def test_platform_job_clears_reports_left_by_a_cancelled_run_before_checking():
+    steps = _load_workflow()["jobs"]["platform"]["steps"]
+    script = next(s["run"] for s in steps if "scripts/platform_check.py" in s.get("run", ""))
+    assert 'rm -rf "$REPORT_DIR"' in script
+    assert script.index('rm -rf "$REPORT_DIR"') < script.index("scripts/platform_check.py")
+
+
+@pytest.mark.parametrize("job_name", ["pr", "platform"])
+def test_runner_bootstraps_shell_and_checks_toolchain_before_installing_packages(job_name):
+    steps = _load_workflow()["jobs"][job_name]["steps"]
+    job = "\n".join(f"shell: {s.get('shell', '')}\n{s.get('run', '')}" for s in steps)
+    if job_name == "platform":
+        assert job.index("bin/bash.exe") < job.index("shell: bash")
+    else:
+        assert "bin/bash.exe" not in job
+    assert job.index("sys.version_info") < job.index("-m venv")
+    assert job.index("process.versions.node") < job.index("-m venv")
+    assert job.index("-m venv") < job.index('>> "$GITHUB_PATH"') < job.index("pip install")
+    assert job.index("sys.prefix != sys.base_prefix") < job.index("pip install")
+
+
+def test_required_suite_must_have_a_report(tmp_path):
+    with pytest.raises(ValueError, match="missing.*test_git_land.sh"):
+        evidence.read_suite(tmp_path, "scripts/test_git_land.sh", pytest_suite=False)
+
+
+def test_empty_pytest_report_is_an_error(tmp_path):
+    suite = "scripts/test_sample.py"
+    evidence.log_path(tmp_path, suite).parent.mkdir()
+    evidence.log_path(tmp_path, suite).write_text("passed\n", encoding="utf-8")
+    evidence.xml_path(tmp_path, suite).write_text("<testsuite/>", encoding="utf-8")
+    with pytest.raises(ValueError, match="no test cases"):
+        evidence.read_suite(tmp_path, suite, pytest_suite=True)
+
+
+def test_a_skip_from_another_test_cannot_borrow_a_native_reason():
+    report = [{"suite": "scripts/test_guard_status.py", "name": "test_portable_parser",
+               "outcome": "skipped", "reason": "Windows NetSecurity firewall query"}]
+    with pytest.raises(ValueError, match="unexpected skip.*test_portable_parser"):
+        evidence.verify_skips(report, platform="linux")
+
+
+@pytest.mark.parametrize("platform,expected", [("linux", True), ("win32", False)])
+def test_native_skip_is_verified_against_suite_test_reason_and_platform(platform, expected):
+    row = {"suite": "scripts/test_guard_status.py", "outcome": "skipped",
+           "name": "test_the_real_rule_check_is_what_runs_when_nothing_replaces_it",
+           "reason": "Windows NetSecurity firewall query"}
+    assert evidence.expected_skip(row, platform) is expected
+
+
+@pytest.mark.parametrize("output", [b"fixture output", "fixture output"])
+def test_timeouts_keep_the_original_error_and_partial_output(tmp_path, monkeypatch, output):
+    def timed_out(*args, **kwargs):
+        raise subprocess.TimeoutExpired("fixture", 1, output=output)
+
+    monkeypatch.setattr(subprocess, "run", timed_out)
+    log = tmp_path / "timeout.log"
+    with pytest.raises(subprocess.TimeoutExpired, match="fixture.*timed out"):
+        invoke({}, log, "fixture")
+    assert "fixture output" in log.read_text(encoding="utf-8")

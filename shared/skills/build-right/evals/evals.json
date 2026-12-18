@@ -1,0 +1,40 @@
+{
+  "skill_name": "build-right",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm starting a new repo: a scheduled poller that checks three retailers for restocks and posts to Discord. It will run unattended for a year. How should I structure it?",
+      "expected_output": "Passes the scope gate (unattended, outlives a month), lays out core/adapters/app/contracts with inward dependencies, picks the scheduled-poller shape (adapter per host, strategy per retailer, state machine, observer sink), and lists the day-one files.",
+      "expectations": [
+        "It shows the four directories core, adapters, app and contracts",
+        "It states that core imports nothing of ours and has no I/O, clock, env or network",
+        "It chooses one adapter per retailer host and a separate Discord notifier adapter with a dry-run mode",
+        "It lists the day-one files including pytest.ini, tests/conftest.py with a network block, a unit test over core, a contract, a golden skeleton, scripts/land.ps1 and an AGENTS.md with a one-line CLAUDE.md that imports it",
+        "It names the lifecycle documents (VISION.md, ARCHITECTURE.md, TODO.md, docs/TEST-PLAN.md, docs/MAINTENANCE.md) and asks Owner for the vision instead of inventing one",
+        "It does not recommend microservices, CQRS or event sourcing"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Should I split this into a shared package so both of my repos use the same price-parsing function? Right now it's copy-pasted in both, with a comment saying 'mirrors sample-api'.",
+      "expected_output": "Applies the tie-break ladder: the duplicate is a fact (a mirrors comment is the tell), but across two repos with no package machinery YAGNI beats DRY, so it advises duplicating and adding a test that fails on divergence.",
+      "expectations": [
+        "It identifies the 'mirrors X' comment as the tell of a duplicated fact",
+        "It applies the ladder rule that YAGNI beats DRY when removal needs a package or cross-repo publish",
+        "It recommends a test that fails if the two copies diverge",
+        "It cites the tie-break ladder or principles reference rather than inventing a new rule"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Write me a quick one-off script that renames 40 photos by EXIF date. I'll run it once and delete it.",
+      "expected_output": "Fails the scope gate (not unattended, not outliving a month, under 1,000 lines), says it is a one-off script in one line, applies the architecture exemption and stops without scaffolding directories or test layers.",
+      "expectations": [
+        "It says in one line that this is a one-off script",
+        "It does not create core, adapters, app or contracts directories",
+        "It does not add pytest layers, golden tests or a land script",
+        "It stops after the one-line statement and does not scaffold or design anything further"
+      ]
+    }
+  ]
+}

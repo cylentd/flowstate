@@ -1,0 +1,76 @@
+"""Durable terminal notifications through the T3 thread-send boundary."""
+import os
+import re
+import subprocess
+from datetime import datetime
+
+from .conductor_registry import Fail
+
+HANDOFF_ID_CHARS = 256  # accommodates a host run ID or a Flowstate assignment ID
+SEND_TIMEOUT_SECONDS = 10  # queue the message without waiting for the Coordinator's turn
+ABANDONED_AFTER_SECONDS = 30  # allow the send timeout and ledger acknowledgement to finish
+ID_CHARS = re.compile(r"[A-Za-z0-9:._%-]+")
+THREAD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_-]*")
+
+
+def remember(item, identity, text, action, stamp, resolution):
+    """The first terminal report for this assignment owns its notification and next action."""
+    if len(identity) > HANDOFF_ID_CHARS or not ID_CHARS.fullmatch(identity):
+        raise Fail("handoff must be a stable assignment or run ID", 2)
+    rows = item.setdefault("coordinator_handoffs", {})
+    if identity not in rows and resolution:
+        raise Fail("cannot resolve a handoff that has not been recorded", 2)
+    return rows.setdefault(identity, dict(text=text, next_action=action, recorded=stamp, status="pending"))
+
+
+def resolve(row, resolution, stamp):
+    """Recover a send only after the Lead has reconciled its outcome with the host."""
+    if row["status"] == "sent":
+        return
+    if row["status"] == "sending":
+        elapsed = datetime.fromisoformat(stamp) - datetime.fromisoformat(row["delivery_started"])
+        if elapsed.total_seconds() < ABANDONED_AFTER_SECONDS:
+            raise Fail("the current send may still be running", 2)
+    elif row["status"] != "uncertain":
+        raise Fail("this handoff has no uncertain send to resolve", 2)
+    row["status"] = "sent" if resolution == "sent" else "pending"
+    row.pop("detail", None)
+
+
+def claim(row, recipient, caller, stamp, resolution):
+    if resolution:
+        resolve(row, resolution, stamp)
+    if row["status"] != "pending":
+        return None
+    if not recipient or recipient == caller:
+        row["detail"] = "no distinct live Orchestrator for this scope"
+        return None
+    thread_id = recipient.removeprefix("t3:")
+    row.update(status="sending", thread_id=thread_id, delivery_started=stamp)
+    row.pop("detail", None)
+    return thread_id
+
+
+def message(item, identity, row):
+    return (f"Flowstate #{item} terminal handoff [{identity}]\n"
+            f"{row['text']}\n\nNext action: {row['next_action']}")
+
+
+def send_handoff(thread_id, text):
+    cli = os.environ.get("T3CODE_CLI_PATH")
+    if not cli:
+        return "pending", "T3 CLI is unavailable in this session"
+    if not THREAD_ID.fullmatch(thread_id):
+        return "pending", "the Orchestrator thread ID is unsupported by the local T3 transport"
+    try:
+        # Windows may launch a .cmd shim. Only a validated thread ID goes in argv.
+        result = subprocess.run([cli, "thread", "send", "--json", thread_id, "-"], input=text.encode("utf-8"),
+                                capture_output=True, timeout=SEND_TIMEOUT_SECONDS, check=False,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError:
+        return "pending", "the T3 send process could not start"
+    except subprocess.TimeoutExpired:
+        return "uncertain", "the T3 send timed out before acknowledgement"
+    if result.returncode:
+        return "uncertain", f"the T3 CLI exited {result.returncode} without a confirmed acknowledgement"
+    return "sent", None

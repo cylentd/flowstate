@@ -1,0 +1,42 @@
+{
+  "env": {
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+    "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS": "1"
+  },
+  "enabledPlugins": {
+    "discord@claude-plugins-official": false
+  },
+  "skillOverrides": {
+    "agent-browser": "name-only",
+    "frontend-design": "name-only",
+    "unslop": "name-only",
+    "design-kit": "name-only",
+    "humanizer": "name-only",
+    "writing-hygiene": "name-only",
+    "web-design-guidelines": "name-only",
+    "impeccable:impeccable": "name-only",
+    "claude-api": "name-only",
+    "claude-approvals": "name-only",
+    "schedule": "name-only",
+    "workflow-authoring": "name-only",
+    "anthropic-skills:artifact-emulator": "name-only",
+    "fewer-permission-prompts": "name-only",
+    "update-config": "name-only"
+  },
+  "permissions": {
+    "deny": [
+      "PowerShell",
+      "Workflow",
+      "ScheduleWakeup",
+      "ReportFindings",
+      "Agent(claude)",
+      "Agent(general-purpose)",
+      "Agent(statusline-setup)",
+      "Agent(web-fetch)",
+      "Agent(impeccable:impeccable-asset-producer)",
+      "Agent(impeccable:impeccable-documenter)",
+      "Agent(impeccable:impeccable-finish-reviewer)",
+      "Agent(impeccable:impeccable-manual-edit-applier)"
+    ]
+  }
+}

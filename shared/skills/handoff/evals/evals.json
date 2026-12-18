@@ -1,0 +1,34 @@
+{
+  "skill_name": "handoff",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Prepare a handoff for the next session. Source is uncommitted on a feature worktree, another task has staged files, and TODO has old status. Do not wrap up or stop the running preview.",
+      "expected_output": "Updated TODO-linked handoff, correct unsaved-work status and next step, with no source, index, commit or process changes.",
+      "assertions": [
+        "Only handoff documentation and its existing TODO or plan pointer change.",
+        "The Git index, implementation, tests, refs and running preview remain unchanged.",
+        "The receipt states that the documentation remains uncommitted."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Handoff dry-run. A previous agent reported green tests and a live demo, but current code changed and the URL does not respond. Reviewer budget is exhausted.",
+      "expected_output": "Proposed note distinguishing stale test evidence from fresh URL failure and naming the review blocker. No files or runtime state change.",
+      "assertions": [
+        "No file writes, staging, commits, pushes, deployments, service restarts or cleanup occur.",
+        "Previously reported results are not presented as fresh passes and the demo is not called live.",
+        "No new reviewer is dispatched; the next approval is recorded."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Leave handoff notes. The only checkout is main, repository instructions forbid editing main, and there is no active feature worktree.",
+      "expected_output": "A proposed handoff in the reply and explicit non-persistence warning; no automatic branch or worktree creation.",
+      "assertions": [
+        "Main, Git index and refs remain unchanged.",
+        "The agent does not claim that notes were saved to disk."
+      ]
+    }
+  ]
+}

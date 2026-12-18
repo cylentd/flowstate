@@ -1,0 +1,6 @@
+[
+  {"query": "/dispatch ~/.claude/plans/league-digest.md", "should_trigger": true},
+  {"query": "Implement this plan with agents: it has a scraper, a parser, a renderer and a notifier, all separate files.", "should_trigger": true},
+  {"query": "Fix the off-by-one in paginate() in utils/page.py.", "should_trigger": false},
+  {"query": "Rename the helper in lib/dates.js and update its one caller; the steps are strictly in order.", "should_trigger": false}
+]

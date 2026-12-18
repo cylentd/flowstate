@@ -1,0 +1,11 @@
+"""Unit tests own their inputs. Integration tests open what they need through their own fixture."""
+import socket
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise RuntimeError("network is blocked in tests")
+    monkeypatch.setattr(socket.socket, "connect", refuse)

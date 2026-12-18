@@ -12,7 +12,7 @@ Full rules and guardrails: `shared/skills/frontend-design/references/motion-libr
 | [greensock/gsap](https://github.com/greensock/GSAP) | Timeline sequencing, `ScrollTrigger`, `Flip`, SVG morphing | Several animations must run as one choreographed timeline or scroll scene |
 | [darkroomengineering/lenis](https://github.com/darkroomengineering/lenis) | Smooth inertial scrolling (pairs with GSAP `ScrollTrigger`) | Persuade or editorial sites where scroll pacing is part of the direction |
 | [tengbao/vanta](https://github.com/tengbao/vanta) | Drop-in Three.js / p5.js WebGL ambient backgrounds | A Persuade hero needs a live atmospheric backdrop without custom shaders |
-| [davidhdev/react-bits](https://github.com/davidhdev/react-bits) | Copy-paste animated React UI components and shaders | A React site needs a specific text, card, or background effect without a heavy UI kit |
+| [ownerhdev/react-bits](https://github.com/ownerhdev/react-bits) | Copy-paste animated React UI components and shaders | A React site needs a specific text, card, or background effect without a heavy UI kit |
 | [juliangarnier/anime](https://github.com/juliangarnier/anime) | Lightweight timeline and stagger engine | GSAP-style staggers in a small bundle |
 | [pixijs/pixijs](https://github.com/pixijs/pixijs) | 2D WebGL canvas | Thousands of moving sprites or particles where DOM/SVG drops frames |
 | [mrdoob/three.js](https://github.com/mrdoob/three.js) | 3D WebGL scenes | Real 3D geometry and lighting; never for flat charts |

@@ -1,0 +1,331 @@
+{
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1",
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+  },
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(python ~/.claude/skills/testing/scripts/verdict.py *)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:code.claude.com)",
+      "WebFetch(domain:docs.github.com)",
+      "Bash(cat:*)",
+      "Bash(ls:*)",
+      "Bash(dir:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(wc:*)",
+      "Bash(grep:*)",
+      "Bash(findstr:*)",
+      "Bash(find:*)",
+      "Bash(diff:*)",
+      "Bash(du:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git branch:*)",
+      "Bash(git land)",
+      "PowerShell(git land)",
+      "Bash(python scripts/land.py --yes)",
+      "PowerShell(python scripts/land.py --yes)",
+      "PowerShell(.\\scripts\\land.ps1*)",
+      "Bash(PYTHONIOENCODING=utf-8 python:*)",
+      "Bash(PYTHONIOENCODING=utf-8 python3:*)",
+      "PowerShell(Get-ChildItem *)",
+      "PowerShell(Get-Item *)",
+      "PowerShell(Get-Content *)",
+      "PowerShell(Get-CimInstance *)",
+      "PowerShell(Get-Process *)",
+      "PowerShell(Get-NetTCPConnection *)",
+      "PowerShell(Get-PSDrive *)",
+      "Bash(python ~/.agents/devserver/devserver.py add *)"
+    ],
+    "deny": [
+      "Bash(rm -rf *)",
+      "Bash(rm -fr *)",
+      "Bash(rm -r *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git -C * push --force*)",
+      "Bash(git -C * push -f*)",
+      "Bash(git -C * push * --force*)",
+      "Bash(git -C * push * -f*)",
+      "Bash(git -C * push * +*)",
+      "Bash(git -c * push*)",
+      "Bash(git * --no-verify*)",
+      "PowerShell(Remove-Item * -Recurse*)",
+      "PowerShell(Remove-Item -Recurse*)",
+      "PowerShell(rm * -Recurse*)",
+      "PowerShell(git push --force*)",
+      "PowerShell(git push -f*)",
+      "PowerShell(git push * --force*)",
+      "PowerShell(git push * -f*)",
+      "PowerShell(git push * +*)",
+      "PowerShell(git -C * push --force*)",
+      "PowerShell(git -C * push -f*)",
+      "PowerShell(git -C * push * --force*)",
+      "PowerShell(git -C * push * -f*)",
+      "PowerShell(git -C * push * +*)",
+      "PowerShell(git -c * push*)",
+      "PowerShell(git * --no-verify*)",
+      "Read(//**/.env)",
+      "Read(//**/.env.local)",
+      "Read(~/.aws/credentials)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.config/*/discord.json)"
+    ]
+  },
+  "model": "sonnet",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/conductor-read-cap.py",
+            "timeout": 10,
+            "statusMessage": "Checking conductor read size"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/block-compound-bash.py",
+            "timeout": 10,
+            "statusMessage": "Checking for compound Bash"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/block-full-suite.py",
+            "timeout": 10,
+            "statusMessage": "Checking for full-suite runs"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/shell-rules.py",
+            "timeout": 10,
+            "statusMessage": "Checking shell rules"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__t3-code__(delegate_task|t3_thread_launch|create_threads|t3_thread_send)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/t3-tool-gate.py",
+            "timeout": 10,
+            "statusMessage": "Checking T3 tool gate"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/allow-git-c.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/browser-gate.py",
+            "timeout": 15,
+            "statusMessage": "Checking browser RAM budget"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/agent-gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/memory-gate.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/tool-budget.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/conductor-context.py",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/t3-clear-pointer.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/lead-core.py"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/fresh-start-guard.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/approval-log.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/clear-guard.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/lead-reply-guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "@PYTHON@ @CLAUDE_HOME@/statusline.py",
+    "refreshInterval": 10
+  },
+  "enabledPlugins": {
+    "i-have-adhd@i-have-adhd": true,
+    "impeccable@impeccable": true,
+    "discord@claude-plugins-official": false
+  },
+  "extraKnownMarketplaces": {
+    "i-have-adhd": {
+      "source": {
+        "source": "github",
+        "repo": "ayghri/i-have-adhd"
+      }
+    },
+    "impeccable": {
+      "source": {
+        "source": "github",
+        "repo": "pbakaus/impeccable"
+      }
+    }
+  },
+  "modelSettings": {
+    "claude-sonnet-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
+    },
+    "claude-opus-5": {
+      "effortLevel": "medium"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 300000
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
+    }
+  },
+  "skillOverrides": {
+    "brand-guidelines": "name-only",
+    "docx": "name-only",
+    "pdf": "name-only",
+    "pptx": "name-only",
+    "xlsx": "name-only",
+    "kling-cli": "name-only",
+    "theme-factory": "name-only",
+    "web-artifacts-builder": "name-only",
+    "resource-hog": "name-only",
+    "doc-coauthoring": "name-only",
+    "grilling": "name-only",
+    "agentic-foundation": "name-only",
+    "skill-creator": "name-only",
+    "webapp-testing": "name-only",
+    "anthropic-skills:docx": "off",
+    "anthropic-skills:pdf": "off",
+    "anthropic-skills:pptx": "off",
+    "anthropic-skills:xlsx": "off",
+    "anthropic-skills:skill-creator": "off",
+    "anthropic-skills:docs": "name-only",
+    "anthropic-skills:deep-research": "name-only",
+    "anthropic-skills:morning": "name-only",
+    "anthropic-skills:google-workspace": "name-only",
+    "anthropic-skills:import-memory": "name-only",
+    "anthropic-skills:computer-use": "name-only",
+    "anthropic-skills:chrome-browser": "name-only",
+    "anthropic-skills:built-in-browser": "name-only",
+    "plugin-authoring": "name-only",
+    "keybindings-help": "name-only",
+    "dataviz": "name-only"
+  },
+  "skipWorkflowUsageWarning": true,
+  "pluginConfigs": {
+    "cc-plugin-agents-md@builtin": {
+      "options": { "instructionFiles": "claude-md-and-agents-md" }
+    }
+  },
+  "remoteControlAtStartup": true,
+  "crossSessionInbound": "accept",
+  "inputNeededNotifEnabled": true,
+  "agentPushNotifEnabled": true
+}

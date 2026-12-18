@@ -1,0 +1,6 @@
+[
+  {"query": "/lead", "should_trigger": true},
+  {"query": "What's running right now across my agents, and what's next?", "should_trigger": true},
+  {"query": "Fix the failing test in tests/test_parse.py on this branch.", "should_trigger": false},
+  {"query": "You are a worker on branch trades-page. Implement the trades table and commit; do not land.", "should_trigger": false}
+]

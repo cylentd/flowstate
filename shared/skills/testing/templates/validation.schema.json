@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "testing/validation.schema.json",
+  "title": "test-validator verdict",
+  "description": "Output of the test-validator subagent (pipeline Phase 4). A fail verdict or any blocker issue stops implementation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["requirement_id", "verdict", "ac_coverage", "issues", "risk_depth_met"],
+  "properties": {
+    "requirement_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The requirement_id from test-request.yaml."
+    },
+    "verdict": {
+      "enum": ["pass", "fail"]
+    },
+    "ac_coverage": {
+      "type": "array",
+      "description": "One entry per acceptance criterion in the request.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ac", "tests", "layer", "adequate", "notes"],
+        "properties": {
+          "ac": {
+            "type": "string",
+            "description": "The AC id, e.g. AC-1."
+          },
+          "tests": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Test ids that cover this AC; empty when none does."
+          },
+          "layer": {
+            "type": "string",
+            "description": "Layer the covering tests sit at, e.g. unit, integration, e2e."
+          },
+          "adequate": {
+            "type": "boolean",
+            "description": "True only when the assertions check the AC's then clause, at the lowest sensible layer."
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "test", "finding"],
+        "properties": {
+          "severity": {
+            "enum": ["blocker", "major", "minor"]
+          },
+          "test": {
+            "type": "string",
+            "description": "Test id the finding is about; empty string for a finding about the suite as a whole."
+          },
+          "finding": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "risk_depth_met": {
+      "type": "boolean",
+      "description": "True when the tests meet the depth risk_level requires. Minimum depth per level: references/design.md section 2."
+    }
+  },
+  "if": {
+    "required": ["issues"],
+    "properties": {
+      "issues": {
+        "contains": {
+          "properties": { "severity": { "const": "blocker" } },
+          "required": ["severity"]
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": { "verdict": { "const": "fail" } }
+  }
+}

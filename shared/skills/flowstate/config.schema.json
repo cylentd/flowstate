@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Flowstate configuration",
+  "anyOf": [
+    { "$ref": "#/$defs/user" },
+    { "$ref": "#/$defs/repo" }
+  ],
+  "$defs": {
+    "user": {
+      "title": "Per-user ~/.flowstate/config.json",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "store": {
+          "description": "Ledger directory: repo, ~ or a path starting with ~/ or ~\\, or an absolute path on the OS running Flowstate. On Windows, a single leading slash is not absolute.",
+          "type": "string",
+          "$comment": "This portable pattern checks candidate prefixes; Flowstate uses the current OS to check absoluteness.",
+          "pattern": "^(repo$|~($|[/\\\\])|/|[A-Za-z]:[/\\\\]|\\\\[/\\\\])"
+        },
+        "ask_age_hours": { "type": "number", "minimum": 0, "default": 4 },
+        "looks_url": { "type": "string", "format": "uri" },
+        "link_url": { "type": "string", "format": "uri" },
+        "routing_doc": { "type": "string" },
+        "worker_routing_mode": { "enum": ["normal", "reserve", "budget"], "default": "normal" },
+        "budget_doc": { "type": "string" },
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "allJobs": { "type": "boolean", "default": false } }
+        }
+      }
+    },
+    "repo": {
+      "title": "Repo-root flowstate.json",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scopes": {
+          "type": "object",
+          "description": "Scopes keyed by their ledger keys.",
+          "additionalProperties": { "$ref": "#/$defs/scope" }
+        },
+        "adapters": { "type": "array" },
+        "domains": {
+          "type": "array",
+          "description": "Domain packs the Lead reads with proof.md, each a file in lead/reference/domains/ (for example game).",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "paths": { "$ref": "#/$defs/globs" },
+        "exclude": { "$ref": "#/$defs/globs" },
+        "vision": { "type": "string", "description": "Repo-relative vision path within the scope." },
+        "todo": { "type": "string", "description": "Repo-relative board path within the scope." },
+        "title": { "type": "string" }
+      }
+    },
+    "globs": { "type": "array", "items": { "type": "string" } }
+  }
+}

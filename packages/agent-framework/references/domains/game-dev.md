@@ -17,6 +17,18 @@ Verified: 2026-12-03. Keep simulation state and rules pure inside `core/` (deter
 | [goldfire/howler.js](https://github.com/goldfire/howler.js) | Cross-browser Web Audio API wrapper with audio sprites | Reliable sound effects, spatial audio, and mobile unlock handling |
 | [greensock/gsap](https://github.com/greensock/GSAP) | Tweening and timeline choreography | UI transitions, hit-stop, camera punch, and card/HUD game feel |
 
+## Assets, procedural content, VFX, and navigation
+
+Verified: 2026-12-16.
+
+| Repo | What it is for | Reach for it when |
+| --- | --- | --- |
+| [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) | Mesh optimization, with the `gltfpack` glTF compressor | Shrinking 3D assets; after packing, check animation clips, sockets, the runtime decoder, and images separately |
+| [Auburn/FastNoiseLite](https://github.com/Auburn/FastNoiseLite) | Portable noise library | Generating procedural noise masks, terrain, or variation |
+| [effekseer/Effekseer](https://github.com/effekseer/Effekseer) | Particle effect editor and runtimes | Authoring particle VFX, or studying effect timing |
+| [RodZill4/material-maker](https://github.com/RodZill4/material-maker) | Node-based procedural material authoring | Creating tileable textures and PBR materials without hand painting |
+| [recastnavigation/recastnavigation](https://github.com/recastnavigation/recastnavigation) | Navigation mesh generation and pathfinding (Recast and Detour) | Agents need to path across 3D level geometry |
+
 ## Patterns and agent skills
 
 | Repo | What it is for | Reach for it when |

@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Static-impact test selector for the cheap lane, with explicit full-suite fallback warnings.
+
+    python scripts/select_tests.py --stack python|node --junit PATH [--base origin/main] [--list-only]
+"""
+import argparse
+import ast
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+JS_IMPORT_RE = re.compile(r"""(?:require\(\s*['"]([^'"]+)['"]\s*\)|from\s+['"]([^'"]+)['"]|import\s+['"]([^'"]+)['"])""")
+SOURCE_EXTS = {"python": (".py",), "node": (".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx")}
+TEST_PATTERNS = {"python": ("test_*.py", "*_test.py"), "node": ("*.test.js", "*.test.mjs", "*.test.cjs")}
+FULL_SUITE_TRIGGERS = {
+    "python": {"pytest.ini", "pyproject.toml", "setup.cfg", "requirements.txt", "conftest.py"},
+    "node": {"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"},
+}
+
+
+def _git(root, *args):
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _all_tests(root, stack):
+    tests_dir = root / "tests"
+    if not tests_dir.is_dir():
+        return []
+    found = set()
+    for pat in TEST_PATTERNS[stack]:
+        for path in tests_dir.rglob(pat):
+            if path.is_file() and path.name != "conftest.py":
+                found.add(path.relative_to(root).as_posix())
+    return sorted(found)
+
+
+def _changed_files(root, base):
+    changed = set()
+    if _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}") is not None:
+        out = _git(root, "diff", "--name-only", f"{base}...HEAD") or ""
+        changed.update(line.strip().replace("\\", "/") for line in out.splitlines() if line.strip())
+    status = _git(root, "status", "--porcelain", "-uall") or ""
+    for line in status.splitlines():
+        if len(line) >= 4:
+            rel = line[3:].strip().strip('"').replace("\\", "/")
+            if " -> " in rel:
+                rel = rel.split(" -> ", 1)[1]
+            if rel:
+                changed.add(rel)
+    return sorted(changed)
+
+
+def _python_imports(path):
+    stems = set()
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return stems
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                stems.update(alias.name.split("."))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            stems.update(node.module.split("."))
+    return stems
+
+
+def _node_imports(path):
+    stems = set()
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for match in JS_IMPORT_RE.finditer(text):
+        spec = next((g for g in match.groups() if g), "")
+        if spec:
+            stems.add(pathlib.PurePosixPath(spec).stem)
+    return stems
+
+
+def _test_imports(root, rel, stack):
+    path = root / rel
+    return _python_imports(path) if stack == "python" else _node_imports(path)
+
+
+def select_tests(root, stack, base="origin/main"):
+    """Return (selected_tests, fallback_reason_or_none)."""
+    root = pathlib.Path(root)
+    all_tests = _all_tests(root, stack)
+    if not all_tests:
+        return [], None
+    changed = _changed_files(root, base)
+    if not changed:
+        return all_tests, "no changed files detected against base"
+    test_set = set(all_tests)
+    selected = set()
+    import_index = {t: _test_imports(root, t, stack) for t in all_tests}
+    for rel in changed:
+        name = pathlib.PurePosixPath(rel).name
+        if rel in test_set:
+            selected.add(rel)
+            continue
+        if name in FULL_SUITE_TRIGGERS[stack]:
+            return all_tests, f"shared config changed ({rel})"
+        if not rel.endswith(SOURCE_EXTS[stack]):
+            continue
+        stem = pathlib.PurePosixPath(rel).stem
+        hits = {t for t, imports in import_index.items()
+                if stem in imports or pathlib.PurePosixPath(t).stem in (f"test_{stem}", f"{stem}_test", f"{stem}.test")}
+        if not hits:
+            return all_tests, f"no static test mapping for changed source ({rel})"
+        selected.update(hits)
+    if not selected:
+        return all_tests, "no test-impacted files matched static discovery"
+    return sorted(selected), None
+
+
+def _runner_argv(stack, junit, selected):
+    if stack == "python":
+        return [sys.executable, "-m", "pytest", f"--junitxml={junit}", *selected]
+    targets = selected if selected else ["tests/**/*.test.js"]
+    return ["node", "--test", "--test-reporter=junit", f"--test-reporter-destination={junit}", *targets]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Run statically impacted tests for the cheap lane.")
+    ap.add_argument("--stack", required=True, choices=sorted(SOURCE_EXTS))
+    ap.add_argument("--junit", help="JUnit XML output path")
+    ap.add_argument("--base", default="origin/main", help="base ref for diff discovery")
+    ap.add_argument("--list-only", action="store_true", help="print selected tests without running them")
+    args = ap.parse_args(argv)
+    root = pathlib.Path.cwd()
+    selected, fallback = select_tests(root, args.stack, args.base)
+    if fallback:
+        print(f"WARNING: full-suite fallback ({fallback})", file=sys.stderr)
+    if args.list_only:
+        for item in selected:
+            print(item)
+        return 0
+    if not selected:
+        print("select_tests: no test files found under tests/", file=sys.stderr)
+        return 0
+    if not args.junit:
+        ap.error("--junit is required unless --list-only is passed")
+    proc = subprocess.run(_runner_argv(args.stack, args.junit, selected), cwd=str(root), check=False)
+    return proc.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

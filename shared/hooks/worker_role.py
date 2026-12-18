@@ -1,0 +1,86 @@
+"""Who is a worker agent? One answer for every hook that treats workers differently.
+
+Two kinds of worker:
+- A T3 delegated task: its first user message starts "Act as the " and mentions "sub-agent"
+  (Owner, 2026-11-29: the brief-prefix check stays the detector).
+- A native subagent: the hook payload carries `agent_id` (Claude Code adds it for Agent-tool children).
+
+is_worker is the T3 kind only, because tool_budget skips native subagents (their type caps maxTurns).
+is_any_worker is both kinds, for rules that apply to every worker (shell_rules).
+"""
+import json
+
+# 20: the first user message is within the first lines of a transcript; never read further.
+TRANSCRIPT_LINES = 20
+MODEL_SCAN_LINES = 100  # first non-sidechain assistant message appears near the top of the transcript
+BRIEF_PREFIX = "Act as the "
+BRIEF_MARK = "sub-agent"
+
+
+def is_native_subagent(payload: dict) -> bool:
+    return bool(payload.get("agent_id"))
+
+
+def is_worker(payload: dict, first_text: str | None) -> bool:
+    """T3 delegated task only. Native subagents are False: tool_budget leaves them to maxTurns."""
+    if is_native_subagent(payload):
+        return False
+    t = first_text or ""
+    return t.startswith(BRIEF_PREFIX) and BRIEF_MARK in t
+
+
+def is_any_worker(payload: dict, read_first_text) -> bool:
+    """Native subagent or T3 worker. read_first_text runs only when agent_id is absent."""
+    if is_native_subagent(payload):
+        return True
+    return is_worker(payload, read_first_text())
+
+
+def first_user_text(path: str | None) -> str | None:
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            for _ in range(TRANSCRIPT_LINES):
+                line = f.readline()
+                if not line:
+                    return None
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if rec.get("type") != "user":
+                    continue
+                content = (rec.get("message") or {}).get("content")
+                if isinstance(content, str):
+                    return content
+                if isinstance(content, list):
+                    return "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+                return None
+    except OSError:
+        return None
+    return None
+
+
+def first_assistant_model(path: str | None) -> str | None:
+    """Model id from the first non-sidechain assistant message in a Claude transcript, or None."""
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for _ in range(MODEL_SCAN_LINES):
+                line = f.readline()
+                if not line:
+                    return None
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if rec.get("type") != "assistant" or rec.get("isSidechain"):
+                    continue
+                model = (rec.get("message") or {}).get("model")
+                if isinstance(model, str) and model.strip():
+                    return model.strip()
+    except OSError:
+        return None
+    return None

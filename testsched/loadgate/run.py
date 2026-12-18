@@ -1,0 +1,167 @@
+"""lg.py run (SPEC 5): claim, set the class priority, start the child, sample its tree, release, log the cost.
+
+The cost line goes to runs.jsonl (SPEC 8): class, budget in effect, wall, CPU s, peak RSS, peak VRAM delta,
+tests, timeouts. `tests` and `timeouts` are null here; the test runner fills them when it logs its own runs."""
+import contextlib
+import json
+import os
+import subprocess
+import time
+
+import psutil
+
+from . import admit, capacity, classes, procs, state
+
+if os.name == "nt":
+    import _winapi
+
+BUSY_EXIT = 75
+_CREATE = {"normal": "NORMAL_PRIORITY_CLASS", "below_normal": "BELOW_NORMAL_PRIORITY_CLASS",
+           "idle": "IDLE_PRIORITY_CLASS"}
+GB = 1024 ** 3
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000  # GetProcessTimes access for sampled descendants.
+PROCESS_SYNCHRONIZE = 0x00100000  # WaitForSingleObject access to detect a finished descendant.
+
+
+def log_run(rec, max_bytes=state.ROTATE_BYTES):
+    """Append one JSON line to runs.jsonl; past `max_bytes` the file moves to runs.jsonl.1 first."""
+    log = state.home() / "runs.jsonl"
+    with contextlib.suppress(OSError):
+        if log.exists() and log.stat().st_size > max_bytes:
+            os.replace(log, log.with_name(log.name + ".1"))
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec) + "\n")
+
+
+class Meter:
+    """Peak RSS and CPU seconds over a process tree, with final times for observed Windows processes."""
+
+    def __init__(self, root):
+        self.root, self.peak_rss, self._cpu = root, 0, {}
+        self._proc = psutil.Process(root)
+        self._handles = {}
+        self._exited_cpu = 0.0
+
+    def sample(self):
+        rss = 0
+        for p in self._tree():
+            if os.name == "nt" and p.pid != self.root and p.pid not in self._handles:
+                with contextlib.suppress(OSError):
+                    self._handles[p.pid] = _winapi.OpenProcess(
+                        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, False, p.pid)
+            with contextlib.suppress(psutil.Error, OSError):
+                rss += p.memory_info().rss
+            with contextlib.suppress(psutil.Error, OSError):
+                t = p.cpu_times()
+                self._cpu[p.pid] = max(self._cpu.get(p.pid, 0.0), t.user + t.system)
+        self.peak_rss = max(self.peak_rss, rss)
+        self._collect_descendant_cpu(exited_only=True)
+
+    def finish(self, root_cpu_s):
+        """Fold in the final Windows readings, including descendants of a launcher."""
+        if root_cpu_s is not None:
+            self._cpu[self.root] = max(self._cpu.get(self.root, 0.0), root_cpu_s)
+        self._collect_descendant_cpu(exited_only=False)
+
+    def _collect_descendant_cpu(self, *, exited_only):
+        for pid, handle in list(self._handles.items()):
+            if exited_only and _winapi.WaitForSingleObject(handle, 0) != _winapi.WAIT_OBJECT_0:
+                continue
+            self._exited_cpu += max(self._cpu.pop(pid, 0.0), _windows_cpu_s(handle) or 0.0)
+            _winapi.CloseHandle(self._handles.pop(pid))
+
+    def close(self):
+        for handle in self._handles.values():
+            _winapi.CloseHandle(handle)
+        self._handles.clear()
+
+    def _tree(self):
+        kids = []
+        with contextlib.suppress(psutil.Error, OSError):
+            kids = self._proc.children(recursive=True)
+        return [self._proc, *kids]
+
+    @property
+    def cpu_s(self):
+        return self._exited_cpu + sum(self._cpu.values())
+
+
+def _windows_cpu_s(handle):
+    """Read user and kernel CPU from a Windows process handle, including after exit."""
+    import ctypes
+    from ctypes import wintypes
+    times = [wintypes.FILETIME() for _ in range(4)]
+    try:
+        ok = ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(int(handle)), *map(ctypes.byref, times))
+    except (OSError, TypeError, ValueError):
+        return None
+    ticks = lambda f: (f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e7    # noqa: E731  100 ns units
+    return (ticks(times[2]) + ticks(times[3])) if ok else None
+
+
+def _vram_used(readers):
+    g = readers.gpu() if readers else None
+    return None if not g else g.get("vram_used_gb")
+
+
+def _start(argv, level):
+    if os.name == "nt":
+        flags = getattr(subprocess, _CREATE[level]) if level else 0
+        return subprocess.Popen(argv, creationflags=flags)
+    p = subprocess.Popen(argv)
+    if level:
+        procs.set_priority(p.pid, level)
+    return p
+
+
+def _watch(p, meter, readers, base_vram, sample_s, max_sample_s):
+    """Sample until the child exits; the interval doubles from sample_s to max_sample_s. Returns peak VRAM delta."""
+    peak, step = 0.0, sample_s
+    while True:
+        meter.sample()
+        if base_vram is not None:
+            used = _vram_used(readers)
+            peak = max(peak, (used - base_vram) if used is not None else 0.0)
+        try:
+            p.wait(timeout=step)
+            meter.finish(_windows_cpu_s(p._handle) if os.name == "nt" else None)
+            return peak
+        except subprocess.TimeoutExpired:
+            step = min(step * 2, max_sample_s)
+
+
+def run(cls, argv, readers=None, cap=None, cfg=None, today=None, sample_s=0.25, max_sample_s=5.0, wait=None,
+        timeout=None, label="", **req):
+    """Run `argv` under a claim of class `cls`. Returns the child's exit code, or 75 when the claim was
+    refused or timed out (the child is not started). With LOADGATE off the child just runs."""
+    cap = cap or capacity.read()
+    claim = admit.claim(cls, wait=wait, timeout=timeout, label=label or " ".join(argv)[:80], cap=cap, cfg=cfg,
+                        readers=readers, today=today, **req)
+    if claim is None:
+        return BUSY_EXIT
+    level = classes.CLASSES[cls]["priority"] if state.enabled() else None
+    t0, started = time.time(), time.monotonic()
+    try:
+        uses_gpu = claim.granted["vram_gb"] > 0 or claim.granted["gpu"] > 0    # a render claims the slot only
+        base = _vram_used(readers) if (state.enabled() and uses_gpu) else None
+        p = _start(argv, level)
+        meter = Meter(p.pid)
+        try:
+            delta = _watch(p, meter, readers, base, sample_s, max_sample_s)
+        finally:
+            meter.close()
+    finally:
+        claim.release()
+    if state.enabled():
+        _log(cls, claim, label, argv, t0, started, meter, delta, p.returncode, cap, cfg, today)
+    return p.returncode
+
+
+def _log(cls, claim, label, argv, t0, started, meter, delta, code, cap, cfg, today, tests=None):
+    """`tests` is null for a plain child; the test runner passes the count it saw."""
+    cfg = cfg or classes.load_config()
+    budget = classes.budget(cap, cfg, today)
+    log_run({"ts": t0, "class": cls, "label": label, "argv": argv[:1], "budget_cpu": budget["cpu"],
+             "granted": getattr(claim, "granted", None) or {}, "wall_s": round(time.monotonic() - started, 3),
+             "cpu_s": round(meter.cpu_s, 3), "peak_rss_gb": round(meter.peak_rss / GB, 4),
+             "peak_vram_delta_gb": round(delta, 3), "tests": tests, "timeouts": None, "exit": code})

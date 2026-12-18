@@ -1,3 +1,24 @@
 __pycache__/
+*.pyc
+# One-off agent scripts (probes, captures, stats); kept on disk, never tracked.
+shared/scripts/scratch-local/
+shared/skills/.trash/
+
+# Agent / tool caches, local settings, and worktrees
+.impeccable/
+.claude/worktrees/
+.claude/wake-home/
+.claude/settings.local.json
+.t3/
+
+# Build, test, and OS artifacts
+node_modules
 .pytest_cache/
-.flowstate/
+.cache/
+*.log
+*.tmp
+.env
+.env.local
+.env.*.local
+.DS_Store
+Thumbs.db

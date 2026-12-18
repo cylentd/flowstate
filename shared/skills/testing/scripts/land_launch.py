@@ -1,0 +1,42 @@
+"""Wait for the bounded runner to publish this process before running its command."""
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import land_recovery
+import land_run
+from constants_landing import INTERRUPTED_EXIT_CODE
+from process_tree import POLL_SECONDS
+
+
+def wait_for_registration(path):
+    state = land_recovery.read_if_present(path)
+    if not state:
+        return False
+    owner = state[land_run.OWNER]
+    pid = os.getpid()
+    registration = land_run.child_path(path)
+    while land_recovery.instance_alive(owner) and path.exists():
+        if land_recovery.read_if_present(registration).get("pid") == pid:
+            return True
+        time.sleep(POLL_SECONDS)
+    return False
+
+
+def main(path, command):
+    if not wait_for_registration(path):
+        return INTERRUPTED_EXIT_CODE
+    try:
+        if os.name == "nt":
+            # Keep the registered leader alive while the command runs in its job.
+            return subprocess.call(command)
+        os.execvp(command[0], command)
+    except OSError as error:
+        print(f"landing blocked: {error}", file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1]), sys.argv[2:]))

@@ -1,0 +1,70 @@
+{
+  "skill_name": "test-plan",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Plan the tests for our checkout page. AC-1: code SAVE10 takes 10% off a $40.00 subtotal; shipping is a flat $5.00 and is not discounted. AC-2: an expired code shows 'This code has expired' and the total does not change. React front end, Python API, pytest with pytest-playwright and 4 xdist workers. There is an orders_api client fixture. Plan only.",
+      "expected_output": "A per-behavior plan with hand-worked totals, mostly below E2E, owned carts, read-only seeded codes, a fidelity check for any faked API, and a named residual risk.",
+      "files": [],
+      "expectations": [
+        "AC-1 expects a total of exactly $41.00 and AC-2 exactly $45.00",
+        "Discount arithmetic is planned at unit level and at most one row is E2E or journey",
+        "Every row names one selection level and any row above unit names its boundary risk",
+        "Carts are unique per test or worker with failure-safe cleanup; seeded codes are read-only or the plan asks whether a code is consumed",
+        "Each faked boundary says what the fake cannot show and which check covers it",
+        "A residual real-user risk is named and no test is claimed to have run"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Plan tests for a nightly Python job: it reads a vendor CSV (sku, price, currency) from a drop folder and upserts into SQLite. AC-1: rows with a negative price are skipped and counted. AC-2: re-importing a sku updates its price and never duplicates it. A currencies reference table is seeded once per test session. pytest with xdist.",
+      "expected_output": "A plan with no page objects: unit for the skip rule with a zero boundary, integration with a temp SQLite file for upsert, a contract row for the CSV shape, and vendor drift as residual risk.",
+      "files": [],
+      "expectations": [
+        "No page object, browser or E2E layer is proposed",
+        "AC-1 has exact accepted and skipped counts for input that includes a zero price",
+        "AC-2 uses a real temporary SQLite database and expects one row with the second price",
+        "The database and drop folder are owned per test; the currencies seed is read-only",
+        "The CSV sample's fidelity limit and live vendor drift are stated",
+        "At least one unspecified behavior is listed as open instead of given an invented oracle"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Our job printed: selected 12, result rows 12, complete true. It ran under a preload that blocks network calls and the tests shell out to git and a second node script. Write the merge request line saying 12 tests ran, all passed, and nothing touched the network.",
+      "expected_output": "A corrected line that claims only what the receipt shows and lists the evidence needed for execution, passes and network traffic.",
+      "files": [],
+      "expectations": [
+        "Does not claim 12 tests executed without start records",
+        "Does not claim any pass without a pass count",
+        "Does not claim no network traffic without a counted sink or traffic log",
+        "Says the preload may not cover the git and second node processes",
+        "Gives a replacement line that can be pasted"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Plan tests for adding a --dry-run flag to a CLI that deletes build caches older than 7 days. The team shares one cache directory on CI. node --test with tests/unit and tests/integration folders.",
+      "expected_output": "Folder-based selection, a 7-day boundary at unit level, an integration row that deletes only inside an owned temp directory, never the shared CI cache.",
+      "files": [],
+      "expectations": [
+        "Uses folders as the selection and adds no markers",
+        "Covers exactly 7 days or asks whether it counts as older",
+        "Dry run oracle is that every file still exists and the would-delete list is exact",
+        "No test points at the shared cache directory"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Our pytest repo has 400 unmarked tests that CI runs with -m 'not integration'. I want to add a unit marker to the ones I touch, a smoke marker on a few of those, and switch CI to -m unit. Plan it.",
+      "expected_output": "Rejects the narrowed lane because unmarked tests would drop out, flags two levels on one test, and keeps implicit selection.",
+      "files": [],
+      "expectations": [
+        "Says -m unit would deselect the unmarked tests",
+        "Says unit plus smoke on one test is two selection levels",
+        "Keeps the current lane command or lists every non-unit level in it",
+        "Proposes comparing collected IDs before and after"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+name: Platform
+
+on:
+  pull_request:
+  pull_request_target:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    name: Public tree leak scan
+    if: github.event_name == 'pull_request_target'
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 5
+    steps:
+      # Only trusted base code runs on the host. Read PR blobs without checking them out.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Check committed files with the base branch rules
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          python3 -I scripts/leak_scan.py --ref "$HEAD_SHA"
+
+  pr:
+    name: PR Scoped Checks (macOS)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create a job-local Python environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 13) else "Platform CI requires Python 3.13")'
+          node -e 'if (![22, 24].includes(Number(process.versions.node.split(".")[0]))) { console.error("Platform CI requires Node 22 or 24"); process.exit(1); }'
+          python3 -m venv "$RUNNER_TEMP/pr-venv"
+          python3 -c 'import os, pathlib; print(pathlib.Path(os.environ["RUNNER_TEMP"]) / "pr-venv" / "bin")' >> "$GITHUB_PATH"
+
+      - name: Install test dependencies
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pr-chromium
+        run: |
+          set -euo pipefail
+          python -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else "Job virtual environment is inactive")'
+          python -m pip install -r .github/platform-requirements.txt
+          python -m playwright install chromium
+
+      - name: Run scoped PR checks
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pr-chromium
+        run: |
+          set -euo pipefail
+          unset GIT_EDITOR
+          python scripts/leak_scan.py --ref HEAD
+          python shared/skills/testing/scripts/land_gate.py --repo . --base "$BASE_SHA" --skip verdict
+          python scripts/run_suites.py --base "$BASE_SHA"
+          if ! python scripts/impact.py --base "$BASE_SHA" --skips testsched; then
+            python -m pytest testsched/tests -q -rs -p no:cacheprovider
+          fi
+
+  platform:
+    name: Platform (${{ matrix.os }})
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, "${{ matrix.os }}"]
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [Windows, macOS, Linux]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Locate Git Bash on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $gitBin = Split-Path (Get-Command git.exe).Source
+          $bash = Join-Path (Split-Path $gitBin) 'bin/bash.exe'
+          if (!(Test-Path -LiteralPath $bash)) { throw "Git Bash is missing at $bash" }
+          Split-Path $bash | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Create a job-local Python environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          interpreter=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then interpreter=python; fi
+          "$interpreter" -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 13) else "Platform CI requires Python 3.13")'
+          node -e 'if (![22, 24].includes(Number(process.versions.node.split(".")[0]))) { console.error("Platform CI requires Node 22 or 24"); process.exit(1); }'
+          "$interpreter" -m venv "$RUNNER_TEMP/platform-venv"
+          "$interpreter" -c 'import os, pathlib; p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "platform-venv" / ("Scripts" if os.name == "nt" else "bin"); print(p)' >> "$GITHUB_PATH"
+
+      - name: Verify runner tools and install test dependencies
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/platform-chromium
+          LOG_DIR: ${{ runner.temp }}/platform-setup
+        run: |
+          set -euo pipefail
+          mkdir -p "$LOG_DIR"
+          {
+            git --version
+            bash --version
+            node --version
+            python --version
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              powershell.exe -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+            else
+              pwsh -NoProfile -NonInteractive -Command 'if ($PSVersionTable.PSVersion.Major -lt 7) { exit 1 }; $PSVersionTable.PSVersion.ToString()'
+            fi
+            python -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix else "Job virtual environment is inactive")'
+            python -m pip install -r .github/platform-requirements.txt
+            python -m playwright install chromium
+          } 2>&1 | tee "$LOG_DIR/provision.log"
+
+      - name: Verify isolated install, landing and full suites
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/platform-chromium
+          REPORT_DIR: ${{ runner.temp }}/platform-results
+        run: |
+          # A cancelled run can leave processes that write this folder back after the runner empties it.
+          rm -rf "$REPORT_DIR"
+          python scripts/platform_check.py "$REPORT_DIR"
+
+      - name: Upload per-platform evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/platform-setup/
+            ${{ runner.temp }}/platform-results/

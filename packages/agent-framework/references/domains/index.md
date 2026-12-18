@@ -9,12 +9,12 @@ Verified: 2026-12-03. Versions and bundle sizes are not pinned here; check the r
 | Architecture | [architecture.md](architecture.md) | `shared/architecture.md`, `build-right` |
 | TDD | [tdd.md](tdd.md) | `claude/rules/tests.md`, `testing` |
 | Test strategy & layering | [test-strategy.md](test-strategy.md) | `testing`, `~/.agents/skills/testing/framework/strategy.md` |
-| UI / UX design | [ui-ux-design.md](ui-ux-design.md) | `impeccable`, `frontend-design`, `design-kit`, `unslop` |
-| Game dev | [game-dev.md](game-dev.md) | None yet |
-| Statistical models | [statistical-models.md](statistical-models.md) | None yet |
-| Security | [security.md](security.md) | `build-right/references/security.md` |
-| DB / Cloud | [db-cloud.md](db-cloud.md) | None yet |
-| Performance | [performance.md](performance.md) | None yet (prefer native HTML/CSS first) |
+| UI / UX design | [ui-ux-design.md](ui-ux-design.md) | `impeccable`, `frontend-design`, `design-kit`, `unslop`, `shared/skills/lead/reference/domains/web-ui.md` |
+| Game dev | [game-dev.md](game-dev.md) | `shared/skills/lead/reference/domains/game.md` |
+| Statistical models | [statistical-models.md](statistical-models.md) | `shared/skills/lead/reference/domains/sim.md` |
+| Security | [security.md](security.md) | `build-right/references/security.md`, `shared/skills/lead/reference/domains/poller.md` |
+| DB / Cloud | [db-cloud.md](db-cloud.md) | `shared/skills/lead/reference/domains/poller.md` |
+| Performance | [performance.md](performance.md) | `shared/skills/lead/reference/domains/game.md`, `shared/skills/lead/reference/domains/web-ui.md` (prefer native HTML/CSS first) |
 
 ## Cross-domain agent skill hubs
 

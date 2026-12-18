@@ -1,0 +1,11 @@
+# Landing from a trimmed main checkout
+
+`lead-settings.local.json` denies PowerShell, Workflow, ScheduleWakeup and ReportFindings in a main checkout, and turns the claude.ai connectors and the discord plugin off. It also hides the Explore and Plan agents (`CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1`) and denies `Agent(<type>)` for every agent type a Lead never dispatches (#798 U10). It sets `skillOverrides` to `name-only` for the design, writing and harness skills a Lead never runs itself, so their descriptions leave the listing; they stay invocable by name, and workers in worktrees keep them (2026-12-02). `scripts/lead_settings.py` merges it into `.claude/settings.local.json`; `python install.py` runs it and `python install.py --check` reports `present`, `missing` or `drifted`.
+
+For the Bash landing command, see “Run the existing landing command” in `<FLOWSTATE_HOME>/shared/landing.md`. Run it from the approved feature worktree, not main.
+
+The installer merges into the declared main checkouts only, never a worktree. It applies to personal Claude sessions there too; workers keep their normal tools.
+
+**Wake home** (Owner, 2026-12-02): Flowstate ticket-wake Leads run in `<repo>/.claude/wake-home`, a permanent detached worktree at `origin/main`. `python scripts/lead_settings.py <repo> --wake` creates it when missing (`git worktree add --detach .claude/wake-home origin/main`) and writes the Lead fragment merged with `claude/wake-settings.local.json` (`CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`) into its `.claude/settings.local.json`; `--check` reports `present`, `missing` or `drifted` without writing, and an existing home is accepted. A probe thread bound there started 9.2k tokens smaller. It refuses any path but that one. `python install.py` manages the Flowstate wake home and reports `wake`. The home is a worktree, so `/tidy`, `git work` and the worktree-sweep job skip it; the installer does not move it to a newer `origin/main`. `ticket_metrics.py` prints its first-call context as `floor (ticket wake)`.
+
+The `rea` MCP server is not turned off: no registration id exists in `~/.claude.json`, `claude mcp list`, the plugin cache or T3 settings (2026-11-29).
