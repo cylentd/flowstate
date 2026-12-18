@@ -94,7 +94,10 @@ SHARDED_SUITES = frozenset({
     "scripts/test_land_safety.py",
 })
 # This suite replaces the process environment for the duration of the module.
-STANDALONE_SUITES = SHARDED_SUITES | {"shared/skills/testing/scripts/test_land_queue_store.py"}
+SERIAL_LAND_SUITES = frozenset({
+    "scripts/test_git_land.py", "scripts/test_land.py", "scripts/test_land_safety.py",
+})
+STANDALONE_SUITES = SHARDED_SUITES | SERIAL_LAND_SUITES | {"shared/skills/testing/scripts/test_land_queue_store.py"}
 MAX_SHARDS_PER_SUITE = 3  # Cap per-suite shards to balance speedup against Git Bash/Windows process-spawn contention.
 SHARD_SUMMARY_COUNTS = re.compile(r"(\d+)\s+(passed|failed|error|errors|skipped|xfailed|xpassed|deselected)\b")
 SHARD_SKIP_LINE = re.compile(r"^SKIPPED \[(\d+)\] (.+)$")
@@ -941,8 +944,19 @@ def merge_shard_results(name, argv, shard_runs, timing):
     return subprocess.CompletedProcess(argv, 0, "\n".join([*skip_lines, summary_line]), ""), (), elapsed
 
 
+def run_land_batches(commands, workers):
+    """Run parallel batches, then run timing-sensitive land suites on one worker."""
+    commands = list(commands)
+    parallel = [command for command in commands if command[0] not in SERIAL_LAND_SUITES]
+    serial = [command for command in commands if command[0] in SERIAL_LAND_SUITES]
+    failed = run_all(parallel, workers)
+    if serial:
+        failed.extend(run_all(serial, 1))
+    return failed
+
+
 def run_all(commands, workers=1):
-    """Run every (name, argv) on `workers` threads, failures included, and return the names that failed."""
+    """Run every (name, argv) on `workers` threads and return the names that failed."""
     failed = []
     commands = list(commands)
     timing = land_run.suite_run(ROOT)
@@ -1097,7 +1111,7 @@ def main(argv=()):
         all_commands = suites()
         commands, lane, fallback_reason = select_commands(all_commands, None if args.full else args.base, full=args.full)
         print(f"{len(commands)} suites on {workers} workers", flush=True)
-        failed = run_all(commands, workers)
+        failed = run_land_batches(commands, workers)
         if args.full:      # after the rest: it fills every worker on its own
             if not commands:
                 print("FAIL no standalone suites discovered", flush=True)
