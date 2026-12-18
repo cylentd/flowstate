@@ -45,7 +45,7 @@ The map describes ordinary user journeys. Discovery is blind to findings and to 
 | `viewports[]` | `{id, width, height, touch}` |
 | `context`, `init_script` | Extra Playwright context options; JS run before the page loads |
 | `places{}` | `{name: {x, z, arrive?}}` world coordinates; `arrive` is the arrival radius when the default is too far (a prompt that only shows within 4 units needs `arrive: 2`) |
-| `inputs.move` | How the thumb moves the lead: `selector` for a drawn pad, or `at` `[fx, fy]` viewport fractions plus `surface` for a pad drawn nowhere; `walk_from` `[fx, fy]` starts the walker elsewhere when a prompt covers `at`; `probe` is JS returning the lead's `[x, z]` |
+| `inputs.move` | How the thumb moves the user's avatar: `selector` for a drawn pad, or `at` `[fx, fy]` viewport fractions plus `surface` for a pad drawn nowhere; `walk_from` `[fx, fy]` starts the walker elsewhere when a prompt covers `at`; `probe` is JS returning the avatar's `[x, z]` |
 | `setup[]` | Unobserved steps (same vocabulary as a repro spec) that reach the playable state |
 | `journeys[]` | `{id, screen, viewports?, steps, main_route?}`; a `walk_to` step names a place |
 | `budgets` | `max_runs`, `max_seconds`, `max_findings`, `max_model_cost` |

@@ -55,7 +55,7 @@ class Case:
                                      'broken_result': K.CHECK_FAILS, 'fixed_result': K.CHECK_PASSES, 'receipt': RECEIPT_NAME}}
 
     def replay_path(self, rev):
-        return f'{rev[:K.FINGERPRINT_LEN]}/{CHECK}{K.RECEIPT_SUFFIX}'
+        return f'{rev[:K.SHORT_REV_LEN]}/{CHECK}{K.RECEIPT_SUFFIX}'
 
     def digest(self, rev):
         return hashlib.sha256((self.base / self.replay_path(rev)).read_bytes()).hexdigest()

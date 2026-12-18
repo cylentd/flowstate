@@ -5,6 +5,8 @@
 // Returns [{rule, controls: [a, b], measured, boxes: [{rect: [l, t, r, b], label}]}].
 (options) => {
   const INTERACTIVE = 'button, a[href], summary, [role="button"], input:not([type="hidden"]), select, textarea';
+  // Where a drawn move zone is sampled, as fractions of its box: the centre, then the four quarter points.
+  const FALLBACK_POINTS = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
   const view = {w: innerWidth, h: innerHeight};
 
   const shows = (el) => el.isConnected && el.checkVisibility() && el.getBoundingClientRect().width > 0
@@ -91,7 +93,7 @@
     if (!zone || !shows(zone)) return null;
     const r = zone.getBoundingClientRect();
     return {name: nameOf(zone), rect: rectOf(zone), holds: (hit) => zone.contains(hit),
-            points: [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([u, v]) => [r.left + r.width * u, r.top + r.height * v])};
+            points: FALLBACK_POINTS.map(([u, v]) => [r.left + r.width * u, r.top + r.height * v])};
   };
 
   const interceptedInput = () => {

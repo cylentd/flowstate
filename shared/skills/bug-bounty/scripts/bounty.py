@@ -14,7 +14,8 @@
   bounty.py board --owner O --number N --repos O/A O/B (--project-name NAME | --adapter FILE.py defining PROJECT_NAME)
   bounty.py board-scope [--auth-file F]
 
-Every command prints one JSON document. replay and history exit 1 while the defect is present, triage with
+Every command prints one JSON document. replay exits 1 while the defect is present, history exits 1 on a bad
+receipt (the check must fail on the broken revision and pass on the fix), triage with
 --enforce-gate exits 1 while a confirmed deterministic P0/P1 is present, and board-scope exits 1 while the gh
 token cannot use projects.
 """
@@ -114,7 +115,7 @@ def cmd_discover(args):
                      limits, **adapter_hooks(load_adapter(args.adapter)))
     out = Path(args.out)
     for name in ('findings', 'replays', 'coverage'):
-        (out / f'{name}.json').write_text(json.dumps(found[name], indent=2))
+        (out / f'{name}{K.RECEIPT_SUFFIX}').write_text(json.dumps(found[name], indent=2))
     print(json.dumps({'findings': len(found['findings']), 'map_errors': loaded['errors'], 'coverage': found['coverage']['totals']}))
     return 0
 

@@ -40,7 +40,7 @@ def file_digest(path):
 
 def revision_entry(spec, rev, out_dir, resolve_fn, identity_fn):
     """What a reader needs to check one revision's replay later: the commit, the replay file and its hash, the server."""
-    relative = f"{rev[:K.FINGERPRINT_LEN]}/{spec['id']}{K.RECEIPT_SUFFIX}"
+    relative = f"{rev[:K.SHORT_REV_LEN]}/{spec['id']}{K.RECEIPT_SUFFIX}"
     return {'resolved_sha': resolve_fn(rev) if resolve_fn else None, 'replay_file': relative,
             'replay_sha256': file_digest(Path(out_dir) / relative), 'server': identity_fn(rev) if identity_fn else None}
 
@@ -50,7 +50,7 @@ def run_history(spec, revs, urls, replay_fn, checkout_fn, out_dir, resolve_fn=No
     results, revisions = {}, {}
     for rev in [rev for rev in (revs['broken'], revs.get('fixed')) if rev]:
         checkout_fn(rev)
-        results[rev] = replay_fn(spec, urls[rev], Path(out_dir) / rev[:K.FINGERPRINT_LEN])
+        results[rev] = replay_fn(spec, urls[rev], Path(out_dir) / rev[:K.SHORT_REV_LEN])
         revisions[rev] = revision_entry(spec, rev, out_dir, resolve_fn, identity_fn)
     receipt = prevention_receipt(spec['id'], revs, {rev: item['verdict'] for rev, item in results.items()})
     receipt.update(replays=results, revisions=revisions)
@@ -70,7 +70,7 @@ def answers(url):
 def free_port():
     """A port nothing is listening on right now, so a receipt never names someone else's server."""
     with socket.socket() as probe:
-        probe.bind(('127.0.0.1', 0))
+        probe.bind((K.LOCALHOST, 0))
         return probe.getsockname()[1]
 
 
@@ -147,7 +147,7 @@ class Server:
 
 def run_project(spec, revs, worktree, server_command, port, replay_fn, out_dir):
     """Check out each revision in `worktree`, serve it, replay, and always stop the server."""
-    base = f'http://127.0.0.1:{port}/'
+    base = f'http://{K.LOCALHOST}:{port}/'
     server = Server([part.replace('{port}', str(port)) for part in server_command], worktree, base)
 
     def at_revision(rev):
