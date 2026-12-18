@@ -1,0 +1,100 @@
+function tree(rows){
+  const byId=new Map(rows.map(i=>[i.id,i]))
+  const parents=new Set(rows.map(i=>i.parent))
+  const groups=new Map()
+  for(const i of rows){
+    let goal,epic,label
+    const seen=new Set()
+    for(let p=i;p && p.scope===i.scope && !seen.has(p.id);p=byId.get(p.parent)){
+      seen.add(p.id)
+      if(p.kind==='goal') goal=p
+      if(p.kind==='epic') epic??=p
+      label??=p.goal
+    }
+    const ref=byId.get(label)
+    if(ref?.scope===i.scope && ref.kind==='epic') epic??=ref
+    if(ref?.scope===i.scope && ref.kind==='goal') goal??=ref
+    const title=label!=null?'Goal #'+label:'Unmapped work' // heads a group whose goal is not a listed item
+    const key=JSON.stringify([i.scope,goal?.id||title])
+    if(!groups.has(key)) groups.set(key,{title,scope:i.scope,id:goal?.id,members:[],items:[],epics:[]})
+    const group=groups.get(key)
+    let e=group.epics.find(x=>x.id===epic?.id)
+    if(!e) group.epics.push(e={id:epic?.id,members:[],items:[]})
+    group.members.push(i)
+    if(parents.has(i.id)||i.kind==='goal'){
+      if(i.kind!=='goal'&&i.kind!=='epic') e.members.push(i)
+      continue
+    }
+    e.members.push(i)
+    group.items.push(i)
+    e.items.push(i)
+  }
+  for(const g of groups.values()) g.epics=g.epics.filter(e=>e.id||e.members.length)
+  return [...groups.values()]
+}
+
+function verifyAsks(rows,open,entries,answered=[]){
+  const ids=new Set(), changed=new Set()
+  const byId=new Map(rows.map(i=>[i.id,i]))
+  for(const q of open){
+    const i=byId.get(q.id)
+    const block=entries.find(b=>b.key===q.repo)
+    const questions=open.filter(x=>x.repo===q.repo)
+    if(i?.state==='needs-david' && i.scope===q.repo && i.scope!=='unidentified' &&
+      !answered.some(x=>x.id===q.id) && !q.answer && !q.answered_at && !q.stale && Number.isInteger(i.updated) &&
+      i.updated===q.updated &&
+      open.filter(x=>x.id===q.id).length===1 &&
+      block?.next_ask?.waiting===questions.length && questions.some(x=>x.id===block.next_ask.id) &&
+      !entries.some(b=>b.running.some(x=>x.id===q.id))){
+      ids.add(q.id)
+    }else{
+      changed.add(q.repo)
+      if(i) changed.add(i.scope)
+    }
+  }
+  for(const i of rows) if(i.updated&&!ids.has(i.id)) changed.add(i.scope)
+  for(const b of entries){
+    if(b.next_ask&&!ids.has(b.next_ask.id)) changed.add(b.key)
+    for(const r of b.running){
+      const i=byId.get(r.id)
+      if(i?.scope!==b.key||i?.state!==r.state){
+        changed.add(b.key)
+        if(i) changed.add(i.scope)
+      }
+    }
+  }
+  return {ids,changed}
+}
+
+const alarmsByKind={
+  stale_running:[2,'No recent signal'],unowned_running:[2,'Running without an owner'],
+  blocked_running:[2,'Blocked work'],repeated_rework:[4,'Repeated rework'],
+  low_first_review_pass:[4,'Low first review pass rate'],idle_ready_work:[5,'Idle with ready work']
+}
+function rank(rows,asks,alarms,workers=[]){
+  const index=new Map(rows.map(i=>[i.id,i]))
+  const grouped=new Map()
+  function add(id,priority,s){
+    const item=index.get(id)
+    if(!item) return
+    if(!grouped.has(id)) grouped.set(id,{...item,priority,signals:[]})
+    const issue=grouped.get(id)
+    if(issue.signals.includes(s)) return
+    if(priority<issue.priority) issue.signals.unshift(s)
+    else issue.signals.push(s)
+    issue.priority=Math.min(issue.priority,priority)
+  }
+  for(const q of asks) add(q.id,1,'Waiting on Owner')
+  for(const a of alarms){
+    const pair=Object.hasOwn(alarmsByKind,a.kind)&&alarmsByKind[a.kind]
+    if(pair) add(a.item_id,...pair)
+  }
+  for(const w of workers) if(w.delivered) add(w.id,3,'Report delivered · attempt still open')
+  for(const i of rows){
+    if(i.pending) add(i.id,3,'Report handoff pending or uncertain')
+    if(i.state==='blocked') add(i.id,6,'Blocked in ledger')
+  }
+  return [...grouped.values()].sort((a,b)=>a.priority-b.priority ||
+    (a.at??Infinity)-(b.at??Infinity)||a.id-b.id)
+}
+if(typeof module!=='undefined') module.exports={tree,rank,verifyAsks}

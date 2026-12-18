@@ -3,8 +3,8 @@
 
     GET  /__looks/api       {"generated", "open": [Item], "answered": [Item]}
     GET  /__looks/img       ?id=<item>&n=<index>: one capture of an open or answered item
-    GET  /__looks/status    the Status view's per-key blocks; looks_status.py builds them
-    GET  /__looks/dashboard Project Dashboard metrics and Quota & Burn; looks_dashboard.py builds them
+    GET  /__looks/snapshot  the dashboard's ledger view: numbers, statuses, repo names; looks_snapshot.py
+    GET  /__looks/live      the dashboard's live checks, under the same no-free-text rule; looks_snapshot.py
     GET  /__looks/usage     recorded hourly token counts and attempt receipt outliers
     POST /__looks/answer  {"answers": [{"id", "text"}, ...]} (or one {"id", "text"}), header X-Looks: 1
                           -> {"results": [...], "woken": [repo]}; each repo with a 200 gets a T3 wake
@@ -272,9 +272,14 @@ def distinguisher(url):
     return os.path.splitext(tail[-1])[0] if tail else ""
 
 
-def build_item(item, data, now):
+def build_age(item, now):
+    """Hours since the item's last update; 0 when it has none."""
     updated = parse_time(item.get("updated"))
-    age = (now - updated).total_seconds() / SECONDS_PER_HOUR if updated else 0
+    return (now - updated).total_seconds() / SECONDS_PER_HOUR if updated else 0
+
+
+def build_item(item, data, now):
+    age = build_age(item, now)
     files = capture_paths(item, data)
     labels = labels_of(item.get("capture_labels"), lambda path: in_store(path, item, data))
     question = item.get("question") or item.get("title", "")
@@ -548,12 +553,12 @@ def handle(handler, method):
     route = parts.path.rstrip("/")
     if method == "GET" and route == "/__looks/api":
         send_json(handler, STATUS_OK, build_payload())
-    elif method == "GET" and route == "/__looks/status":
-        import looks_status  # imports this module, so it loads on first use
-        send_json(handler, STATUS_OK, looks_status.build_status())
-    elif method == "GET" and route == "/__looks/dashboard":
-        import looks_dashboard
-        send_json(handler, STATUS_OK, looks_dashboard.build_dashboard())
+    elif method == "GET" and route == "/__looks/snapshot":
+        import looks_snapshot
+        send_json(handler, STATUS_OK, looks_snapshot.build_snapshot())
+    elif method == "GET" and route == "/__looks/live":
+        import looks_snapshot
+        send_json(handler, STATUS_OK, looks_snapshot.build_live())
     elif method == "GET" and route == "/__looks/usage":
         import looks_usage
         attempts = ledger().load().get("attempts") or {}
