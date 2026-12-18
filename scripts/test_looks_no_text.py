@@ -66,6 +66,8 @@ def published(tmp_path_factory):
     config = {"scopes": {"calendar": {"title": secret("other", "scope_title")}}}
     (home / "Github" / "fieldnotes" / "flowstate.json").write_text(json.dumps(config), encoding="utf-8")
     (home / "store" / "ledger.json").write_text(json.dumps(ledger_payload()), encoding="utf-8")
+    (home / ".flowstate").mkdir()
+    (home / ".flowstate" / "public-repos.json").write_text('["fieldnotes"]', encoding="utf-8")
     sent = []
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("AGENT_CONDUCTOR_DIR", str(home / "store"))

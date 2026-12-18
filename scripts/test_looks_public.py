@@ -1,0 +1,84 @@
+"""Only opted-in repo names reach a dashboard data file; every other repo is a neutral label (#1805).
+
+Run: python -m pytest scripts/test_looks_public.py
+"""
+import json
+import os
+from types import SimpleNamespace
+
+import pytest
+
+import test_looks_api as api_tests  # noqa: F401  (puts scripts/ on sys.path)
+import looks_api
+import looks_public
+
+PRIVATE = ("zqalpha", "zqbravo", "zqcharlie")
+ROUTES = ("/__looks/snapshot", "/__looks/live")
+
+
+def make_home(tmp_path, allow):
+    """A home with three repo folders, and an allow-list file holding `allow` (None = no file, str = raw text)."""
+    (tmp_path / "store").mkdir()
+    (tmp_path / "Projects").mkdir()
+    for parent, name in (("Projects", "zqbravo"), ("Github", "zqalpha"), ("Github", "zqcharlie")):
+        (tmp_path / parent / name).mkdir(parents=True, exist_ok=True)
+    if allow is not None:
+        (tmp_path / ".flowstate").mkdir()
+        text = allow if isinstance(allow, str) else json.dumps(allow)
+        (tmp_path / ".flowstate" / "public-repos.json").write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def publish(home, monkeypatch):
+    """Both data files for a ledger whose three running items live in the three repos, as one string."""
+    items = [{"id": n, "state": "running", "repo": name} for n, name in enumerate(PRIVATE, 1)]
+    (home / "store" / "ledger.json").write_text(json.dumps({"items": items}), encoding="utf-8")
+    monkeypatch.setenv("AGENT_CONDUCTOR_DIR", str(home / "store"))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
+    sent = []
+    monkeypatch.setattr(looks_api, "send_json", lambda handler, status, body: sent.append(body))
+    for route in ROUTES:
+        looks_api.handle(SimpleNamespace(path=route, headers={"Host": "localhost"}), "GET")
+    return json.dumps(sent).casefold()
+
+
+def labels(home, monkeypatch):
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
+    known = looks_public.known_repos()
+    return {name: known[name] for name in PRIVATE}
+
+
+def test_unlisted_repos_get_numbered_labels_in_name_order(tmp_path, monkeypatch):
+    home = make_home(tmp_path, [])
+    assert labels(home, monkeypatch) == {"zqalpha": "repo 1", "zqbravo": "repo 2", "zqcharlie": "repo 3"}
+
+
+def test_a_listed_repo_keeps_its_name_and_the_rest_are_numbered_from_one(tmp_path, monkeypatch):
+    home = make_home(tmp_path, ["zqbravo"])
+    assert labels(home, monkeypatch) == {"zqalpha": "repo 1", "zqbravo": "zqbravo", "zqcharlie": "repo 2"}
+
+
+@pytest.mark.parametrize("allow", [None, "{not json", '{"zqalpha": true}', "[1, null]"])
+def test_a_missing_or_corrupt_allow_list_names_nothing(tmp_path, monkeypatch, allow):
+    home = make_home(tmp_path, allow)
+    assert set(labels(home, monkeypatch).values()) == {"repo 1", "repo 2", "repo 3"}
+
+
+def test_the_payloads_never_hold_an_unlisted_folder_name(tmp_path, monkeypatch):
+    published = publish(make_home(tmp_path, ["zqbravo"]), monkeypatch)
+    assert not any(name in published for name in ("zqalpha", "zqcharlie"))
+    assert '"zqbravo"' in published and '"repo 1"' in published and '"repo 2"' in published
+
+
+def test_with_no_allow_list_no_folder_name_is_in_the_payloads(tmp_path, monkeypatch):
+    published = publish(make_home(tmp_path, None), monkeypatch)
+    assert not any(name in published for name in PRIVATE)
+    assert '"repo 3"' in published
+
+
+def test_an_unknown_key_stays_unidentified(tmp_path, monkeypatch):
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(make_home(tmp_path, [])))
+    namer = looks_public.repo_namer({})
+    assert namer("not-a-folder") == looks_public.UNKNOWN_REPO
+    assert namer(os.path.join("x", "zqalpha")) == "repo 1"

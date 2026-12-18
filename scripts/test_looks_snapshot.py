@@ -25,6 +25,8 @@ def home(tmp_path, monkeypatch):
     (tmp_path / "store").mkdir()
     (tmp_path / "Github" / "calendar").mkdir(parents=True)
     (tmp_path / "Projects").mkdir()
+    (tmp_path / ".flowstate").mkdir()
+    (tmp_path / ".flowstate" / "public-repos.json").write_text('["calendar"]', encoding="utf-8")
     monkeypatch.setenv("AGENT_CONDUCTOR_DIR", str(tmp_path / "store"))
     monkeypatch.setattr(looks_api, "HOME_DIR", str(tmp_path))
     return tmp_path
