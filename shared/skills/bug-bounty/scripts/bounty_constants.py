@@ -92,3 +92,39 @@ FINDER_COUNTERS = ('submitted', 'filed', 'duplicate', 'confirmed', 'reopened', '
                    'replayed', 'not_reproduced')
 
 USAGE_EXIT = 2  # the exit code argparse uses for a bad command line
+
+# Impact selection. A changed file no screen reaches runs a bounded critical set, never the full suite.
+# 12 = the largest critical set a project's own screen sweep ran in one pass.
+CRITICAL_RUNS_MAX = 12
+IGNORABLE_PREFIXES = ('docs/', 'tests/', 'test/', '.github/')
+IGNORABLE_SUFFIXES = ('.md', '.txt')
+
+# Cost budgets per run. A run that reaches a limit stops and reports incomplete coverage.
+BUDGET_COUNTERS = {'max_runs': 'runs', 'max_seconds': 'seconds', 'max_findings': 'findings', 'max_model_cost': 'model_cost'}
+BUDGET_KEYS = tuple(BUDGET_COUNTERS)
+
+# Retro: why the bug escaped. One reason from this list.
+ESCAPE_REASONS = (
+    'no-check-existed',
+    'check-wrong-oracle',
+    'check-not-selected',
+    'check-suppressed',
+    'check-flaky-ignored',
+    'state-not-in-matrix',
+    'found-late',
+)
+# The prevention check fails on the broken revision and passes on the fix.
+CHECK_FAILS = 'fail'
+CHECK_PASSES = 'pass'
+RETRO_FIELDS = ('issue', 'fingerprint', 'escape_reason', 'why', 'prevention', 'link')
+PREVENTION_FIELDS = ('check', 'broken_rev', 'fixed_rev', 'broken_result', 'fixed_result')
+RECEIPT_SUFFIX = '.json'
+
+# Board automation contract (cross-repo GitHub Projects). Fields mirror the labels so the board can be rebuilt from issues.
+BOARD_FIELDS = ('Priority', 'Source', 'Confidence', 'Fingerprint', 'Status')
+BOARD_STATUSES = ('Triaged', 'Fixing', 'Retro due', 'Closed')
+BOARD_SCOPE = 'project'  # the gh token scope `gh project` commands need
+BOARD_OPTIONS = {'Priority': PRIORITIES, 'Confidence': (CONFIRMED, UNCONFIRMED), 'Status': BOARD_STATUSES}  # other fields are text
+BOARD_EVENTS = ('labeled', 'closed')  # an issue gets a card when labelled bug-bounty; the card closes with the issue
+BOARD_INITIAL_STATUS = BOARD_STATUSES[0]
+FIXES_PATTERN = r'(?i)\bfixes\s+#{n}\b'  # a commit that fixes the issue says "Fixes #N"

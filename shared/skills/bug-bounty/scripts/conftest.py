@@ -6,6 +6,19 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
+@pytest.fixture(scope='module')
+def repo(tmp_path_factory):
+    """One git repo per test module (building it is the slow part); tests only read it."""
+    from closure_kit import build_repo
+    return build_repo(tmp_path_factory.mktemp('repo'))
+
+
+@pytest.fixture
+def case(tmp_path, repo):
+    from closure_kit import Case
+    return Case(tmp_path, repo)
+
+
 @pytest.fixture
 def make_finding():
     """A complete deterministic finding; a test overrides only the field it is about."""

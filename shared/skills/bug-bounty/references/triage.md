@@ -30,7 +30,11 @@ Run in a fresh context with only the findings, the replay results, the open issu
 gh -R <owner/repo> issue create --title "<title>" --label bug-bounty --label P1 --label source:<finder> --body-file <file>
 ```
 
-Title, labels and body come from `bounty_finding.issue_title`, `labels` and `issue_body`; the generated body carries the evidence pack, the replay verdict and the fingerprint. The fixing commit says `Fixes #N`.
+Title, labels and body come from `bounty_finding.issue_title`, `labels` and `issue_body`; the generated body carries the evidence pack, the replay verdict and the fingerprint. The fixing commit says `Fixes #N`. The issue stays open until its retro and receipts verify (`bounty.py can-close`).
+
+## Board
+
+`bounty.py board --owner O --number N --repos O/A O/B --project-name NAME` prints the cross-repo project board contract (fields, items, automation). It is never executed by the skill. Status options are `Triaged`, `Fixing`, `Retro due`, `Closed`; a labelled issue enters at `Triaged`, and only with a valid replay receipt (`item_commands` refuses without one). A vision-only finding is filed only after a replay or a passing deterministic check confirms it. `bounty.py board-scope` reports whether the `gh` token has the `project` scope; setup is blocked while it does not.
 
 ## Finder scoring
 

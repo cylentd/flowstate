@@ -34,7 +34,7 @@ A project picks its own lenses. Name each finder (`finder`) so triage can score 
 
 ## Brief for a finder
 
-- The screens to cover and the budget (`max_runs`, `max_seconds`, `max_findings`).
+- The screens to cover (from `bounty.py impact`) and the budget (`max_runs`, `max_seconds`, `max_findings`).
 - The evidence-pack rule: every finding carries a boxed capture, measured facts, repro steps from empty storage with seed and viewport, and a clip when the bug needs input or motion.
 - Browser rules of the project (fresh context, muted).
 - Stop at the budget and report incomplete coverage.
