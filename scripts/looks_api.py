@@ -558,7 +558,7 @@ def handle(handler, method):
         send_json(handler, STATUS_OK, looks_snapshot.build_snapshot())
     elif method == "GET" and route == "/__looks/live":
         import looks_snapshot
-        send_json(handler, STATUS_OK, looks_snapshot.build_live())
+        send_json(handler, STATUS_OK, looks_snapshot.cached("live", lambda: looks_snapshot.build_live()))
     elif method == "GET" and route == "/__looks/usage":
         import looks_usage
         attempts = ledger().load().get("attempts") or {}

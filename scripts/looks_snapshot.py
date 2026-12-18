@@ -8,6 +8,8 @@ import json
 import platform
 import re
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +24,27 @@ TAIL_BYTES = 512 * 1024      # read only the recent tail of each rollout
 PERCENT = 100
 T3_DB = (".t3", "userdata", "statev2.sqlite")
 REVIEW_COUNTS = ("count", "sample_count", "unknown_count")
+
+
+LIVE_TTL_SECONDS = 10  # the dashboard polls on a longer beat, so ten seconds of age is invisible there (#1962)
+_slots = {}
+_slot_lock = threading.Lock()
+
+
+def clear_cache():
+    with _slot_lock:
+        _slots.clear()
+
+
+def cached(key, build, ttl=LIVE_TTL_SECONDS, clock=time.monotonic):
+    """build() for key, reusing a result younger than ttl. A failure is never stored."""
+    with _slot_lock:  # one lock keeps concurrent requests from each paying for the same build
+        slot = _slots.get(key)
+        if slot and clock() - slot[0] < ttl:
+            return slot[1]
+        value = build()
+        _slots[key] = (clock(), value)
+        return value
 
 
 GOAL_REF = re.compile(r"#?([0-9]+)")  # a goal held as an item number; any other goal is text

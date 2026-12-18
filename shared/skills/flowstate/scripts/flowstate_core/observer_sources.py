@@ -41,16 +41,47 @@ def worktree_paths(root):
     return {root.resolve(), *paths}
 
 
-def verdict_matches(record, common_dir, worktrees):
+def verdict_matches(record, common_dir, worktrees, resolved=None):
+    """`resolved` is an optional per-read memo of text -> resolved Path; resolving is slow on Windows."""
+    def resolve(text):
+        if resolved is None:
+            return Path(text).resolve()
+        if text not in resolved:
+            resolved[text] = Path(text).resolve()
+        return resolved[text]
+
     if not isinstance(record, dict) or not record.get("time"):
         return False
     identity = record.get("git_common_dir")
     if identity is not None:
-        return isinstance(identity, str) and bool(identity) and Path(identity).resolve() == common_dir
+        return isinstance(identity, str) and bool(identity) and resolve(identity) == common_dir
     checkout = record.get("repo")
     if not isinstance(checkout, str) or not checkout:
         return False
-    return Path(checkout).resolve() in worktrees
+    return resolve(checkout) in worktrees
+
+
+# path -> ((mtime_ns, size), parsed record or None): the store holds thousands of files that
+# rarely change, and every project re-reads all of them (#1962).
+_parsed = {}
+
+
+def _load_verdict(path):
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    hit = _parsed.get(path)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = None
+    record = record if isinstance(record, dict) and record.get("time") else None
+    _parsed[path] = (stamp, record)
+    return record
 
 
 def read_verdicts(root=None, *, include_diff_key=False):
@@ -67,15 +98,14 @@ def read_verdicts(root=None, *, include_diff_key=False):
         common_dir = Path(identity).resolve() if identity else None
         worktrees = worktree_paths(root)
     verdicts = []
+    resolved = {}
     for path in files:
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        record = _load_verdict(path)
+        if record is None:
             continue
-        if not isinstance(record, dict) or not record.get("time"):
+        if root is not None and not verdict_matches(record, common_dir, worktrees, resolved):
             continue
-        if root is not None and not verdict_matches(record, common_dir, worktrees):
-            continue
+        record = dict(record)  # callers add keys; never mutate the cached parse
         if include_diff_key:
             record.setdefault("diff_key", path.stem)
         verdicts.append(record)
