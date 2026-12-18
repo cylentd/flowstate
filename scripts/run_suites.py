@@ -93,7 +93,8 @@ SHARDED_SUITES = frozenset({
     "scripts/test_land.py",
     "scripts/test_land_safety.py",
 })
-# This suite replaces the process environment for the duration of the module.
+# Timing-sensitive land suites: their subprocess limits assume an idle machine, so they run on one
+# worker after the parallel batches finish, never beside other suites.
 SERIAL_LAND_SUITES = frozenset({
     "scripts/test_git_land.py", "scripts/test_land.py", "scripts/test_land_safety.py",
 })
