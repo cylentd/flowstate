@@ -30,7 +30,7 @@ Write one per closed bug. An issue closes with its retro link and a receipt that
 
 ## Prevention check
 
-The check must fail on the broken revision and pass on the fixed one, and the two revisions must differ. The evidence is a receipt (`prevention.json`, named in `prevention.receipt`) plus one replay file per revision, all in the folder given to `can-close --base-dir`. Any tool that replays the check in a fresh context on each revision can write them; `can-close` trusts nothing it cannot recompute. Copy the JSON files (not the captures) into the project.
+The check must fail on the broken revision and pass on the fixed one, and the two revisions must differ. The evidence is a receipt (`prevention.json`, named in `prevention.receipt`) plus one replay file per revision, all in the folder given to `can-close --base-dir`. `bounty.py history` writes them: it checks out each revision in its own worktree, starts the project's server per revision and replays the spec in fresh contexts. Any other tool that does the same can write them; `can-close` trusts nothing it cannot recompute. Copy the JSON files (not the captures) into the project.
 
 ```json
 {
@@ -56,4 +56,4 @@ The strings in the retro are claims; the receipt and git are the evidence. It ch
 
 A receipt with no `Fixes #N` commit in `broken..fixed` blocks closure until a fix lands with the trailer. A project keeps worked receipts, and a note on what they do and do not prove, outside this repo, in the project's own files.
 
-A fix not yet landed leaves `fixed_rev` empty. That is a pending retro, not a pass.
+A fix not yet landed leaves `fixed_rev` empty and `history` exits 1. That is a pending retro, not a pass.

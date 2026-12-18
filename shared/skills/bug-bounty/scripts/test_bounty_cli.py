@@ -1,4 +1,4 @@
-"""The bounty CLI end to end, as a subprocess: triage, gate, ledger, can-close, board."""
+"""The bounty CLI end to end, as a subprocess: replay, triage, gate, ledger, can-close, board."""
 import json
 import subprocess
 import sys
@@ -13,6 +13,9 @@ from testkit import open_issue, replay_record
 CLI = str(Path(__file__).with_name('bounty.py'))
 TODAY = '2026-12-17'
 REPO = 'owner/name'
+PAGE = '<!doctype html><body><button id="b" style="position:absolute;left:0;top:0;width:50px;height:50px">x</button></body>'
+SPEC = {'id': 'always-broken', 'viewport': {'width': 390, 'height': 844},
+        'checks': [{'id': 'c', 'js': "() => ({ok: false, facts: {n: 1}, boxes: [{rect: [0, 0, 50, 50], label: 'b'}]})"}]}
 
 
 def bounty(*args):
@@ -34,6 +37,22 @@ def triage(tmp_path, findings, replays, *extra, issues=None):
 
 def decisions_by_action(got):
     return {d['fingerprint']: d['action'] for d in json.loads(got.stdout)['decisions']}
+
+
+def test_replay_prints_the_verdict_and_exits_1_while_the_defect_is_present(tmp_path):
+    page = tmp_path / 'p.html'
+    page.write_text(PAGE)
+    got = bounty('replay', '--spec', write_json(tmp_path / 's.json', SPEC), '--url', page.as_uri(), '--out', str(tmp_path / 'o'))
+    assert (got.returncode, json.loads(got.stdout)['verdict']) == (1, K.REPRODUCED)
+
+
+def test_a_viewport_override_reruns_the_same_spec_at_another_size_under_its_own_id(tmp_path):
+    page = tmp_path / 'p.html'
+    page.write_text(PAGE)
+    got = bounty('replay', '--spec', write_json(tmp_path / 's.json', SPEC), '--url', page.as_uri(), '--out', str(tmp_path / 'o'),
+                 '--viewport', '1500x920')
+    result = json.loads(got.stdout)
+    assert (result['viewport'], result['id']) == ({'width': 1500, 'height': 920}, 'always-broken-1500x920')
 
 
 def test_triage_files_a_replayed_finding_and_drops_one_that_did_not_reproduce(tmp_path, make_finding):
