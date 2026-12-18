@@ -119,6 +119,8 @@ CHECK_PASSES = 'pass'
 RETRO_FIELDS = ('issue', 'fingerprint', 'escape_reason', 'why', 'prevention', 'link')
 PREVENTION_FIELDS = ('check', 'broken_rev', 'fixed_rev', 'broken_result', 'fixed_result')
 RECEIPT_SUFFIX = '.json'
+SHORT_REV_LEN = 12  # the revision prefix that names a revision's replay folder, as git's abbreviated sha
+LOCALHOST = '127.0.0.1'  # the address a history run binds and serves on
 
 # Board automation contract (cross-repo GitHub Projects). Fields mirror the labels so the board can be rebuilt from issues.
 BOARD_FIELDS = ('Priority', 'Source', 'Confidence', 'Fingerprint', 'Status')
