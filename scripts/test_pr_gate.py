@@ -1,8 +1,30 @@
+import ast
+from pathlib import Path
 import subprocess
 
 import pytest
 
 import pr_gate as gate
+
+SCRIPTS = Path(__file__).resolve().parent
+TEMPLATE = SCRIPTS.parent / "shared/templates/flowstate-pr-gate.yml"
+
+
+def _sibling_imports(path):
+    names = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return sorted(n for n in names if (SCRIPTS / f"{n}.py").is_file())
+
+
+def test_adopter_template_fetches_every_sibling_module_pr_gate_imports():
+    template = TEMPLATE.read_text(encoding="utf-8")
+    siblings = _sibling_imports(SCRIPTS / "pr_gate.py")
+    assert "leak_scan" in siblings
+    assert [n for n in siblings if f"scripts/{n}.py" not in template] == []
 
 
 def test_committed_leak_blocks_even_with_clean_worktree(batch, tmp_path):

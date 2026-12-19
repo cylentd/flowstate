@@ -105,7 +105,7 @@ def test_answers_since_lists_only_newer_answers_as_json(cli):
     assert [row["id"] for row in json.loads(out)] == [2, 3]
 
 
-def test_answers_since_lists_a_page_answer_on_an_item_left_in_needs_david(cli):
+def test_answers_since_lists_a_page_answer_on_an_item_left_in_the_ask_state(cli):
     """#1936: the ask's state stayed needs-david after the page answer; the answer is 39 minutes after --since."""
     item = dict(answered(7, 0), state="needs-david", asked_at="2026-12-19T09:00:00Z",
                 answered_at="2026-12-19T09:39:25Z", taste="no visual captures")
