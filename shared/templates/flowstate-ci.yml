@@ -1,0 +1,30 @@
+# Flowstate CI gate for adopters: leak scan plus the scoped test lane on every PR and merge group.
+# Copy to .github/workflows/ and require the `Flowstate CI` check next to `pr-gate` (flowstate-pr-gate.yml).
+# Needs the leak scan and suite runner scripts from this repository's scripts/ folder.
+# In production, enforce it with a required workflow ruleset so a PR cannot edit its own gate.
+name: Flowstate CI
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  ci:
+    name: Flowstate CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Leak scan and scoped checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          python scripts/leak_scan.py --ref HEAD
+          python scripts/run_suites.py --base "$BASE_SHA"

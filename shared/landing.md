@@ -8,6 +8,8 @@ Default to `delivery: "pr"`. Push the reviewed branch, open a PR and require the
 
 Install [the workflow template](templates/flowstate-pr-gate.yml) under `.github/workflows/` with [the gate](../scripts/pr_gate.py) on the base branch before requiring it. In production, enforce the gate through a GitHub required workflow ruleset sourced from a protected branch. A PR can otherwise replace its own workflow with a passing no-op.
 
+Also install [the CI template](templates/flowstate-ci.yml) as `.github/workflows/flowstate-ci.yml`. It runs the leak scan and the scoped test lane on a hosted runner for every PR and merge group. Require its `Flowstate CI` check next to `pr-gate`.
+
 On `pull_request`, check size, ownership and test disclosures. Read generated-file attributes and scope definitions from the merge base. On `merge_group`, check disclosures against the combined head. A batch can include multiple scopes and exceed the per-PR size cap.
 
 Run locally from the repository root with full history.
