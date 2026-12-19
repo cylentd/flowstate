@@ -144,6 +144,19 @@ def rotating_token(data, repo):
     return None
 
 
+def persona_name(data, repo):
+    """The scope's optional persona.name from flowstate.json in the registration's folder, else None."""
+    path = ((data.get("conductors") or {}).get(repo) or {}).get("path")
+    if not path:
+        return None
+    try:
+        scopes = json.loads((Path(path).expanduser() / "flowstate.json").read_text(encoding="utf-8")).get("scopes")
+        name = scopes[repo]["persona"]["name"]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return name.strip() if isinstance(name, str) and name.strip() else None
+
+
 def is_chained_lead(data, repo):
     """True when the repo's registration names a predecessor: a Lead a Coordinator launched or a
     successor. It reaches Owner through its Coordinator. A root registration may address him.
@@ -168,7 +181,8 @@ def compact_note(k, rotate, save):
             "instead (continuous.md). Your next rotate line rotates.")
 
 
-def conductor_note(session, ctx, running, rotate=None, lead=False, compacted=0, compact_first=False):
+def conductor_note(session, ctx, running, rotate=None, lead=False, compacted=0, compact_first=False,
+                   persona=None):
     """Text to inject into a conductor's turn, once per CONDUCTOR_BAND of growth, or None.
     Only the conductor can write the ledger and vision files, so the hook asks it to, in the
     same turn as the user's prompt, instead of blocking the prompt. From CHECKPOINT_LIMIT the
@@ -212,7 +226,7 @@ def conductor_note(session, ctx, running, rotate=None, lead=False, compacted=0, 
                 'shared/model-routing.md. Honor any explicit user override that applies to this launch. '
                 'Set modelSelection.options using reasoningEffort: "low" for the Codex default '
                 'or effort: "medium" for a Claude override without a specified effort. '
-                f'Title it "Lead · <scope> #<n+1>" (n is '
+                f'Title it "Lead · {persona or "<scope>"} #<n+1>" (n is '
                 f'your lead in who --json --all; message "Resume Flowstate Lead <scope>, '
                 f'successor of {rotate}; read handoff <ref>. Read adapters/t3-successor.md."), run '
                 f'`python "{BUNDLED_CLI}" handoff --from {rotate} --to t3:<new id> '
@@ -254,7 +268,8 @@ def decide(payload, now):
     if repo:
         note = conductor_note(session, ctx, running_items(data, repo, now),
                               rotating_token(data, repo), is_chained_lead(data, repo),
-                              compactions(transcript), repo in COMPACT_FIRST_KEYS)
+                              compactions(transcript), repo in COMPACT_FIRST_KEYS,
+                              persona_name(data, repo))
         return ("context", note) if note else None
     idle = now - at
     if ctx < CONTEXT_LIMIT or idle < dt.timedelta(minutes=IDLE_MINUTES):
