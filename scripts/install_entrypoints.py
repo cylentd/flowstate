@@ -8,6 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from install_gitignore import excludes_value, note_existing
 from install_transaction import Change, read_file, registry_state
 
 BROWSER_TIMEOUT_MS = "900000"  # Existing agent-browser idle timeout.
@@ -45,7 +46,6 @@ def git_values(repo, git_dir):
     python = shlex.quote(Path(sys.executable).as_posix())
     work_fallback = ("work.ps1", "powershell -NoProfile -ExecutionPolicy Bypass -File")
     values = {
-        "core.excludesFile": (repo / "git/ignore").as_posix(),
         "core.hooksPath": (repo / "git-hooks").as_posix(),
         "alias.land": alias(git_dir, "git-land.sh", "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_PREFIX bash"),
         "alias.timelog": alias(git_dir, "timelog.py", python),
@@ -73,6 +73,13 @@ def git_config(plan, home, repo, git_dir, isolated):
         for key, value in git_values(repo, git_dir).items():
             subprocess.run(["git", "config", "--file", str(staged), "--replace-all", key, value],
                            capture_output=True, check=True)
+        ours = home / ".flowstate/gitignore"
+        existing = excludes_value(staged)
+        if not existing:
+            subprocess.run(["git", "config", "--file", str(staged), "core.excludesFile", ours.as_posix()],
+                           capture_output=True, check=True)
+        elif existing != (repo / "git/ignore").as_posix():  # the earlier installer's value is ours too
+            note_existing(ours, existing)
         plan.file("gitconf", config, staged.read_bytes())
 
 

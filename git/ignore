@@ -1,9 +1,10 @@
-# install.py sets core.excludesFile to git/ignore through scripts/install_entrypoints.py.
+# install.py copies this to ~/.flowstate/gitignore (scripts/install_gitignore.py) and points an unset core.excludesFile there.
 # Personal-tool and agent-harness artifacts. Never need to repeat these in every repo's .gitignore.
 **/.claude/settings.local.json
 **/CLAUDE.local.md
 **/.claude/worktrees/
 **/.claude/wake-home/
+**/.claude/scratch/
 **/.copilot/
 **/.impeccable/
 **/.t3/
