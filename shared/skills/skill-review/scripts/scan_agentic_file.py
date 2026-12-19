@@ -49,8 +49,9 @@ REDUCED_BUDGET_NAMES = {
 # claude/hooks/ (linked as ~/.claude/hooks/); rules are shared/instructions.md
 # and claude/CLAUDE.md.
 # The left boundary prevents an absolute or nested path from being truncated and then
-# incorrectly resolved relative to the current skill.
-REF_LEFT_BOUNDARY = r"(?<![\w./~+-])"
+# incorrectly resolved relative to the current skill. Placeholder ends (`<X>/`, `{x}/`, `$X/`) count
+# too: `<FLOWSTATE_HOME>/shared/instructions.md` names a shape, not `/shared/instructions.md`.
+REF_LEFT_BOUNDARY = r"(?<![\w./~+<>{}$-])"
 REF_PATTERNS = [
     re.compile(REF_LEFT_BOUNDARY + r"`?((?:\./)?references/[\w./-]+\.md)`?"),
     re.compile(
