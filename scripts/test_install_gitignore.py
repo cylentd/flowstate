@@ -65,3 +65,73 @@ def test_template_flag_appends_only_missing_lines_and_keeps_existing(home, repo,
 def test_template_flag_rejects_a_missing_target(home, repo, tmp_path):
     result = run_install(home, "--gitignore-template", str(tmp_path / "absent"))
     assert result.returncode == 1 and "not a directory" in result.stderr
+
+
+def _empty_config(tmp_path):
+    config = tmp_path / "config"
+    config.write_text("", encoding="utf-8")
+    return config
+
+
+def _default_ignore(base):
+    (base / "git").mkdir(parents=True)
+    (base / "git/ignore").write_text("*.x\n", encoding="utf-8")
+    return (base / "git/ignore").as_posix()
+
+
+def test_excludes_value_falls_back_to_the_xdg_default_ignore_file(tmp_path):
+    from install_gitignore import excludes_value
+
+    expected = _default_ignore(tmp_path / "xdg")
+    found = excludes_value(_empty_config(tmp_path), tmp_path / "home", {"XDG_CONFIG_HOME": str(tmp_path / "xdg")})
+    assert found == expected
+
+
+def test_excludes_value_defaults_xdg_to_dot_config_under_home(tmp_path):
+    from install_gitignore import excludes_value
+
+    expected = _default_ignore(tmp_path / "home/.config")
+    assert excludes_value(_empty_config(tmp_path), tmp_path / "home", {}) == expected
+
+
+def test_excludes_value_is_empty_without_a_setting_or_default_file(tmp_path):
+    from install_gitignore import excludes_value
+
+    assert excludes_value(_empty_config(tmp_path), tmp_path / "home", {}) == ""
+
+
+def test_excludes_value_prefers_the_configured_setting_over_xdg(tmp_path):
+    from install_gitignore import excludes_value
+
+    config = tmp_path / "config"
+    subprocess.run(["git", "config", "--file", str(config), "core.excludesFile", "/somewhere/else"], check=True)
+    _default_ignore(tmp_path / "home/.config")
+    assert excludes_value(config, tmp_path / "home", {}) == "/somewhere/else"
+
+
+def test_install_keeps_a_default_xdg_ignore_file_and_does_not_set_excludesfile(home, repo):
+    _default_ignore(home / ".config")
+    out = installed(home)
+    assert configured(home) == ""
+    assert "excludesfile" in out and ".config/git/ignore" in out
+
+
+def test_template_append_reads_crlf_ignore_without_duplicating_entries(home, repo, tmp_path):
+    target = tmp_path / "project"
+    target.mkdir()
+    template = (ROOT / "templates/gitignore").read_text(encoding="utf-8").splitlines()
+    (target / ".gitignore").write_bytes(("\r\n".join(template) + "\r\n").encode("utf-8"))
+    before = (target / ".gitignore").read_bytes()
+    installed(home, "--gitignore-template", str(target))
+    assert (target / ".gitignore").read_bytes() == before
+
+
+def test_check_exits_one_for_a_missing_global_ignore_and_zero_when_complete(home, repo, tmp_path):
+    from test_install_portable import publish_base
+
+    publish_base(repo, tmp_path / "origin.git")
+    missing = run_install(home, "--check")
+    assert missing.returncode == 1 and "FIX gitignore" in missing.stdout
+    installed(home)
+    complete = run_install(home, "--check")
+    assert complete.returncode == 0 and "OK  gitignore" in complete.stdout

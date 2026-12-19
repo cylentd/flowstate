@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 import impact  # noqa: E402
 
-yaml = pytest.importorskip("yaml", reason="PyYAML parses the workflow; platform CI installs it")
+import yaml  # noqa: E402  PyYAML parses the workflow (.github/platform-requirements.txt); a missing one fails collection loudly
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "shared" / "templates" / "flowstate-ci.yml"
