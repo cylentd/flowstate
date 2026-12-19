@@ -40,7 +40,7 @@ def configure(home, store):
 
 def invoke(directory, hook, payload, env, cwd):
     return subprocess.run([sys.executable, str(directory / hook)], input=json.dumps(payload),
-                          capture_output=True, text=True, env=env, cwd=cwd, timeout=30)
+                          capture_output=True, text=True, encoding="utf-8", env=env, cwd=cwd, timeout=30)
 
 
 def test_session_start_uses_configured_store_for_detection_and_path(tmp_path, hook_env):

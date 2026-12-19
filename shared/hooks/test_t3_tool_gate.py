@@ -309,7 +309,7 @@ def adapter(tmp_path, payload, today):
     env = dict(os.environ, FLOWSTATE_DIR=str(tmp_path), T3_TOOL_GATE_TODAY=today.isoformat())
     env.pop("T3CODE_THREAD_ID", None)
     done = subprocess.run([sys.executable, ADAPTER], input=json.dumps(payload), capture_output=True,
-                          text=True, env=env, check=True)
+                          text=True, encoding="utf-8", env=env, check=True)
     return json.loads(done.stdout) if done.stdout.strip() else None
 
 

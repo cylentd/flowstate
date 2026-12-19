@@ -35,7 +35,7 @@ def run_hook(env_extra, payload=None):
     return subprocess.run(
         [sys.executable, str(HOOK)],
         input=json.dumps(payload or {"hook_event_name": "SessionStart", "source": "startup"}),
-        capture_output=True, text=True, env=env, timeout=30,
+        capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
     )
 
 
@@ -376,6 +376,6 @@ def test_bad_stdin_never_fails(tmp_path):
     env.update({"CLAUDE_CONDUCTOR": "demo", "CONDUCTOR_GITHUB_DIR": str(github),
                 "CONDUCTOR_LEDGER_CMD": str(ledger)})
     r = subprocess.run([sys.executable, str(HOOK)], input="not json", capture_output=True,
-                       text=True, env=env, timeout=30)
+                       text=True, encoding="utf-8", env=env, timeout=30)
     assert r.returncode == 0
     assert "load the conductor skill" in r.stdout

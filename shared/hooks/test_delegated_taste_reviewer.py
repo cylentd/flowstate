@@ -50,7 +50,7 @@ def run_hook(tmp_path, transcript=None, *, thread_id=DELEGATED_THREAD, cmd=TASTE
         env["T3CODE_THREAD_ID"] = thread_id
     return subprocess.run(
         [sys.executable, str(ADAPTER)], input=json.dumps(payload),
-        capture_output=True, text=True, env=env, timeout=30,
+        capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
     )
 
 

@@ -236,7 +236,7 @@ def test_first_user_text_reads_a_transcript(tmp_path):
 
 def run_adapter(stdin, today):
     env = {**os.environ, "SHELL_RULES_TODAY": today}
-    return subprocess.run([sys.executable, ADAPTER], input=stdin, capture_output=True, text=True,
+    return subprocess.run([sys.executable, ADAPTER], input=stdin, capture_output=True, text=True, encoding="utf-8",
                           env=env, timeout=30)
 
 
@@ -290,7 +290,7 @@ def test_adapter_fails_open_when_an_import_fails(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
     env.pop("PYTHONPATH", None)   # a PYTHONPATH holding shared/hooks would make the import succeed
     r = subprocess.run([sys.executable, str(lone)], input=bash_payload("git push", agent_id="a1"),
-                       capture_output=True, text=True, env=env, timeout=30)
+                       capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
     assert (r.returncode, r.stdout) == (0, "")
 
 
@@ -340,7 +340,7 @@ def taste_run(tmp_path, adapter=ADAPTER, cmd=TASTE_CMD, **extra):
     env = {**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
     env.pop("PYTHONPATH", None)
     return subprocess.run([sys.executable, str(adapter)], input=bash_payload(cmd, **extra),
-                          capture_output=True, text=True, env=env, timeout=30)
+                          capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
 
 
 def taste_permits(tmp_path):

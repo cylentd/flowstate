@@ -234,7 +234,7 @@ def test_adapter_runs_against_temp_ledger(ledger):
     payload = json.dumps({"last_assistant_message": ASKING})
 
     done = subprocess.run([sys.executable, str(ADAPTER)], input=payload, capture_output=True,
-                          text=True, env=env, timeout=30)
+                          text=True, encoding="utf-8", env=env, timeout=30)
 
     assert done.returncode == 0, done.stderr
     assert "--question" in done.stdout
@@ -245,7 +245,7 @@ def test_portable_adapter_runs_against_temp_ledger(ledger):
     payload = json.dumps({"last_assistant_message": ASKING})
 
     done = subprocess.run([sys.executable, str(HERE / "lead_reply_guard.py")], input=payload,
-                          capture_output=True, text=True, env=env, timeout=30)
+                          capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
 
     assert done.returncode == 0, done.stderr
     assert "--question" in done.stdout
@@ -261,7 +261,7 @@ def test_portable_adapter_exits_zero_when_import_fails(ledger, tmp_path):
     env.update(T3CODE_THREAD_ID=LEAD, FLOWSTATE_DIR=str(ledger))
 
     done = subprocess.run([sys.executable, str(adapter)], input=json.dumps({"last_assistant_message": ASKING}),
-                          capture_output=True, text=True, env=env, timeout=30)
+                          capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
 
     assert (done.returncode, done.stdout) == (0, "")
     assert "lead-reply-guard is off" in done.stderr
@@ -298,7 +298,7 @@ def test_copied_flowstate_skill_logs_without_shared_hooks(ledger, warn_log):
     env = dict(os.environ, T3CODE_THREAD_ID=LEAD)
     payload = json.dumps({"last_assistant_message": ASKING})
     result = subprocess.run([sys.executable, "-I", str(adapter)], input=payload, capture_output=True,
-                            text=True, env=env, timeout=30)
+                            text=True, encoding="utf-8", env=env, timeout=30)
 
     assert result.returncode == 0, result.stderr
     assert warn_log.exists(), "the copied skill did not create its warning log"
@@ -309,12 +309,12 @@ def test_adapter_decision_survives_an_unwritable_log(ledger, warn_log):
     env = dict(os.environ, T3CODE_THREAD_ID=LEAD)
     payload = json.dumps({"last_assistant_message": ASKING})
     command = [sys.executable, str(ADAPTER)]
-    expected = subprocess.run(command, input=payload, capture_output=True, text=True, env=env, timeout=30)
+    expected = subprocess.run(command, input=payload, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
     assert warn_log.is_file()
     assert "--question" in expected.stdout
     env["AGENT_HOOK_WARN_LOG"] = str(ledger)
 
-    result = subprocess.run(command, input=payload, capture_output=True, text=True, env=env, timeout=30)
+    result = subprocess.run(command, input=payload, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (0, expected.stdout, "")
 
 
