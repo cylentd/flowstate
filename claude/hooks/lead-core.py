@@ -27,7 +27,9 @@ def inject() -> None:
     try:
         prompt = json.load(sys.stdin).get("prompt")
         if isinstance(prompt, str) and prompt.startswith(TRIGGER):
-            sys.stdout.write(CORE.read_text(encoding="utf-8"))
+            sys.stdout.flush()
+            sys.stdout.buffer.write(CORE.read_bytes())  # UTF-8 on disk; never re-encode through the console code page
+            sys.stdout.buffer.flush()
     except (OSError, ValueError, AttributeError):
         pass  # a broken hook must never fail the prompt
 
