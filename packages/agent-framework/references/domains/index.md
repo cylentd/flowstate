@@ -1,6 +1,6 @@
-# Domain reference shelves
+﻿# Domain reference shelves
 
-Curated open-source libraries, tools, and canonical reference repos across nine engineering domains. Open one shelf when choosing a stack, library, or deep reference so agents pick proven building blocks instead of inventing from scratch.
+Curated open-source libraries, tools, and canonical reference repos across ten engineering domains. Open one shelf when choosing a stack, library, or deep reference so agents pick proven building blocks instead of inventing from scratch.
 
 Verified: 2026-12-03. Versions and bundle sizes are not pinned here; check the repo before adding a dependency.
 
@@ -11,6 +11,7 @@ Verified: 2026-12-03. Versions and bundle sizes are not pinned here; check the r
 | Test strategy & layering | [test-strategy.md](test-strategy.md) | `testing`, `~/.agents/skills/testing/framework/strategy.md` |
 | UI / UX design | [ui-ux-design.md](ui-ux-design.md) | `impeccable`, `frontend-design`, `design-kit`, `unslop`, `shared/skills/lead/reference/domains/web-ui.md` |
 | Game dev | [game-dev.md](game-dev.md) | `shared/skills/lead/reference/domains/game.md` |
+| 3D and animation craft (rigging, weights, VRM, springs, motion, camera, look) | [3d/README.md](3d/README.md) | Project repos link here for the general rule |
 | Statistical models | [statistical-models.md](statistical-models.md) | `shared/skills/lead/reference/domains/sim.md` |
 | Security | [security.md](security.md) | `build-right/references/security.md`, `shared/skills/lead/reference/domains/poller.md` |
 | DB / Cloud | [db-cloud.md](db-cloud.md) | `shared/skills/lead/reference/domains/poller.md` |
