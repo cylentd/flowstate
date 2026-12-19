@@ -4,12 +4,14 @@ import ast
 from collections import Counter
 from fnmatch import fnmatchcase
 import json
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
 
-import leak_scan
+# python -I leaves the script dir off sys.path; the sibling comes from the same trusted base.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import leak_scan  # noqa: E402
 
 # Flowstate handwritten additions budget.
 WARN, MAX = 1200, 2500
