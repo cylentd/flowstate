@@ -126,3 +126,15 @@ def test_launch_replaces_a_stale_scope_only_with_the_named_thread(monkeypatch, l
     _set_age(live_lead, CONDUCTOR_STALE + MARGIN)
     assert _launch(monkeypatch, live_lead, to="t3:lead2") == 0
     assert _registered_session(live_lead) == "t3:lead2"
+
+
+# --- #1992: a thread may hold several scope keys ------------------------------------------------
+
+def test_launch_onto_a_second_scope_keeps_the_stale_first_key(monkeypatch, stale_lead):
+    other = stale_lead / "other"
+    other.mkdir()
+    argv = ["launch", "--by", "t3:orch1", "--to", "t3:lead1", "--repo", "other", "--path", str(other),
+            "--note", "go"]
+    assert _run(monkeypatch, stale_lead, argv) == 0
+    assert _registered_session(stale_lead, "app") == "t3:lead1"
+    assert _registered_session(stale_lead, "other") == "t3:lead1"

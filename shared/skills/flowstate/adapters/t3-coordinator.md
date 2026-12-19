@@ -90,6 +90,7 @@ Launch only when the key has no live Lead, or the user retired its owner (then p
    - `--to` and `--by` are each one `t3:` token, never a worker.
    - `--path` is required when the key has no registration.
    - A live registration is refused without `--replace`.
+   - A thread may hold several scope keys, so launching it onto scope B leaves its stale registration on scope A untouched; a stale key is replaced only by the same-thread re-registration via `launch --to` (the stale rule, `CONDUCTOR_STALE`) or by `--replace`.
    - `--rotate` is enabled by default so newly launched Leads opt into context rotation checkpoints (`--no-rotate` disables it).
 3. Read the key's `lead` in `who --json`. If it differs from the title, rename the thread with `t3_thread_update`.
 4. Send the brief with `t3_thread_send`, `mode: "queue"`.
