@@ -16,6 +16,7 @@ Full rules and guardrails: `shared/skills/frontend-design/references/motion-libr
 | [juliangarnier/anime](https://github.com/juliangarnier/anime) | Lightweight timeline and stagger engine | GSAP-style staggers in a small bundle |
 | [pixijs/pixijs](https://github.com/pixijs/pixijs) | 2D WebGL canvas | Thousands of moving sprites or particles where DOM/SVG drops frames |
 | [mrdoob/three.js](https://github.com/mrdoob/three.js) | 3D WebGL scenes | Real 3D geometry and lighting; never for flat charts |
+| [MengTo/Skills](https://github.com/MengTo/Skills) `web-design/` | ~117 MIT effect and page-style skills; most are one-off "page in style X" recipes | Painterly ambience and transitions (`falling-leaves`, `paper-cinder-transition`), state-glow rules (`beam-glow-states`), raised and pressed tokens (`skeuomorphic-ui`), or a portfolio-site checklist (`build-awwwards-quality-sites`). Verified 2026-12-19. Nothing covers game UI, safe areas or touch targets. Several skills tell the agent to `npm install`; read before following |
 
 ## Primitives, styling, icons, and charts
 
