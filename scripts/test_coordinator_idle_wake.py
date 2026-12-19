@@ -58,6 +58,26 @@ def test_actionable_rows_are_posted_once_unchanged(boundaries):
     assert request.data == boundaries.result.stdout
 
 
+STUCK = {**COMMON, "kind": "stuck", "thread": "lead-1", "minutes": 45, "source": "ask", "ask": "which palette?"}
+
+
+def test_a_stuck_row_is_posted_with_the_other_rows(boundaries):
+    boundaries.result.stdout = json.dumps([*ROWS, STUCK]).encode()
+    code, _ = wake.run_check(boundaries.home)
+    assert code == 0
+    assert boundaries.open.call_args.args[0].data == boundaries.result.stdout
+
+
+@pytest.mark.parametrize("changes", [
+    {"thread": None}, {"minutes": "45"}, {"source": 1}, {"ask": []}, {"unexpected": "extra field"},
+])
+def test_a_malformed_stuck_row_rejects_the_whole_batch(boundaries, changes):
+    boundaries.result.stdout = json.dumps([*ROWS, {**STUCK, **changes}]).encode()
+    code, _ = wake.run_check(boundaries.home)
+    assert code == 1
+    boundaries.open.assert_not_called()
+
+
 def test_uses_the_user_installed_cli_in_utf8_mode(boundaries):
     wake.run_check(boundaries.home)
     boundaries.run.assert_called_once()

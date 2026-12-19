@@ -216,6 +216,19 @@ def test_idle_check_prints_the_hint_but_a_hint_alone_does_not_fail_the_sweep(sto
     assert code == 0 and f"rotate Orchestrator {COORDINATOR}: {ORCHESTRATOR_ROTATE_RUNS} runs" in out
 
 
+def test_idle_check_json_stays_valid_for_the_orchestrator_wake_with_a_stuck_row_and_a_hint(store):
+    sys.path.insert(0, str(FLOWSTATE.parents[2] / "scripts"))
+    import coordinator_idle_wake as wake
+    data = busy_orchestrator(ORCHESTRATOR_ROTATE_RUNS, 0)
+    data["items"].append(ask(minutes=STUCK_ASK_MINUTES + 15))
+    data["conductors"]["plush"]["last_activity"] = ago(STUCK_ASK_MINUTES + 15)
+
+    code, out = store(data, "idle-check", "--json")
+
+    kinds = {r["kind"] for r in json.loads(out)}
+    assert code == EXIT_IDLE_WITH_WORK and "stuck" in kinds and wake.valid_output(out.encode())
+
+
 def test_brief_and_greet_carry_the_rotation_hint(store, tmp_path):
     data = busy_orchestrator(ORCHESTRATOR_ROTATE_RUNS, 0)
     _, out = store(data, "brief")
