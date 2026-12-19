@@ -106,7 +106,7 @@ def test_stray_inch_mark_followed_by_a_space_does_not_hide_a_real_clear():
 def run_adapter(payload, ledger_dir, raw=None, adapter=ADAPTER):
     env = dict(os.environ, AGENT_CONDUCTOR_DIR=str(ledger_dir))
     return subprocess.run([sys.executable, str(adapter)], input=raw if raw is not None else json.dumps(payload),
-                          capture_output=True, text=True, env=env, timeout=30)
+                          capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
 
 
 @pytest.fixture

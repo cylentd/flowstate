@@ -54,7 +54,7 @@ def test_adapter_exits_zero_and_denies_only_compound_commands(case, stdin, denie
     hooks.mkdir(parents=True)
     shutil.copy2(os.path.join(HERE, "compound_check.py"), hooks)
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path))
-    done = subprocess.run([sys.executable, CLAUDE_HOOK], input=stdin, capture_output=True, text=True, env=env)
+    done = subprocess.run([sys.executable, CLAUDE_HOOK], input=stdin, capture_output=True, text=True, encoding="utf-8", env=env)
 
     assert done.returncode == 0
     assert ('"deny"' in done.stdout) == denied

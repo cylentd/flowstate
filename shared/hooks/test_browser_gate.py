@@ -124,7 +124,7 @@ def test_warn_clock_starts_on_first_use(tmp_path):
 def test_adapter_passes_when_off(home):
     env = dict(os.environ, LOADGATE_HOME=str(home), LOADGATE="off")
     payload = json.dumps({"tool_input": {"command": "agent-browser --session z open u"}})
-    out = subprocess.run([sys.executable, ADAPTER], input=payload, capture_output=True, text=True, env=env)
+    out = subprocess.run([sys.executable, ADAPTER], input=payload, capture_output=True, text=True, encoding="utf-8", env=env)
     assert out.returncode == 0 and out.stdout == ""
 
 
@@ -139,7 +139,7 @@ def test_adapter_emits_deny_json(home, tmp_path):
     env = dict(os.environ, LOADGATE_HOME=str(home), BROWSER_GATE_LG=str(fake))
     env.pop("LOADGATE", None)
     payload = json.dumps({"tool_input": {"command": "agent-browser --session z open u"}})
-    out = subprocess.run([sys.executable, ADAPTER], input=payload, capture_output=True, text=True, env=env)
+    out = subprocess.run([sys.executable, ADAPTER], input=payload, capture_output=True, text=True, encoding="utf-8", env=env)
     hook = json.loads(out.stdout)["hookSpecificOutput"]
     assert hook["permissionDecision"] == "deny"
     assert hook["permissionDecisionReason"] == "waiting on ram: 2 browsers hold 3.5 GB"

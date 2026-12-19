@@ -14,7 +14,7 @@ def run(source: str, thread: str | None) -> subprocess.CompletedProcess:
         env["T3CODE_THREAD_ID"] = thread
     return subprocess.run(
         [sys.executable, str(HOOK)], input=json.dumps({"source": source}),
-        capture_output=True, text=True, env=env, timeout=20,
+        capture_output=True, text=True, encoding="utf-8", env=env, timeout=20,
     )
 
 

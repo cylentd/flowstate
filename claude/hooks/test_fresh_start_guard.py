@@ -53,7 +53,7 @@ def run_hook(tmp_path, transcript, session="s1", env_extra=None, stdin=None):
         "hook_event_name": "UserPromptSubmit", "session_id": session,
         "transcript_path": str(transcript), "prompt": "next thing"})
     return subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True,
-                          text=True, env=env, timeout=30)
+                          text=True, encoding="utf-8", env=env, timeout=30)
 
 
 def held(r):

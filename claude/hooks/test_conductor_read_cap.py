@@ -17,7 +17,7 @@ def run_hook(tmp_path, tool_input, env_extra=None, caller=None):
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read",
                           "tool_input": tool_input, **(caller or {})})
     return subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True,
-                          text=True, env=env, timeout=30)
+                          text=True, encoding="utf-8", env=env, timeout=30)
 
 
 def make_file(tmp_path, size):
@@ -81,6 +81,6 @@ def test_missing_file_and_bad_stdin_pass(tmp_path):
     assert r.returncode == 0
     assert r.stdout.strip() == ""
     bad = subprocess.run([sys.executable, str(HOOK)], input="not json", capture_output=True,
-                         text=True, timeout=30)
+                         text=True, encoding="utf-8", timeout=30)
     assert bad.returncode == 0
     assert bad.stdout.strip() == ""

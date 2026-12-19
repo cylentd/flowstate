@@ -35,7 +35,7 @@ def home(tmp_path, monkeypatch):
 
 def run_adapter(home, stdin):
     env = dict(os.environ, AGENT_LAND_HOME=str(home))
-    return subprocess.run([sys.executable, ADAPTER], input=stdin, capture_output=True, text=True, env=env)
+    return subprocess.run([sys.executable, ADAPTER], input=stdin, capture_output=True, text=True, encoding="utf-8", env=env)
 
 
 def test_a_prompt_with_the_phrase_logs_its_token(home):
