@@ -1,4 +1,7 @@
-"""Run repository maintenance and report host pressure. --dry-run prints a read-only plan."""
+"""Run repository maintenance and report host pressure. --dry-run prints a read-only plan.
+
+Exit codes: 0 clean, 1 a check or maintenance step failed, 2 memory or commit pressure alert.
+The report's "threads" entry is informational only and never changes the exit code."""
 import argparse
 import datetime
 import json
@@ -19,6 +22,7 @@ PRESSURE_LIMIT = 85
 PERCENT = 100
 BASE = "refs/remotes/origin/main"
 TIMEOUT = 120
+THREAD_PROVIDER = None  # A host wrapper sets a callable returning thread findings.
 
 
 def output(*args):
@@ -69,6 +73,18 @@ def candidates(rows):
         if not checkout and name not in {"main", "master"}:
             result.append(name)
     return result
+
+
+def thread_hygiene(provider=None):
+    """Report-only thread check. Thread state lives on the host, so the caller injects a provider
+    returning a list of finding strings. With none, or on failure, the status is unknown."""
+    if provider is None:
+        return {"status": "unknown", "findings": []}
+    try:
+        findings = list(provider())
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"status": "unknown", "findings": []}
+    return {"status": "findings" if findings else "clean", "findings": findings}
 
 
 def process_commands():
@@ -153,6 +169,7 @@ def main():
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, KeyError) as exc:
         report["maintenance_error"] = str(exc)
         status = status or 1
+    report["threads"] = thread_hygiene(THREAD_PROVIDER)
     publish(report, args.dry_run)
     return status
 
