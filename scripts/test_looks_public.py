@@ -2,8 +2,10 @@
 
 Run: python -m pytest scripts/test_looks_public.py
 """
+import hashlib
 import json
 import os
+import unicodedata
 from types import SimpleNamespace
 
 import pytest
@@ -43,45 +45,93 @@ def publish(home, monkeypatch):
     return json.dumps(sent).casefold()
 
 
+def hash_label(name, width=6):
+    """The label the requirement gives an unlisted repo: "repo " and the first hex digits of sha256 of its folded name."""
+    return "repo " + hashlib.sha256(unicodedata.normalize("NFC", name).casefold().encode("utf-8")).hexdigest()[:width]
+
+
 def labels(home, monkeypatch):
     monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
     known = looks_public.known_repos()
     return {name: known[name] for name in PRIVATE}
 
 
-def test_unlisted_repos_get_numbered_labels_in_name_order(tmp_path, monkeypatch):
+def test_unlisted_repos_get_distinct_hash_labels(tmp_path, monkeypatch):
+    got = labels(make_home(tmp_path, []), monkeypatch)
+    assert got == {name: hash_label(name) for name in PRIVATE}
+    assert len(set(got.values())) == len(PRIVATE)
+
+
+def test_a_hash_label_does_not_hold_the_repo_name(tmp_path, monkeypatch):
+    got = labels(make_home(tmp_path, []), monkeypatch)
+    assert not any(name in label for name, label in got.items())
+
+
+def test_a_label_is_stable_when_a_repo_is_added_or_the_order_changes(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    before = labels(make_home(tmp_path / "a", []), monkeypatch)
+    home = make_home(tmp_path / "b", [])
+    (home / "Github" / "aaaa-first").mkdir()  # sorts before every existing name
+    (home / "Projects" / "zzzz-last").mkdir()  # and after
+    assert labels(home, monkeypatch) == before
+
+
+def test_the_same_repo_gets_the_same_label_on_every_run(tmp_path, monkeypatch):
     home = make_home(tmp_path, [])
-    assert labels(home, monkeypatch) == {"zqalpha": "repo 1", "zqbravo": "repo 2", "zqcharlie": "repo 3"}
+    assert labels(home, monkeypatch) == labels(home, monkeypatch)
 
 
-def test_a_listed_repo_keeps_its_name_and_the_rest_keep_their_numbers(tmp_path, monkeypatch):
+def test_unicode_and_case_equivalent_identities_share_a_label(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    one, two = make_home(tmp_path / "a", []), make_home(tmp_path / "b", [])
+    (one / "Github" / "Café").mkdir()  # precomposed
+    (two / "Github" / "CAFÉ").mkdir()  # decomposed, upper case
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(one))
+    first = looks_public.known_repos()["café"]
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(two))
+    second = looks_public.known_repos()["café"]
+    assert first == second == hash_label("café")
+
+
+def test_unlisted_repos_whose_hashes_collide_get_longer_labels_and_the_rest_keep_theirs(tmp_path, monkeypatch):
+    fake = {"zqalpha": "aaaaaa1" + "0" * 57, "zqbravo": "aaaaaa2" + "0" * 57, "zqcharlie": "bbbbbb3" + "0" * 57}
+    monkeypatch.setattr(looks_public, "identity_hash", lambda folded: fake[folded])
+    got = labels(make_home(tmp_path, []), monkeypatch)
+    assert got == {"zqalpha": "repo aaaaaa1", "zqbravo": "repo aaaaaa2", "zqcharlie": "repo bbbbbb"}
+
+
+def test_a_listed_repo_keeps_its_name_and_the_rest_keep_their_labels(tmp_path, monkeypatch):
     home = make_home(tmp_path, ["zqbravo"])
-    assert labels(home, monkeypatch) == {"zqalpha": "repo 1", "zqbravo": "zqbravo", "zqcharlie": "repo 3"}
+    assert labels(home, monkeypatch) == {
+        "zqalpha": hash_label("zqalpha"), "zqbravo": "zqbravo", "zqcharlie": hash_label("zqcharlie")}
 
 
 @pytest.mark.parametrize("allow", [None, "{not json", '{"zqalpha": true}', "[1, null]"])
 def test_a_missing_or_corrupt_allow_list_names_nothing(tmp_path, monkeypatch, allow):
     home = make_home(tmp_path, allow)
-    assert set(labels(home, monkeypatch).values()) == {"repo 1", "repo 2", "repo 3"}
+    assert set(labels(home, monkeypatch).values()) == {hash_label(name) for name in PRIVATE}
 
 
 def test_the_payloads_never_hold_an_unlisted_folder_name(tmp_path, monkeypatch):
     published = publish(make_home(tmp_path, ["zqbravo"]), monkeypatch)
     assert not any(name in published for name in ("zqalpha", "zqcharlie"))
-    assert '"zqbravo"' in published and '"repo 1"' in published and '"repo 3"' in published
+    assert '"zqbravo"' in published
+    assert f'"{hash_label("zqalpha")}"' in published and f'"{hash_label("zqcharlie")}"' in published
 
 
 def test_with_no_allow_list_no_folder_name_is_in_the_payloads(tmp_path, monkeypatch):
     published = publish(make_home(tmp_path, None), monkeypatch)
     assert not any(name in published for name in PRIVATE)
-    assert '"repo 3"' in published
+    assert f'"{hash_label("zqcharlie")}"' in published
 
 
 def test_an_unknown_key_stays_unidentified(tmp_path, monkeypatch):
     monkeypatch.setattr(looks_api, "HOME_DIR", str(make_home(tmp_path, [])))
     namer = looks_public.repo_namer({})
     assert namer("not-a-folder") == looks_public.UNKNOWN_REPO
-    assert namer(os.path.join("x", "zqalpha")) == "repo 1"
+    assert namer(os.path.join("x", "zqalpha")) == hash_label("zqalpha")
 
 
 def test_an_allow_list_saved_with_a_utf8_bom_is_read(tmp_path, monkeypatch):
@@ -90,7 +140,7 @@ def test_an_allow_list_saved_with_a_utf8_bom_is_read(tmp_path, monkeypatch):
     assert labels(home, monkeypatch)["zqbravo"] == "zqbravo"
 
 
-def test_listing_a_repo_does_not_renumber_the_others(tmp_path, monkeypatch):
+def test_listing_a_repo_does_not_change_the_others_labels(tmp_path, monkeypatch):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     before = labels(make_home(tmp_path / "a", []), monkeypatch)
@@ -126,7 +176,7 @@ def test_a_listed_folder_with_a_label_look_alike_spelling_is_published_as_a_neut
     monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
     known = looks_public.known_repos()
     assert known[name] != name
-    assert known[name].startswith("repo ") and known[name].removeprefix("repo ").isdigit()
+    assert known[name] == hash_label(name)
     assert len(set(known.values())) == len(known)
 
 

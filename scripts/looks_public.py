@@ -3,6 +3,7 @@
 The dashboard shows no free-text ledger field (Owner, 2026-12-16). A ledger value is never copied out:
 it is matched against a set built here, or parsed into a number.
 """
+import hashlib
 import json
 import os
 import re
@@ -11,8 +12,9 @@ import unicodedata
 import looks_api
 
 UNKNOWN_REPO = "unidentified"
-NEUTRAL_LABEL = "repo"  # an unlisted repo is published as "repo 1", "repo 2", ...
-LABEL_SHAPE = re.compile(rf"{NEUTRAL_LABEL}\s+\d+")  # a folded folder name that reads as a neutral label, any spacing
+NEUTRAL_LABEL = "repo"  # an unlisted repo is published as "repo " and a short hash of its name
+HASH_WIDTH = 6  # hex digits of the hash in a label: 16.7M values, so a clash among a few hundred repos is rare
+LABEL_SHAPE = re.compile(rf"{NEUTRAL_LABEL}\s+[0-9a-f]+")  # a folded folder name that reads as a neutral label, any spacing
 ALLOW_LIST = (".flowstate", "public-repos.json")  # under home: a JSON list of folder names safe to publish
 REPO_PARENTS = ("Projects", "Github")  # the folders under home that hold repos; their names are the known set
 STATES = frozenset({"landed", "running", "queued", "blocked", "needs-david"})
@@ -22,6 +24,11 @@ CANONICAL_STAGES = ("build", "review", "qa", "design")
 def fold(name):
     """A folder name as compared everywhere: Unicode NFC, then casefolded, so spelling forms and case never differ."""
     return unicodedata.normalize("NFC", name).casefold()
+
+
+def identity_hash(folded):
+    """Stable hex digest of a folded folder name: the same name always gives the same one, nothing is stored."""
+    return hashlib.sha256(folded.encode("utf-8")).hexdigest()
 
 
 def allowed_names():
@@ -37,9 +44,10 @@ def allowed_names():
 def known_repos():
     """{casefolded folder name: published name} for every folder directly under a repo parent.
 
-    Only an allow-listed folder is published under its own name. Every other one is "repo N", N being its
-    place among all folders in folder-name order, so listing a repo never renumbers the rest, and a private
-    repo name never reaches a data file (#1805). A name that two folders share once case is ignored, or that
+    Only an allow-listed folder is published under its own name. Every other one is "repo <hash>", the first
+    HASH_WIDTH hex digits of the sha256 of its folded name, so a label never changes when other repos come or
+    go, and a private repo name never reaches a data file (#1805, #1990). The hash is unsalted, so a guessable
+    name can be confirmed by hashing guesses: a disclosure trade-off of keeping no stored state. A name that two folders share once case is ignored, or that
     looks like a label itself (whatever the spacing), or that is the unknown-repo name, is never published
     by name: it could pass for another repo.
     """
@@ -52,13 +60,18 @@ def known_repos():
                         found.setdefault(fold(entry.name), set()).add(entry.name)
         except OSError:
             continue
-    allowed, published = allowed_names(), {}
-    for place, folded in enumerate(sorted(found), 1):
+    allowed, published, neutral = allowed_names(), {}, {}
+    for folded in sorted(found):
         (name,) = found[folded] if len(found[folded]) == 1 else (None,)
         if folded in allowed and name and folded != UNKNOWN_REPO and not LABEL_SHAPE.fullmatch(folded):
             published[folded] = name
         else:
-            published[folded] = f"{NEUTRAL_LABEL} {place}"
+            neutral[folded] = identity_hash(folded)
+    for folded, digest in neutral.items():
+        width = HASH_WIDTH  # lengthened for a colliding pair only, so every other label stays as it was
+        while width < len(digest) and any(o != folded and h[:width] == digest[:width] for o, h in neutral.items()):
+            width += 1
+        published[folded] = f"{NEUTRAL_LABEL} {digest[:width]}"
     return published
 
 
