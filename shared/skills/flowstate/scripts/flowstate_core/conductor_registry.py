@@ -251,7 +251,8 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
         raise Fail(f"{by_token} is not a registered orchestrator (conductor-ledger orchestrator)", 2)
     if to_token in (data.get("coordinators") or {}):
         raise Fail(f"{to_token} is a registered orchestrator, not a Lead", 2)
-    if live_scope(data, to_token):
+    held = live_scope(data, to_token)
+    if held and not is_stale(data["conductors"][held].get("seen")):  # same liveness rule as lead_for (#1849)
         raise Fail(f"{to_token} is already a live registration", 2)
     old = data["conductors"].get(scope)
     if old and not replace and not is_stale(old.get("seen")):
@@ -263,7 +264,7 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
              "lead": lead_number(old) + 1 if old else FIRST_LEAD}
     if old:
         entry.update({k: old[k] for k in INHERITED_ON_HANDOFF if old.get(k)})
-        for token in t3_tokens(old.get("session")):
+        for token in t3_tokens(old.get("session")) - {to_token}:  # a re-registered thread is not retired
             data.setdefault("settled", {})[token] = dict(old, scope=scope, settled=stamp, note=note)
     if rotate:
         entry["rotate"] = True
