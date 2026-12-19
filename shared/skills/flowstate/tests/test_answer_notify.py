@@ -7,6 +7,7 @@ import pytest
 from _fresh_helpers import FLOWSTATE
 
 sys.path.insert(0, str(FLOWSTATE / "scripts"))
+import flowstate  # noqa: E402
 from flowstate import main  # noqa: E402
 from flowstate_core import answer_notify  # noqa: E402
 
@@ -102,3 +103,17 @@ def test_answers_since_lists_only_newer_answers_as_json(cli):
     _, out, _, _ = cli(data, "answers", "--since", stamp(10), "--json")
 
     assert [row["id"] for row in json.loads(out)] == [2, 3]
+
+
+def test_answers_since_lists_a_page_answer_recorded_in_the_same_second_as_since(cli, tmp_path, monkeypatch):
+    """#1936: `answered_at` has whole-second precision, so a sub-second `--since` taken just before the answer hid it."""
+    monkeypatch.setattr(flowstate, "now", lambda: "2026-12-19T10:00:00Z")
+    before = "2026-12-19T10:00:00.250000+00:00"
+    data = ledger({"id": 7, "repo": "plush", "state": "running", "title": "Pick a name", "note": ""})
+    cli(data, "ask", "7", "--question", "Which name?", "--taste-exempt", "no visual captures")
+    cli(json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8")), "answer", "7", "--text", "Alder", "--via", "page")
+
+    _, out, _, _ = cli(json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8")),
+                       "answers", "--since", before, "--repo", "plush", "--json")
+
+    assert [(row["id"], row["answer"], row["answered_via"]) for row in json.loads(out)] == [(7, "Alder", "page")]
