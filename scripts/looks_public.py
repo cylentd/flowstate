@@ -6,6 +6,7 @@ it is matched against a set built here, or parsed into a number.
 import json
 import os
 import re
+import unicodedata
 
 import looks_api
 
@@ -18,6 +19,11 @@ STATES = frozenset({"landed", "running", "queued", "blocked", "needs-david"})
 CANONICAL_STAGES = ("build", "review", "qa", "design")
 
 
+def fold(name):
+    """A folder name as compared everywhere: Unicode NFC, then casefolded, so spelling forms and case never differ."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def allowed_names():
     """Folder names Owner opted in to publish: a JSON list in the allow-list file; absent or unreadable = none."""
     try:
@@ -25,7 +31,7 @@ def allowed_names():
             listed = json.load(handle)
     except (OSError, ValueError):
         return frozenset()
-    return frozenset(n.casefold() for n in listed if isinstance(n, str)) if isinstance(listed, list) else frozenset()
+    return frozenset(fold(n) for n in listed if isinstance(n, str)) if isinstance(listed, list) else frozenset()
 
 
 def known_repos():
@@ -43,7 +49,7 @@ def known_repos():
             with os.scandir(os.path.join(looks_api.HOME_DIR, parent)) as entries:
                 for entry in entries:
                     if entry.is_dir():
-                        found.setdefault(entry.name.casefold(), set()).add(entry.name)
+                        found.setdefault(fold(entry.name), set()).add(entry.name)
         except OSError:
             continue
     allowed, published = allowed_names(), {}
@@ -61,7 +67,7 @@ def repo_of(key, data, known):
     if not isinstance(key, str) or not key:
         return UNKNOWN_REPO
     for path in (looks_api.repo_root(key, data), key, *looks_api.scope_roots(key)):
-        name = os.path.basename(os.path.normpath(path)).casefold() if path else ""
+        name = fold(os.path.basename(os.path.normpath(path))) if path else ""
         if name in known:
             return known[name]
     return UNKNOWN_REPO
