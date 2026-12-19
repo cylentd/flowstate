@@ -24,6 +24,13 @@ UNSETTLED_GRACE_MINUTES = 10  # #1508: how long a retiring Lead's thread gets to
 UNSETTLED_WINDOW_HOURS = 48  # #1508: older unsettled retirements are debris, not a live miss.
 ANSWER_GRACE_MINUTES = 10  # #1505: how long a Lead gets to act on a fresh answer before `idle-check` reports it.
 MAX_REPORTED_ITEMS = 5  # Cap on queued item IDs a block message or idle-check lists per Lead.
+STUCK_ASK_MINUTES = 30  # #1841: a Lead idle this long behind an unanswered ask or stated block is flagged stuck.
+STUCK_ASK_WIDTH = 80  # #1841: clip the ask text in a stuck flag to one short headline.
+STUCK_INPUT_MARKERS = (  # #1841: phrases that mean "blocked on an input from you" in a note or a thread's last message.
+    "blocked on an input", "blocked on input", "waiting on input", "waiting for input", "awaiting input",
+    "needs input", "need your input", "awaiting your", "waiting on your", "waiting for your")
+ORCHESTRATOR_ROTATE_RUNS = 200  # #1841: an Orchestrator that dispatched this many runs should rotate (one ran 291 and compacted 3x).
+ORCHESTRATOR_ROTATE_ITEMS = 1500  # #1841: ...or that filed this many items (the same one saw 2,020).
 
 DEFAULT_ASK_AGE_HOURS = 4  # Ledger #760: surface missed asks within a working day.
 ASK_TITLE_LIMIT = 80  # Owner's 2026-12-03 request for short headlines on the looks page.

@@ -1,5 +1,7 @@
 """Compose a read-only Coordinator greeting from existing ledger views."""
 import json
+from datetime import datetime, timezone
+
 from po_observe import UNAVAILABLE, alarm_line, greeting_observation, load_keys
 
 from .aged_questions import current_aged_questions, question_line
@@ -7,6 +9,7 @@ from .constants import QUESTION_LINE_WIDTH
 from .ledger_brief import OPEN_STATES, landed_items, item_line, one_line, open_questions, repo_lines, waiting_lines
 from .resume import print_status
 from .store import repo_root, store_dir
+from .stuck_queue import flag_lines
 
 GOALS_LIMIT = 6  # Keep room for the three active goal headings and some slices.
 BRIEF_LIMIT = 10  # Leave room for questions and flags in the 34-line greeting.
@@ -107,7 +110,8 @@ def greeting_sections(root, keys, data):
         alarms, flags = [], [f"{root.name}: flags {UNAVAILABLE}"]
     else:
         alarms, flags = greeting_observation(root, keys, data)
-    alarm_section = section("Lead alarms", [alarm_line(row) for row in alarms], ALARM_LIMIT) if alarms else []
+    alarm_lines = [alarm_line(row) for row in alarms] + flag_lines(data, datetime.now(timezone.utc))
+    alarm_section = section("Lead alarms", alarm_lines, ALARM_LIMIT) if alarm_lines else []
     return [alarm_section, section("Active goals", active_goals(root), GOALS_LIMIT),
             brief_lines(keys or [root.name], items, load_personas(root)),
             section("Open questions", greeting_questions(items), QUESTIONS_LIMIT),

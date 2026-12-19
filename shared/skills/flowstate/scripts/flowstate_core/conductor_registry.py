@@ -145,7 +145,7 @@ def register_coordinator(data, session, stamp):
     if token in (data.get("settled") or {}):
         raise Fail(f"{token} is settled in the ledger; use a non-retired Orchestrator thread", 2)
     registry = data.setdefault("coordinators", {})
-    registry.setdefault(token, {"root": ROOT_MARK}).update(session=session, seen=stamp)
+    registry.setdefault(token, {"root": ROOT_MARK, "registered": stamp}).update(session=session, seen=stamp)
 
     return token
 
