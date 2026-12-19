@@ -53,6 +53,7 @@ def answers_since(items, since):
     floor = moment(since)
     if floor is None:
         raise Fail(f"--since must be an ISO time such as 2026-12-11T06:40:00Z, got {since!r}", 2)
+    floor = floor.replace(microsecond=0)  # `answered_at` has whole-second precision, so compare at it (#1936)
     rows = [(moment(item.get("answered_at")), item) for item in items if item.get("answer")]
     return [item for when, item in sorted((r for r in rows if r[0] and r[0] >= floor),
                                           key=lambda r: (r[0], r[1]["id"]))]
