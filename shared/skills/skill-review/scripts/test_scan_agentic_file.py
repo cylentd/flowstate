@@ -403,6 +403,17 @@ def test_urls_placeholders_and_globs_are_not_treated_as_citations(tmp_path):
     assert not _matching(findings, "does not resolve here")
 
 
+def test_placeholder_rooted_rule_files_are_not_cut_down_to_absolute_paths(tmp_path):
+    # `<FLOWSTATE_HOME>/shared/instructions.md` names a shape; the rule-file pattern must not
+    # start matching at the `/` after the placeholder and report `/shared/instructions.md`.
+    text = _frontmatter() + (
+        "Judge it against `<FLOWSTATE_HOME>/shared/instructions.md`, "
+        "`{repo}/claude/CLAUDE.md` and `$HOME/shared/instructions.md`.\n"
+    )
+    findings = scan(_write(tmp_path, text), repo_root=str(tmp_path))
+    assert not _matching(findings, "unresolved cross-reference")
+
+
 def test_extensionless_and_unbackticked_paths_are_not_treated_as_citations(tmp_path):
     text = _frontmatter() + (
         "Directory `agents/tools/ndp_rest/` and bare docs/reference/loose.md in prose.\n"
