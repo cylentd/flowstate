@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from install_entrypoints import git_config, launch_environment
+from install_gitignore import apply_template, plan_gitignore
 from install_jobs import configured_all_jobs, sync_jobs
 from install_layout import archive, plan_codex, plan_links, plan_profiles, plan_stubs, report_capabilities, select_repo
 from install_settings import capture, sync_settings
@@ -35,6 +36,8 @@ def parse(argv):
     parser.add_argument("--repo", type=Path, help="Select a canonical checkout outside the usual locations.")
     parser.add_argument("--all-jobs", action="store_true",
                         help="Register every job in scripts/jobs.ps1, personal ones included.")
+    parser.add_argument("--gitignore-template", type=Path, metavar="REPO",
+                        help="Add Flowstate's templates/gitignore lines to REPO/.gitignore (append-only), then exit.")
     args = parser.parse_args(argv)
     if args.archive_config and args.upgrade_from is None:
         parser.error("--archive-config requires --upgrade-from")
@@ -64,6 +67,7 @@ def plan_install(plan, home, repo, git_dir, previous, isolated):
     plan_links(plan, home, repo, previous)
     plan_stubs(plan, home, repo, previous)
     sync_settings(plan, repo, home)
+    plan_gitignore(plan, home, repo)
     git_config(plan, home, repo, git_dir, isolated)
     launch_environment(plan, home, repo, isolated)
     config = home / ".flowstate/config.json"
@@ -154,6 +158,9 @@ def main(argv=None):
     if isolated:
         isolate_git(home)
     try:
+        if args.gitignore_template:
+            apply_template(ROOT, args.gitignore_template.absolute())
+            return 0
         if args.check:
             return run_install(args, home, isolated)
         with installer_lock(home / ".flowstate"):

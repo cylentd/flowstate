@@ -43,6 +43,8 @@ python "$FLOWSTATE_HOME/install.py" --repo "$FLOWSTATE_HOME"
 
 The installer uses junctions on Windows and symlinks on macOS and Linux. On Windows, `install.ps1` still accepts `-Check` and `-Capture`. The installer reports scheduler setup as deferred.
 
+**Ignore files.** The installer copies `git/ignore` (worktrees, scratch, `wake-home`, local settings and similar local-only artifacts) to `~/.flowstate/gitignore` and points git's `core.excludesfile` at it only when you have none set. An existing `core.excludesfile` is never replaced; the installer prints one line showing how to append ours. `python install.py --check` reports the file as `OK gitignore` or `FIX gitignore`. For a repo on a machine without the global file, `python install.py --gitignore-template <repo>` creates `<repo>/.gitignore` from `templates/gitignore`, or appends only the lines that are missing; it never removes or reorders existing lines and runs only when asked.
+
 ## Private and custom changes
 
 flowstate is one public repo. Nothing personal, private or machine-specific goes in it. Keep those changes in `~/.flowstate/`, which is outside the repo and never committed:

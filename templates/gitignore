@@ -1,0 +1,7 @@
+# Flowstate local-only artifacts for a repo that does not use the global ignore file.
+.claude/worktrees/
+.claude/scratch/
+.claude/wake-home/
+.claude/settings.local.json
+CLAUDE.local.md
+.t3/
