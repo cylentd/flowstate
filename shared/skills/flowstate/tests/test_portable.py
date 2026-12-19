@@ -27,12 +27,23 @@ def test_the_installed_copy_lints_its_own_skill_folders_and_is_clean(installed_h
 def test_a_person_added_to_the_installed_copy_is_found(installed_home, tmp_path):
     skills = tmp_path / "skills"
     shutil.copytree(installed_skills(installed_home), skills)
+    (skills / "lead" / "SKILL.md").write_text("Ask Ownerprobe first.\n", encoding="utf-8")
+
+    done = run([skills / "flowstate" / "scripts" / "portability_lint.py"],
+               {**sandbox_env(tmp_path), "FLOWSTATE_LINT_NAMES": "Ownerprobe"}, tmp_path)
+
+    assert done.returncode == 1
+    assert "lead/SKILL.md:1: user name: Ownerprobe" in done.stdout
+
+
+def test_with_no_names_configured_a_plain_owner_is_not_flagged(installed_home, tmp_path):
+    skills = tmp_path / "skills"
+    shutil.copytree(installed_skills(installed_home), skills)
     (skills / "lead" / "SKILL.md").write_text("Ask Owner first.\n", encoding="utf-8")
 
     done = lint_installed(skills, tmp_path)
 
-    assert done.returncode == 1
-    assert "lead/SKILL.md:1: user name: Owner" in done.stdout
+    assert done.returncode == 0, done.stdout
 
 
 def test_a_checkout_path_added_to_the_installed_copy_is_found(installed_home, tmp_path):
