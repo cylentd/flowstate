@@ -2,6 +2,8 @@
 (hello --rotate, which handoff carries to its successor) is told to rotate, not to clear."""
 import json
 
+import pytest
+
 from test_fresh_start_guard import (BIG, CHECK, FRESH, assistant, compact_boundary, guard, item,
                                     note, run_hook, stamp, write_ledger, write_transcript)
 
@@ -42,6 +44,29 @@ def test_rotation_note_marks_the_successor_without_invoking_the_lead_skill(tmp_p
     text = hook_note(tmp_path, BIG, registered())
     assert "successor of t3:abc; read handoff <ref>. Read adapters/t3-successor.md." in text
     assert "/lead" not in text
+
+
+def with_persona(tmp_path, persona):
+    """A registration whose repo folder holds a flowstate.json scope (persona None: none declared)."""
+    repo = tmp_path / "scope-repo"
+    repo.mkdir()
+    scope = {} if persona is None else {"persona": persona}
+    (repo / "flowstate.json").write_text(json.dumps({"scopes": {"worker-app": scope}}), encoding="utf-8")
+    conductors = registered()
+    conductors["worker-app"]["path"] = str(repo)
+    return conductors
+
+
+def test_1929_rotation_title_uses_the_scope_persona_name(tmp_path):
+    text = hook_note(tmp_path, BIG, with_persona(tmp_path, {"name": "Harbor"}))
+    assert 'Title it "Lead · Harbor #<n+1>"' in text
+    assert "Lead · <scope> #<n+1>" not in text
+
+
+@pytest.mark.parametrize("persona", [None, {}, {"name": "  "}, {"name": 7}])
+def test_1929_rotation_title_falls_back_without_a_persona_name(tmp_path, persona):
+    text = hook_note(tmp_path, BIG, with_persona(tmp_path, persona))
+    assert 'Title it "Lead · <scope> #<n+1>"' in text
 
 
 def test_rotating_conductor_still_saves_state_first(tmp_path):
