@@ -13,6 +13,7 @@ the person who asked for the code.
 """
 import argparse
 import ast
+import os
 import re
 import sys
 from pathlib import Path
@@ -26,11 +27,30 @@ PROSE_SUFFIXES = {".md", ".txt"}
 # Kept on purpose: the recovery prompt tells the model to take the conductor role, the word it was written for.
 ALLOWED_FILES = {"flowstate/recovery/prompt.txt", "lead/evals/recovery/prompt.txt"}  # relative to the skills folder
 PATH_RULES = {
-    "checkout path": re.compile(r"Github[/\\](?:agent-config|flowstate)\b|Projects[/\\]flowstate(?:-private)?\b|C:[/\\]Users[/\\]Da[v]id", re.IGNORECASE),
+    "checkout path": re.compile(r"Github[/\\](?:agent-config|flowstate)\b|Projects[/\\]flowstate(?:-private)?\b|C:[/\\]Users[/\\][A-Za-z]", re.IGNORECASE),
     "local devserver": re.compile(r"localhost[:]8000|\.ts\.net"),
 }
 T3_RULE = ("T3-only step", re.compile(r"\bt3_thread_\w+|mcp__t3\w*|\bT3CODE_THREAD_ID\b|\bdelegate_task\b"))
-NAME_RULE = ("user name", re.compile(r"\bDa[v]id\b"))  # not the schema words needs-david / --david
+NAMES_ENV = "FLOWSTATE_LINT_NAMES"  # comma separated personal names to flag
+NAMES_FILE = ("~", ".flowstate", "lint-names.txt")  # optional, untracked, one name per line
+
+
+def configured_names():
+    """Personal names to flag: the env var and the optional untracked file. Empty by default, so no name lives in the repo."""
+    names = os.environ.get(NAMES_ENV, "").split(",")
+    path = Path.home().joinpath(*NAMES_FILE[1:])
+    if path.is_file():
+        names += path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return sorted({n.strip() for n in names if n.strip()})
+
+
+def name_rules():
+    """The user-name rule for the configured names, or no rule when none are configured."""
+    names = configured_names()
+    if not names:
+        return []
+    # case-sensitive whole words, so the lowercase schema words needs-<name> / --<name> are not the name
+    return [("user name", re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b"))]
 
 
 def exempt(path, skills):
@@ -63,8 +83,8 @@ def lines_for(path, text):
     """(line, text, rules) groups: prose files are scanned whole, Python only for paths and string literals."""
     numbered = list(enumerate(text.splitlines(), 1))
     if path.suffix == ".py":
-        return [(n, s, [NAME_RULE]) for n, s in string_literals(text)] + [(n, s, []) for n, s in numbered]
-    rules = [NAME_RULE, T3_RULE] if path.suffix in PROSE_SUFFIXES or path.suffix == ".json" else []
+        return [(n, s, name_rules()) for n, s in string_literals(text)] + [(n, s, []) for n, s in numbered]
+    rules = [*name_rules(), T3_RULE] if path.suffix in PROSE_SUFFIXES or path.suffix == ".json" else []
     return [(n, s, rules) for n, s in numbered]
 
 
