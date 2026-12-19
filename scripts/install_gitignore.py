@@ -21,10 +21,16 @@ def plan_gitignore(plan, home, repo):
     return ours
 
 
-def excludes_value(config):
+def excludes_value(config, home, environ):
+    """The user's global ignore file: core.excludesFile, else Git's default $XDG_CONFIG_HOME/git/ignore
+    (~/.config/git/ignore when that is unset), which Git reads only when the file exists. Empty when neither."""
     result = subprocess.run(["git", "config", "--file", str(config), "--get", "core.excludesfile"],
                             capture_output=True, text=True, encoding="utf-8")
-    return result.stdout.strip()
+    if result.stdout.strip():
+        return result.stdout.strip()
+    base = Path(environ.get("XDG_CONFIG_HOME") or home / ".config")
+    default = base / "git/ignore"
+    return default.as_posix() if default.is_file() else ""
 
 
 def note_existing(ours, existing):

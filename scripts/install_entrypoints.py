@@ -74,7 +74,7 @@ def git_config(plan, home, repo, git_dir, isolated):
             subprocess.run(["git", "config", "--file", str(staged), "--replace-all", key, value],
                            capture_output=True, check=True)
         ours = home / ".flowstate/gitignore"
-        existing = excludes_value(staged)
+        existing = excludes_value(staged, home, os.environ)
         if not existing:
             subprocess.run(["git", "config", "--file", str(staged), "core.excludesFile", ours.as_posix()],
                            capture_output=True, check=True)
