@@ -130,6 +130,18 @@ def test_a_listed_folder_with_a_label_look_alike_spelling_is_published_as_a_neut
     assert len(set(known.values())) == len(known)
 
 
+def test_an_accented_entry_matches_a_folder_spelled_with_the_other_unicode_form(tmp_path, monkeypatch):
+    home = make_home(tmp_path, ["Café"])  # precomposed in the allow-list
+    (home / "Github" / "Café").mkdir()  # decomposed on disk
+    monkeypatch.setattr(looks_api, "HOME_DIR", str(home))
+    assert list(looks_public.known_repos().values()).count("Café") == 1
+
+
+def test_a_case_differing_entry_matches_its_folder(tmp_path, monkeypatch):
+    home = make_home(tmp_path, ["ZQBRAVO"])
+    assert labels(home, monkeypatch)["zqbravo"] == "zqbravo"
+
+
 def test_a_listed_folder_named_like_the_unknown_repo_is_not_published_under_that_name(tmp_path, monkeypatch):
     home = make_home(tmp_path, [looks_public.UNKNOWN_REPO])
     (home / "Github" / looks_public.UNKNOWN_REPO).mkdir()
