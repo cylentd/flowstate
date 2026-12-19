@@ -130,6 +130,8 @@
     "stale-base-batch": {"paths": ["scripts/stale_base.py"], "suites": ["testsched"]},
     "public-gate": {"paths": ["scripts/leak_scan.py", "scripts/pr_gate.py", "scripts/test_pr_gate.py"],
                     "suites": ["scripts/test_pr_gate.py"]},
+    "ci-template": {"paths": ["shared/templates/flowstate-ci.yml", "scripts/test_ci_template.py"],
+                    "suites": ["scripts/test_ci_template.py"]},
     "land-entry-test": {"paths": ["scripts/test_land*.py"], "suites": ["scripts/test_land*.py"]},
     "remote-test-offload": {"paths": ["scripts/remote_test_offload.py", "scripts/test_remote_test_offload.py"],
                             "suites": ["scripts/test_remote_test_offload.py", "scripts/test_land*.py"]},

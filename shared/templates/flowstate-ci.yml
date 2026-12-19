@@ -1,6 +1,8 @@
-# Flowstate CI gate for adopters: leak scan plus the scoped test lane on every PR and merge group.
+# Flowstate CI gate for adopters: run your own test command on every PR and merge group.
 # Copy to .github/workflows/ and require the `Flowstate CI` check next to `pr-gate` (flowstate-pr-gate.yml).
-# Needs the leak scan and suite runner scripts from this repository's scripts/ folder.
+# Set the two env values below. REQUIREMENTS_FILE is a pip requirements file in your repository; leave it
+# empty to install only pytest. TEST_COMMAND is the command that runs your scoped test lane.
+# The leak scan and suite runner are Flowstate-repository tools, so this template does not call them.
 # In production, enforce it with a required workflow ruleset so a PR cannot edit its own gate.
 name: Flowstate CI
 on:
@@ -21,10 +23,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Leak scan and scoped checks
+      - name: Install test dependencies
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          REQUIREMENTS_FILE: ""
         run: |
           set -euo pipefail
-          python scripts/leak_scan.py --ref HEAD
-          python scripts/run_suites.py --base "$BASE_SHA"
+          python -m pip install pytest
+          if [ -n "$REQUIREMENTS_FILE" ]; then python -m pip install -r "$REQUIREMENTS_FILE"; fi
+      - name: Run the scoped test command
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          TEST_COMMAND: python -m pytest -q
+        run: |
+          set -euo pipefail
+          bash -c "$TEST_COMMAND"
