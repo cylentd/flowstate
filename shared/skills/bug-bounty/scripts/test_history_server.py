@@ -10,6 +10,7 @@ import history
 
 SLEEPER = [sys.executable, '-c', 'import time; time.sleep(60)']
 EXITS_AT_ONCE = [sys.executable, '-c', 'pass']
+NEEDS_POSIX_GROUPS = pytest.mark.skipif(sys.platform == 'win32', reason='needs POSIX process groups')
 
 
 @pytest.fixture
@@ -28,6 +29,7 @@ def test_a_port_that_already_answers_is_refused_not_adopted(occupied_url):
             pass
 
 
+@NEEDS_POSIX_GROUPS
 def test_a_server_that_dies_after_the_first_answer_is_not_trusted():
     answers = iter([False, True, True])
     with pytest.raises(RuntimeError, match='exited'):
@@ -35,6 +37,7 @@ def test_a_server_that_dies_after_the_first_answer_is_not_trusted():
             pass
 
 
+@NEEDS_POSIX_GROUPS
 def test_stopping_a_group_the_os_refuses_to_signal_does_not_raise(monkeypatch):
     class Gone:
         pid = 1
