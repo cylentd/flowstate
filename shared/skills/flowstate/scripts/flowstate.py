@@ -133,7 +133,6 @@ def find_item(data, item_id):
     item = next((i for i in data["items"] if i["id"] == item_id), None)
     if item is None:
         raise Fail(f"no item with id {item_id}", 2)
-
     return item
 
 
@@ -178,7 +177,6 @@ def cmd_answer(args):
         if item.get("answer"):
             print(f"already answered via {item.get('answered_via', '')} "
                   f"at {item.get('answered_at', '')}: {item['answer']}")
-
             return EXIT_ALREADY_ANSWERED
         if item["state"] != "needs-david":
             raise Fail(f"item {args.id} has no open question", 2)

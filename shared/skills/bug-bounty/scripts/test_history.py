@@ -48,5 +48,12 @@ def test_a_server_that_never_listens_is_killed_and_reported():
     with pytest.raises(TimeoutError, match='never answered'):
         with serve(command, '.', 'http://127.0.0.1:1/', wait_s=1):
             pass
-    leftover = subprocess.run(['pgrep', '-f', 'time.sleep\\(60\\)'], capture_output=True)
-    assert leftover.returncode == 1
+    if sys.platform == 'win32':  # no pgrep: read the command lines of live processes
+        listing = subprocess.run(
+            ['powershell', '-NoProfile', '-Command',
+             "(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*time.sleep(60)*' "
+             "-and $_.CommandLine -notlike '*Get-CimInstance*' }).Count"],
+            capture_output=True, text=True)
+        assert int(listing.stdout.strip() or 0) == 0
+    else:
+        assert subprocess.run(['pgrep', '-f', 'time.sleep\\(60\\)'], capture_output=True).returncode == 1

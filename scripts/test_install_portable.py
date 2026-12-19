@@ -207,10 +207,14 @@ def test_windows_shim_checks_and_captures_with_python_exit_status(home, repo, sh
     publish_base(repo, tmp_path / "origin.git")
     command = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"),
                "-UserHome", str(home)]
-    options = dict(env=isolated_env(home), capture_output=True, text=True, encoding="utf-8")
+    env = isolated_env(home)
+    # install.ps1 runs `python` from PATH; the check compares against the interpreter the test installed with
+    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    options = dict(env=env, capture_output=True, text=True, encoding="utf-8")
     assert subprocess.run([*command, "-Check"], **options).returncode == 1
     installed(home)
-    assert subprocess.run([*command, "-Check"], **options).returncode == 0
+    checked = subprocess.run([*command, "-Check"], **options)
+    assert checked.returncode == 0, checked.stdout
     status = home / ".claude/statusline.py"
     status.write_bytes(b"# local snapshot\n")
     assert subprocess.run([*command, "-Capture"], **options).returncode == 0

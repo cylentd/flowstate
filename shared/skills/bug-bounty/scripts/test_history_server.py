@@ -47,7 +47,7 @@ def test_stopping_a_group_the_os_refuses_to_signal_does_not_raise(monkeypatch):
 
     def refuse(pid, sig):
         raise PermissionError(pid)
-    monkeypatch.setattr(history.os, 'killpg', refuse)
+    monkeypatch.setattr(history.os, 'killpg', refuse, raising=False)  # absent on Windows
     assert history.stop(Gone()) is None
 
 

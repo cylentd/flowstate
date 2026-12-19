@@ -1,7 +1,7 @@
 ---
 name: bug-bounty
 description: Find, triage and retro product bugs. Triage, retro and replay work for any web project; blind discovery targets thumbstick-driven touch games. A crew of finders each returns findings with an evidence pack; triage replays every repro in a fresh context before filing, dedupes by fingerprint and files GitHub issues; the retro names why the bug escaped and adds a prevention check that fails on the broken revision and passes on the fix. Also replays a known bug across its broken and fixed revisions.
-when_to_use: "run a bug bounty", "hunt for bugs in <project>", "triage these findings", "file the bug", "write the retro for #N", "does this repro still happen", "replay #N on the broken revision", "pick the screens for this diff". Not for reviewing a diff before landing (review-panel), not for writing the fix's tests (testing), not for one-off manual QA with no filing.
+when_to_use: 'Say "run a bug bounty", "hunt for bugs in <project>", "triage these findings", "file the bug", "write the retro for #N", "does this repro still happen", "replay #N on the broken revision", "pick the screens for this diff". Not for reviewing a diff before landing (review-panel), not for writing the fix''s tests (testing), not for one-off manual QA with no filing.'
 argument-hint: "[crew|triage|retro|replay] [project]"
 ---
 

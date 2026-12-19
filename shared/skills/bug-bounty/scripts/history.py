@@ -77,7 +77,10 @@ def free_port():
 def signal_group(process, sig):
     # macOS answers EPERM for a group whose leader already died; there is then nothing left to signal
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(process.pid, sig)
+        if hasattr(os, 'killpg'):
+            os.killpg(process.pid, sig)
+        else:  # Windows has no process groups to signal: end the server and its children by tree
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)], capture_output=True)
 
 
 def stop(process):
@@ -85,7 +88,7 @@ def stop(process):
     try:
         process.wait(timeout=D.STOP_WAIT_S)
     except subprocess.TimeoutExpired:
-        signal_group(process, signal.SIGKILL)
+        signal_group(process, getattr(signal, 'SIGKILL', signal.SIGTERM))
         process.wait()
 
 
