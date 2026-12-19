@@ -52,7 +52,7 @@ The only exception is the approved pilot below.
 | 1 | PC | `attempt-start ID ... --isolated` |
 | 2 | PC | `attempt-remote-assign ID --environment ENV`, then put the printed JSON in the brief |
 | 3 | Worker, before work | `attempt-remote-check --assignment A.json --store DIR --checkout . --scope KEY --assigned-checkout PATH` |
-| 4 | Worker, last step | `attempt-remote-deliver --assignment A.json --store DIR --checkout . --report R.txt`, then end the reply with the printed line. A worker started with `t3_thread_launch` (not `delegate_task`) also calls `t3_thread_organize` with `action: "settle"` on its own thread right after (see [T3 remote receipts](reference/adapters/t3-remote-receipts.md)) |
+| 4 | Worker, last step | `attempt-remote-deliver --assignment A.json --store DIR --checkout . --report R.txt`, then end the reply with the printed line. A launched worker also settles its own thread right after, as the host adapter describes (see [T3 remote receipts](reference/adapters/t3-remote-receipts.md)) |
 | 5 | PC | save that line, then run the import below |
 | 6 | PC | review, then `attempt-reviewed ID` and `attempt-close ID accepted` as usual |
 
