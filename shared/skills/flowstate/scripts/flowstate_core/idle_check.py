@@ -12,6 +12,7 @@ from .constants import EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR
 from .self_pull import (
     _minutes_since, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer, is_live_lead_token,
     scope_has_running_work, scope_is_held, unacted_answers)
+from .stuck_queue import SOURCE_PHRASES, rotate_line, rotation_hints, stuck_leads
 
 UNREADABLE_FIX = "repair or restore the ledger file (see `store-path`), then re-run idle-check"
 
@@ -91,6 +92,8 @@ def format_row(row):
     if row["kind"] == "unsettled":
         return [f"{row['scope']}  {row['session']}  retired Lead thread unsettled {row['minutes']} min: "
                 f"run settle call, then thread-settled {row['session']}", f"  {row['call']}"]
+    if row["kind"] == "stuck":
+        return [f"{row['scope']}  {row['session']}  stuck {row['minutes']} min {SOURCE_PHRASES[row['source']]}: {row['ask']}"]
     if row["kind"] == "answer":
         return [f"{row['scope']}  {row['session']}  answer waiting {row['minutes']} min on "
                 f"#{row['id']} ({row['answered_via']}): {row['title']}"]
@@ -129,13 +132,15 @@ def register(sub, load):
             data = load()
             now = datetime.now(timezone.utc)
             rows = idle_leads(data) + waiting_answers(data, now) + waiting_delivered(data, now)
-            rows += unsettled_leads(data, now)
+            rows += unsettled_leads(data, now) + stuck_leads(data, now)
+            hints = rotation_hints(data, now)  # a hint informs; it never fails the sweep
         except (Fail, AttributeError, TypeError, ValueError) as err:
             raise with_fix(f"idle-check cannot read the ledger ({err})", UNREADABLE_FIX, 1)
         if args.json:
-            print(json.dumps(rows, indent=2, ensure_ascii=False))
+            print(json.dumps(rows + hints, indent=2, ensure_ascii=False))
         else:
-            print("\n".join(format_rows(rows)) if rows else "no live Lead is idle with queued work")
+            lines = format_rows(rows) if rows else ["no live Lead is idle with queued work"]
+            print("\n".join(lines + [rotate_line(hint) for hint in hints]))
         return EXIT_IDLE_WITH_WORK if rows else 0
 
     parser.set_defaults(func=run)

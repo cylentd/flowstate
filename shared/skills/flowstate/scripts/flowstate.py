@@ -28,6 +28,7 @@ from flowstate_core.remote_attempt_ledger import register as register_remote_led
 from flowstate_core.remote_attempt_worker import COMMANDS as REMOTE_WORKER_COMMANDS
 from flowstate_core.remote_attempt_worker import register as register_remote_worker
 from flowstate_core.ledger_brief import CLOSED, is_open_question, open_questions, question_lines
+from flowstate_core.stuck_queue import flag_lines
 from flowstate_core.ledger_decision import (
     add_decision_args, add_rank_args, check_ask, given, read_captures, read_options, read_status_summary,
 )
@@ -276,7 +277,8 @@ def cmd_brief(args):
             lines += ["  " + ledger_brief.item_line(i) for i in landed]
         if not lines:
             lines = ["ledger empty"]
-    print("\n".join(ledger_brief.cap(lines)))
+    flags = flag_lines(data, datetime.now(timezone.utc), [args.repo] if args.repo else None)  # first, so the cap never clips them (#1841)
+    print("\n".join(ledger_brief.cap(flags + lines)))
 
 
 def cmd_hello(args):

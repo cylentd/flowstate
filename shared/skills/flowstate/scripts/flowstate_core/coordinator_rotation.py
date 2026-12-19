@@ -79,7 +79,7 @@ def transfer(data, row, caller, successor, now):
     data.setdefault("settled", {})[caller] = dict(
         registry.pop(caller), settled=stamp, coordinator_successor=successor,
     )
-    registry[successor] = {"session": successor, "seen": stamp, "predecessor": caller}
+    registry[successor] = {"session": successor, "seen": stamp, "registered": stamp, "predecessor": caller}
     row.update(status="transferred", new=successor, send_request_id=f"coordinator-resume-{row['id']}")
     row.setdefault("handoff_rules", list(HANDOFF_RULES))
     return row, True
