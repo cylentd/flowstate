@@ -22,4 +22,5 @@ jobs:
         run: |
           base="origin/${BASE#refs/heads/}"
           git show "$base:scripts/pr_gate.py" > "$RUNNER_TEMP/pr_gate.py"
+          git show "$base:scripts/leak_scan.py" > "$RUNNER_TEMP/leak_scan.py"
           python -I "$RUNNER_TEMP/pr_gate.py" --base "$base" --head HEAD --event "${{ github.event_name }}"
