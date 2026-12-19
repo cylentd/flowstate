@@ -137,7 +137,7 @@ def register(sub, load):
         except (Fail, AttributeError, TypeError, ValueError) as err:
             raise with_fix(f"idle-check cannot read the ledger ({err})", UNREADABLE_FIX, 1)
         if args.json:
-            print(json.dumps(rows + hints, indent=2, ensure_ascii=False))
+            print(json.dumps(rows, indent=2, ensure_ascii=False))  # rotate hints are text-only: the wake job validates every row kind
         else:
             lines = format_rows(rows) if rows else ["no live Lead is idle with queued work"]
             print("\n".join(lines + [rotate_line(hint) for hint in hints]))
