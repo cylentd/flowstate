@@ -51,8 +51,9 @@ flowstate is one public repo. Nothing personal, private or machine-specific goes
 
 | Where | What it holds |
 |---|---|
-| `~/.flowstate/config.json` | Per-machine settings: where the ledger is stored (`store`), the optional Looks page and link URLs (`looks_url`, `link_url`), routing and budget doc pointers, and other keys the scripts read. The root `install.py` creates it when it is missing and keeps it on later runs. |
-| `~/.flowstate/overrides/` | Your private or custom files: extra agents, docs, skills, scripts or hooks. Create the folder yourself. |
+| `~/.flowstate/config.json` | Per-machine settings. Keys the repo reads: `store` (ledger location: `repo`, an absolute path or a `~/` path), `link_url` and `looks_url` (the Looks page base; `link_url` wins), `routing_doc` and `budget_doc` (doc pointers the Flowstate skill installer writes), and `install.allJobs` (`true` installs every scheduled job). The root `install.py` creates the file when it is missing and keeps it on later runs. |
+| `~/.flowstate/overrides/` | Your private or custom files: extra agents, skills, references, scripts or hooks. Create the folder yourself. |
+| `~/.flowstate/lint-names.txt` | Optional, one name per line. See the name lint below. |
 
 How overrides apply today:
 
@@ -60,10 +61,13 @@ How overrides apply today:
 - Use a separate `--target`, not `$HOME`. The root `install.py` links `~/.claude/agents`, `~/.claude/skills` and `~/.agents/skills` back into this checkout. The framework installer refuses those paths as foreign files, and `--adopt` would write your override into the checkout.
 - Example: `mkdir -p ~/.flowstate/overrides`, then `python packages/agent-framework/install.py install --profile framework-only --overrides-dir ~/.flowstate/overrides --target <dir>`.
 - A file at `<overrides>/<path>` is copied to `<target>/<path>`. The tree mirrors the target, not the repo layout. An override replaces a repo file at the same path, so the override wins.
+- Layout, mirroring the install target: `.claude/agents/<name>.md` for agents, `.claude/skills/<skill>/` and `.agents/skills/<skill>/` for skills, `.agents/references/` for references (the framework's own reference module installs under `.agents/references/domains/`).
 - Overrides are copies, not links. A link inside the overrides directory is refused.
 - `check` reports a modified override. `uninstall` removes the files it installed, restores a backup if it adopted one, and refuses a file you changed locally.
 - Copying a hook only places the file. Register it in your own `settings.json`.
-- Rerun the framework installer after you change an override.
+- Rerun the framework installer after you change an override. Installer options are in the [Agent Framework README](packages/agent-framework/README.md).
+
+Name lint. The portability lint (`python shared/skills/flowstate/scripts/portability_lint.py --root <repo>`) can flag your personal names in the skills. It has no names by default, so none live in the repo. List yours in `~/.flowstate/lint-names.txt` (one per line) or in the `FLOWSTATE_LINT_NAMES` environment variable (comma separated). Matching is case-sensitive and whole-word. The file is read only on your machine.
 
 Rules for contributors:
 
@@ -73,11 +77,7 @@ Rules for contributors:
 
 ## Verify
 
-Run `python scripts/leak_scan.py` before committing. The PR check reads the proposed
-Git tree with the base branch's rules, including filenames and dotfiles. It permits
-the legacy ledger state `needs-david` and CLI flag `--david`. The scan covers known
-personal identifiers and checkout paths. It does not inspect Git history or replace
-a dedicated secret scanner.
+Run `python scripts/leak_scan.py` before committing. It scans the working directory by default. To scan what you committed, run `python scripts/leak_scan.py --ref HEAD` (any commit works). It checks file names and contents for known personal identifiers, private repo and project names, personal checkout paths and local host URLs, and exits non-zero on a hit. The PR gate (`scripts/pr_gate.py`) and the **Platform** workflow run it on the proposed Git tree, and the PR check uses the base branch's rules. It permits the legacy ledger state `needs-david` and CLI flag `--david`. It does not inspect Git history or replace a dedicated secret scanner.
 
 ```sh
 python install.py --check
