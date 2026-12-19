@@ -93,7 +93,7 @@ def test_only_claude_local_settings_are_cache():
 
 
 FAR_FUTURE = 4102444800
-IDENT = ["-c", "user.name=Test", "-c", "user.email=test@example.org"]
+IDENT = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/nonexistent-hooks"]
 
 
 def _idle_sweep(monkeypatch):

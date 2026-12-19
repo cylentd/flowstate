@@ -22,7 +22,7 @@ PRESSURE_LIMIT = 85
 PERCENT = 100
 BASE = "refs/remotes/origin/main"
 TIMEOUT = 120
-THREAD_PROVIDER = None  # A host wrapper sets a callable returning thread findings.
+THREAD_PROVIDER = None  # A host wrapper sets a callable returning thread findings. Unset, the report says "unknown": no threads were checked.
 
 
 def output(*args):
