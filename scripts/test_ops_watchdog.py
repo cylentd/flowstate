@@ -90,3 +90,86 @@ def test_only_claude_local_settings_are_cache():
     assert sweep_git.is_cache(".claude/settings.local.json")
     assert not sweep_git.is_cache("settings.local.json")
     assert not sweep_git.is_cache("app/settings.local.json")
+
+
+FAR_FUTURE = 4102444800
+IDENT = ["-c", "user.name=Test", "-c", "user.email=test@example.org"]
+
+
+def _idle_sweep(monkeypatch):
+    monkeypatch.setattr(ops.worktree_sweep, "sweep", lambda *a, **kw: ops.worktree_sweep.Result([], "idle"))
+
+
+def _git(cwd, *args):
+    return subprocess.check_output(["git", "-C", str(cwd), *IDENT, *args], text=True).strip()
+
+
+@pytest.fixture
+def clone(tmp_path):
+    """A clone of a bare tmp origin whose main holds one landed commit."""
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    subprocess.check_call(["git", "init", "-q", "--bare", "-b", "main", str(origin)])
+    subprocess.check_call(["git", "clone", "-q", str(origin), str(work)])
+    _git(work, "checkout", "-q", "-b", "main")
+    _git(work, "commit", "--allow-empty", "-m", "base")
+    _git(work, "push", "-q", "origin", "main")
+    _git(work, "fetch", "-q", "origin")
+    return work
+
+
+def test_dry_run_changes_nothing(clone, monkeypatch):
+    _idle_sweep(monkeypatch)
+    _git(clone, "branch", "merged")
+    _git(clone, "update-ref", "refs/t3/merged", "HEAD")
+    before = _git(clone, "for-each-ref", "--format=%(refname) %(objectname)")
+    monkeypatch.setattr(ops.time, "time", lambda: FAR_FUTURE)
+    plan = {}
+    ops.maintain(clone, True, plan)
+    assert plan["branches"] == ["merged"] and plan["refs"] == ["refs/t3/merged"]
+    assert _git(clone, "for-each-ref", "--format=%(refname) %(objectname)") == before
+
+
+def test_apply_keeps_dirty_and_unmerged_work(clone, monkeypatch):
+    _idle_sweep(monkeypatch)
+    dirty, wip = clone.parent / "dirty", clone.parent / "wip"
+    _git(clone, "branch", "merged")
+    _git(clone, "worktree", "add", "-q", "-b", "dirty-merged", str(dirty))
+    (dirty / "scratch.txt").write_text("unsaved")
+    _git(clone, "worktree", "add", "-q", "-b", "unmerged", str(wip))
+    _git(wip, "commit", "-q", "--allow-empty", "-m", "wip")
+    _git(clone, "checkout", "-q", "-b", "side")
+    _git(clone, "commit", "-q", "--allow-empty", "-m", "unlanded")
+    _git(clone, "checkout", "-q", "main")
+    report = {}
+    ops.maintain(clone, False, report)
+    assert (dirty / "scratch.txt").read_text() == "unsaved"
+    assert wip.is_dir()
+    names = _git(clone, "branch", "--format=%(refname:short)").splitlines()
+    assert {"dirty-merged", "unmerged", "side", "main"} <= set(names)
+    assert "merged" not in names
+    assert report["branches"] == ["merged"]
+
+
+def test_apply_never_deletes_refs_not_on_origin_main(clone, monkeypatch):
+    _idle_sweep(monkeypatch)
+    _git(clone, "update-ref", "refs/t3/on-main", "HEAD")
+    _git(clone, "commit", "--allow-empty", "-m", "private")
+    _git(clone, "update-ref", "refs/t3/private", "HEAD")
+    monkeypatch.setattr(ops.time, "time", lambda: FAR_FUTURE)
+    ops.maintain(clone, False, {})
+    assert _git(clone, "for-each-ref", "--format=%(refname)", "refs/t3/") == "refs/t3/private"
+
+
+def test_thread_hygiene_default_is_unknown():
+    assert ops.thread_hygiene() == {"status": "unknown", "findings": []}
+
+
+def test_thread_hygiene_reports_provider_findings_only():
+    assert ops.thread_hygiene(lambda: ["thread-a idle 9d"]) == {"status": "findings", "findings": ["thread-a idle 9d"]}
+    assert ops.thread_hygiene(lambda: [])["status"] == "clean"
+
+
+def test_thread_hygiene_provider_failure_is_unknown():
+    def broken():
+        raise OSError("no host")
+    assert ops.thread_hygiene(broken) == {"status": "unknown", "findings": []}
