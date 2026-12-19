@@ -39,6 +39,9 @@ Verified: 2026-12-16.
 | [Xyloforge/claude-game-skills](https://github.com/Xyloforge/claude-game-skills) | Agent skills for web games (game feel, camera, audio, balance-testing bots, perf) | Auditing browser game feel, audio, and headless bot balance testing |
 | [HermeticOrmus/claude-code-game-development](https://github.com/HermeticOrmus/claude-code-game-development) | Godot, Unity, and Unreal agent plugins and manuals | Working inside a native game engine project |
 | [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | Curated index of engine-agnostic game-dev agent skills | Looking for niche genre or engine skills |
+| [MengTo/Skills](https://github.com/MengTo/Skills) | Large MIT skill pack (~300 skills, mostly Three.js, 3D, VFX and landing pages). Read selectively; most game SKILL.md files are short recipes | Taking feel numbers from `game-development/pixel-game` (fixed step, hitstop, coyote and buffer times); copying system rules from `build-game-inventory`, `-cooking`, `-farming`, `-fishing` and `-monster-system` (atomic transfers, one growth clock, idempotent settlement) |
+
+Verified MengTo/Skills: 2026-12-19. Skip its `3d`, `illustration`, `codex` and `game-combat` folders and the Three.js-only skills. Its `author-game-levels` presents one project's flat-world limit as a rule. Reference it only; don't install it, because some `codex` scripts read API keys from `.env`.
 
 ## Rules
 
