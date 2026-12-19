@@ -4,7 +4,7 @@ Scheduled jobs are declared once in `scripts/jobs.ps1`. `install.ps1` registers 
 
 ## Orchestrator idle wake
 
-`coordinator-idle-wake` runs the installed Flowstate ledger's `idle-check --json` every 20 minutes. The job runs without a model. Exit 0 leaves the webhook untouched. Exit 6 sends one POST when the output contains a nonempty list of valid rows. The POST body is the JSON list from the ledger.
+`coordinator-idle-wake` runs the installed Flowstate ledger's `idle-check --json` every 20 minutes. The job runs without a model. Exit 0 leaves the webhook untouched. Exit 6 sends one POST when the output contains a nonempty list of valid rows. The POST body is the JSON list from the ledger; its row kinds include `stuck` (a Lead stuck behind an unanswered ask).
 
 Set `coordinator_wake_url` in `~/.flowstate/config.json` to the Orchestrator webhook URL. Keep the value in user config. The job records its status in `~/.agent-jobs/coordinator-idle-wake.log`. Actionable rows with missing config, invalid output, and failed sends are visible there without the URL. The job makes no automatic retry.
 
