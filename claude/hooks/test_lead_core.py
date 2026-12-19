@@ -18,7 +18,7 @@ KEPT_AGENTS = {"builder", "designer", "reviewer", "researcher", "planner", "scru
 def run(*args, prompt=None):
     stdin = json.dumps({"prompt": prompt}) if prompt is not None else ""
     return subprocess.run([sys.executable, str(HOOK), *args], input=stdin,
-                          capture_output=True, text=True, timeout=20)
+                          capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=20)
 
 
 def test_ticket_wake_prompt_injects_the_core_file():
@@ -36,7 +36,8 @@ def test_any_other_prompt_prints_nothing(prompt):
 
 @pytest.mark.parametrize("stdin", ["", "not json", "[]", '{"prompt": 7}'])
 def test_unusable_input_never_fails_the_prompt(stdin):
-    result = subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True, text=True, timeout=20)
+    result = subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True, text=True,
+                            encoding="utf-8", errors="strict", timeout=20)
     assert result.returncode == 0
     assert result.stdout == ""
 
