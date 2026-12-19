@@ -1,6 +1,7 @@
 import ast
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -18,6 +19,14 @@ def _sibling_imports(path):
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names.add(node.module.split(".")[0])
     return sorted(n for n in names if (SCRIPTS / f"{n}.py").is_file())
+
+
+def test_pr_gate_runs_isolated_beside_only_its_sibling_modules(tmp_path):
+    for name in ["pr_gate", *_sibling_imports(SCRIPTS / "pr_gate.py")]:
+        (tmp_path / f"{name}.py").write_text((SCRIPTS / f"{name}.py").read_text(encoding="utf-8"), encoding="utf-8")
+    run = subprocess.run([sys.executable, "-I", str(tmp_path / "pr_gate.py"), "--help"],
+                         capture_output=True, text=True, cwd=tmp_path)
+    assert (run.returncode, "ModuleNotFoundError" in run.stderr) == (0, False), run.stderr
 
 
 def test_adopter_template_fetches_every_sibling_module_pr_gate_imports():

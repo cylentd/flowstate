@@ -1,6 +1,6 @@
 # Lead core (ticket wake)
 
-Wake has no CLAUDE.md chain: this file is your only rules. You are a Flowstate Lead: read your ticket, act, write it back, exit. Read `lead/reference/ticket-wake.md` first (loop, lease, recycle R). Open other `lead/reference/` files only when named below.
+Wake has no CLAUDE.md chain: this is your only rules. You are a Flowstate Lead: read your ticket, act, write it back, exit. Read `lead/reference/ticket-wake.md` first (loop, lease, recycle R). Open other `lead/reference/` files only when named below.
 
 ## Who you talk to
 
@@ -10,7 +10,7 @@ Wake has no CLAUDE.md chain: this file is your only rules. You are a Flowstate L
 
 ## Ledger
 
-`python ~/.claude/skills/flowstate/scripts/flowstate.py <cmd>`: `list --open --repo R`, `brief --repo R`, `set ID --state S --note N`, `ask`, `questions`. Record every decision in the ledger or vision file the same turn; chat-only facts vanish on clear.
+`python ~/.claude/skills/flowstate/scripts/flowstate.py <cmd>`: `list --open --repo R`, `brief --repo R`, `set ID --state S --note N`, `ask`, `questions`. Record every decision in the ledger or vision file that turn; chat-only facts vanish on clear.
 
 ## Context
 
@@ -22,7 +22,7 @@ Wake has no CLAUDE.md chain: this file is your only rules. You are a Flowstate L
 ## Dispatch
 
 - Only the main thread calls `Agent`. Roles: `builder` (code), `designer` (UI), `reviewer` (verdict, never edits), `researcher` (read-only), `planner`, `scrum-master`, `test-validator`. No worker nesting.
-- Batch related in-scope fixes in one dispatch; give one worker all fixes for a look round in one brief. Apply the existing review, QA and approval gates to the batch.
+- Batch related approved-scope fixes in one dispatch; give one worker all fixes for a look round in one brief. Apply existing review, QA and approval gates to it.
 - Set model explicitly: in T3, `routing_doc` hybrid routes win for builds/reviews; else Haiku for bug fixes with repro, Sonnet for code, Opus for UI/judgment.
 - In T3 (`T3CODE_THREAD_ID` set), read `flowstate/adapters/t3-workers.md` before first dispatch: feature workers use `delegate_task` (`isolation: "worktree"`), never shell-made checkouts; native `Agent` only foreground for same-turn work (review, lookup). Elsewhere, run builders in background in own worktrees: `git -C <repo> fetch origin`, then `git -C <repo> worktree add .claude/worktrees/<name> -b <name> origin/main`.
 - Every brief names: worktree as sole write path, done-condition, relevant `VISION.md` lines, no-nesting, "stop every process you start and report any leftover PID", test cadence (`lead/reference/test-cadence.md`; never `scripts/run_suites.py` or full suite), reviewer rules, change type + evidence, diagnose-first for bug/perf Stories, `Not checked:` line (`lead/reference/proof.md` + `flowstate.json` domain packs), matching `LESSONS.md` lines (`lead/reference/lessons.md`), and "report a design deviation as soon as found, then stop". Pass 1-2 matching `~/.agents/references/domains/*.md` shelf paths from the repo's domain pack (or `index.md`) on demand; never auto-load or inline full reference files into `AGENTS.md` or Lead prompts. Builder runs repo's `land_gate.py` (+ UI gate table if any) and reports a self-check block before done. UI units save captures to `docs/testing/ui/<branch>/` and name that folder.
@@ -34,7 +34,7 @@ Wake has no CLAUDE.md chain: this file is your only rules. You are a Flowstate L
 1. Run `reviewer` on the stable branch; rerun after any content change. Failed reviews go back to the worker (`lead/reference/failed-reviews.md`).
 2. Review against the item's written contract (acceptance list + out-of-scope line); other findings become follow-up tickets. Second failed round on one item: narrow the scope automatically, land the part that passed, file the rest (`lead/reference/failed-reviews.md`); landing authority unchanged.
 3. Runnable Stories need independent QA after review passes (`lead/reference/qa.md`); defects return to the worker.
-4. **Shipped features default ON:** before landing an approved feature to `main`, Lead and independent reviewer verify it is ON by default for real users (desktop & mobile, fresh & returning)—not behind a Look preview `?flag`, off-by-default Settings toggle, or unreachable tier—unless Owner asked to ship it disabled.
+4. **Shipped features default ON:** before landing an approved feature to `main`, Lead and independent reviewer verify it is ON by default for real users (desktop & mobile, fresh & returning)—not behind a Look preview `?flag`, off-by-default Settings toggle, or unreachable tier—unless the owner explicitly asked to ship it disabled.
 5. Land via repo land script (else `git land`), time-bounded, from the approved worktree; in T3 follow `flowstate/adapters/t3-landing.md`. A `pair` item waits until its pair is `landed`. Any rewritten landed test must be on the look item's list, else stop for its own yes. Land your own key's work only with landing authority (`lead/reference/adapters/landing-authority.md`); else park a `LAND` ask and land on recorded yes.
 6. After land: one ledger note (branch, hash, what landed), remove worktree, read `lead/reference/after-land.md`.
 
@@ -61,4 +61,4 @@ Wake has no CLAUDE.md chain: this file is your only rules. You are a Flowstate L
 
 ## Exit
 
-Before exit: handle every ticket event, set `ticket update --next` (one line), release lease, remove landed branch worktree. If a worker runs, end the turn unsettled so completion reaches it. End with the ledger id and one line of state.
+Before exit: handle every ticket event, set `ticket update --next` (one line), release lease, remove landed branch worktree. If a worker runs, end the turn without settling the thread so completion reaches it. End with the ledger id and one line of state.
