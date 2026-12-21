@@ -18,7 +18,7 @@ EXIT_REFUSED = 5  # Distinct from 2 (invalid item), 3 (already answered) and 4 (
 WORKER_ALLOWED_COMMANDS = frozenset({
     "list", "who", "brief", "questions", "answers", "tree", "greet", "aged-questions", "store-path",
     "chain", "orchestrator-for", "orchestrator-reports", "coordinator-for", "coordinator-reports", "lead-for",
-    "digest", "routing-status",
+    "digest", "routing-status", "worker-hosts", "select-worker-host",
     "idle-check",  # read-only: lists idle live Leads (#1498)
     "attempt-check", "attempt-deliver", "attempt-report", "attempt-split", "attempt-verify",
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger

@@ -40,7 +40,7 @@ def renewable(data, token, stamp):
     return entry if COORDINATOR_RENEW_SECONDS <= age <= CONDUCTOR_STALE else None
 
 
-def renew(locked, load, save, now, env, err=sys.stderr):
+def renew(locked, load, save, now, env, err=sys.stderr, *, fast_load=None):
     """Stamp last-seen on the calling thread's registration when it is older than the renewal interval.
     Never raises: a renewal problem must not fail the command that triggered it."""
     token = caller_token(env)
@@ -48,7 +48,8 @@ def renew(locked, load, save, now, env, err=sys.stderr):
         return
     try:
         stamp = utc_stamp(now())
-        if renewable(load(), token, stamp) is None:  # Read first: most calls need no lock and no write.
+        probe = fast_load or load
+        if renewable(probe(), token, stamp) is None:  # Read first: most calls need no lock and no write.
             return
         with locked():
             data = load()

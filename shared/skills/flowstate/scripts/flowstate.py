@@ -11,7 +11,7 @@ from pathlib import Path  # Legacy by-path callers patch pathlib file reads.
 import ledger_commands
 import preflight
 import ticket
-from flowstate_core import aged_questions, answer_notify, batch, greet, idle_check, ledger_brief, ledger_io, ledger_levels, ledger_move, play_gate, write_guard
+from flowstate_core import aged_questions, answer_notify, batch, greet, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
 from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.attempt_delivery import register as register_delivery
@@ -22,7 +22,7 @@ from flowstate_core.conductor_registry import (
     settle_lines, stale_coordinator_lines, t3_tokens, who_rows,
 )
 from flowstate_core.self_pull import answer_lines
-from flowstate_core.constants import EXIT_ALREADY_ANSWERED, EXIT_INVALID_ITEM, LEDGER_LOCK_WAIT
+from flowstate_core.constants import EXIT_ALREADY_ANSWERED, EXIT_INVALID_ITEM, LEDGER_FREE_COMMANDS, LEDGER_LOCK_WAIT
 from flowstate_core.coordinator_reports import register as register_coordinator_reports
 from flowstate_core.remote_attempt_ledger import register as register_remote_ledger
 from flowstate_core.remote_attempt_worker import COMMANDS as REMOTE_WORKER_COMMANDS
@@ -391,7 +391,7 @@ def register_items(sub):
     questions.set_defaults(func=cmd_questions)
 
 
-def build_parser():
+def build_parser(batch_state=None):
     parser = argparse.ArgumentParser(prog="conductor-ledger")
     sub = parser.add_subparsers(dest="command", required=True)
     register_items(sub)
@@ -421,6 +421,7 @@ def build_parser():
     lead_rotation.register(sub, locked, load, save)
     coordinator_rotation.register(sub, locked, load, save)
     worker_routing.register(sub)
+    worker_fleet.register(sub)
     fable_grant.register(sub, locked, load, save, now, find_item)
     register_receipts(sub, locked, load, save)
     register_delivery(sub, locked, load, save)
@@ -436,12 +437,20 @@ def build_parser():
     greet.register(sub, load)
     aged_questions.register(sub, load)
     idle_check.register(sub, load)
-    batch.register(sub, lambda argv: main(argv))
+    ledger_compact.register(sub, locked, load, save, ledger_path)
+    batch.register(sub, lambda argv: main(argv, _batch_state=batch_state))
     sub.add_parser("store-path", help="print the resolved ledger store directory").set_defaults(func=lambda _: print(store_dir()))
     return parser
 
 
-def main(argv=None):
+def _load_index():
+    try:
+        return ledger_compact.load_index(ledger_path())
+    except FileNotFoundError:
+        return {"conductors": {}}
+
+
+def main(argv=None, *, _batch_state=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
@@ -449,7 +458,8 @@ def main(argv=None):
     if argv and argv[0] == "window":
         print("conductor-ledger: the landing window retired. Refresh your landing instructions.", file=sys.stderr)
         return 2
-    args = build_parser().parse_args(argv)
+    child_batch = {"renew": False, "notify": False}
+    args = build_parser(child_batch).parse_args(argv)
     refused = write_guard.guard(write_guard.command_name(args), os.environ, date.today(), sys.stderr)
     if refused:
         return refused
@@ -458,10 +468,28 @@ def main(argv=None):
     except Fail as err:
         print(f"conductor-ledger: {err}", file=sys.stderr)
         code = err.code
-    if code == 0 and args.command not in REMOTE_WORKER_COMMANDS and not (args.command == "rekey" and args.dry_run):
-        # A failed command adds no second stderr line (#1531). A rekey preview is read-only.
-        coordinator_seen.renew(locked, load, save, now, os.environ)
-    if code == 0 and args.command in lead_rotation.CHECKPOINT_COMMANDS:
+    if code != 0:
+        return code
+    if args.command == "batch":
+        want_renew = child_batch["renew"]
+        want_notify = child_batch["notify"]
+    else:
+        skip_renew = (
+            args.command in REMOTE_WORKER_COMMANDS
+            or args.command in LEDGER_FREE_COMMANDS
+            or (args.command == "rekey" and args.dry_run)
+            or (args.command == "compact-ledger" and args.dry_run)
+        )
+        want_renew = not skip_renew
+        want_notify = args.command in lead_rotation.CHECKPOINT_COMMANDS
+    if _batch_state is not None:
+        _batch_state["renew"] = _batch_state["renew"] or want_renew
+        _batch_state["notify"] = _batch_state["notify"] or want_notify
+        return code
+    if want_renew:
+        # A failed command adds no second stderr line (#1531). A dry-run preview is read-only.
+        coordinator_seen.renew(locked, load, save, now, os.environ, fast_load=_load_index)
+    if want_notify:
         lead_rotation.notify_if_due(locked, load, save, sys.stderr)
     return code
 

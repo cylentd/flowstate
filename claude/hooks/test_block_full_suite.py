@@ -53,7 +53,7 @@ def test_anything_else_prints_nothing_and_exits_zero(payload):
 
 def test_the_settings_snapshot_registers_the_adapter_for_bash_and_powershell():
     pre_tool_use = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-    entries = [e for e in pre_tool_use if "block-full-suite.py" in json.dumps(e)]
+    entries = [e for e in pre_tool_use if "shell-gate.py" in json.dumps(e)]
 
     assert len(entries) == 1
     assert entries[0]["matcher"] == "Bash|PowerShell"

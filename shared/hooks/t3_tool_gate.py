@@ -25,7 +25,7 @@ from datetime import date, datetime, timezone
 
 from warn_log import append_event
 from worker_role import is_native_subagent, is_worker
-from worker_routing_hook import RESERVE_RULE, mode_problem, t3_fable_problem, t3_problem, uses_single_use_receipt
+from worker_routing_hook import RESERVE_RULE, mode_problem, t3_fable_problem, t3_problem
 
 SKILLS_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills")
 if SKILLS_DIR not in sys.path:
@@ -148,7 +148,7 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
         if tool == ROUTED_TOOL:
             tool_input = payload.get("tool_input") or {}
             mode = mode_problem()
-            if mode is not None or uses_single_use_receipt(tool_input):
+            if mode is not None:
                 problem = mode or t3_problem(tool_input, data_fn, nested=bool(nested))
                 if problem:
                     return RESERVE_RULE, problem

@@ -20,14 +20,42 @@
         "ask_age_hours": { "type": "number", "minimum": 0, "default": 4 },
         "looks_url": { "type": "string", "format": "uri" },
         "link_url": { "type": "string", "format": "uri" },
+        "coordinator_wake_url": { "type": "string", "format": "uri" },
         "routing_doc": { "type": "string" },
         "worker_routing_mode": { "enum": ["normal", "reserve", "budget"], "default": "normal" },
+        "worker_environment_id": { "type": "string", "minLength": 1 },
+        "worker_environment_cap": { "type": "integer", "minimum": 1 },
+        "worker_environments": {
+          "type": "array",
+          "description": "Linked remote T3 worker systems eligible for platform-agnostic or capability-matched delegation.",
+          "items": { "$ref": "#/$defs/worker_environment" }
+        },
         "budget_doc": { "type": "string" },
+        "projects": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "install": {
           "type": "object",
           "additionalProperties": false,
           "properties": { "allJobs": { "type": "boolean", "default": false } }
         }
+      }
+    },
+    "worker_environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string" },
+        "os": { "type": "string" },
+        "arch": { "type": "string" },
+        "cap": { "type": "integer", "minimum": 1, "default": 8 },
+        "priority": { "type": "integer", "default": 0 },
+        "enabled": { "type": "boolean", "default": true },
+        "roles": { "type": "array", "items": { "type": "string" } },
+        "tags": { "type": "array", "items": { "type": "string" } }
       }
     },
     "repo": {
@@ -55,7 +83,12 @@
         "exclude": { "$ref": "#/$defs/globs" },
         "vision": { "type": "string", "description": "Repo-relative vision path within the scope." },
         "todo": { "type": "string", "description": "Repo-relative board path within the scope." },
-        "title": { "type": "string" }
+        "title": { "type": "string" },
+        "persona": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "name": { "type": "string" } }
+        }
       }
     },
     "globs": { "type": "array", "items": { "type": "string" } }

@@ -101,3 +101,19 @@ def test_user_routing_json_override(budget_env, tmp_path):
     assert _t3_decide(t3_tool_gate, 'implementation', 'codex', 'gpt-6.2-sol') == ('allow', '')
     kind, _ = _t3_decide(t3_tool_gate, 'implementation', 'antigravity', 'gemini-4-neon')
     assert kind == 'deny'
+
+
+def test_stateless_routing_json_drives_normal_mode_override(budget_env, tmp_path):
+    agent_gate, t3_tool_gate, worker_routing = budget_env
+    worker_routing.set_mode(worker_routing.NORMAL)
+    override = tmp_path / '.flowstate' / 'routing.json'
+    override.parent.mkdir(parents=True, exist_ok=True)
+    cfg = {'modes': {'normal': {
+        'allow': {'antigravity': {'models': ['gemini-4-neon'], 'roles': ['implementation', 'test', 'review']}},
+        'native_claude': ['taste-reviewer', 'art-director'],
+    }}}
+    override.write_text(json.dumps(cfg), encoding='utf-8')
+    assert _t3_decide(t3_tool_gate, 'test', 'antigravity', 'gemini-4-neon') == ('allow', '')
+    assert _t3_decide(t3_tool_gate, 'implementation', 'codex', 'gpt-6.2-sol')[0] == 'deny'
+    assert agent_gate.decide({'subagent_type': 'taste-reviewer', 'model': '', 'description': 'taste'}) is None
+    assert agent_gate.decide({'subagent_type': 'builder', 'model': 'sonnet', 'description': 'build'}) is not None

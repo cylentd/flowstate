@@ -7,6 +7,7 @@ vars per thread, so the conductor skill registers the thread in the ledger inste
 import json
 import os
 
+from ..scripts.flowstate_core import ledger_compact
 from ..scripts.flowstate_core.aliases import canon
 from ..scripts.flowstate_core.conductor_registry import is_coordinator, is_stale
 from ..scripts.flowstate_core.store import Fail, store_dir
@@ -16,13 +17,32 @@ from ..scripts.flowstate_core.store import Fail, store_dir
 T3_WORKER_PREFIX = "thread:delegated-task:"
 
 
+def can_be_conductor_env():
+    """Fast env check before touching disk: workers and plain sessions have neither env key."""
+    if os.environ.get("CLAUDE_CONDUCTOR", "").strip():
+        return True
+    thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
+    return bool(thread) and not thread.startswith(T3_WORKER_PREFIX)
+
+
 def load_ledger():
     return json.loads((store_dir() / "ledger.json").read_text(encoding="utf-8"))
+
+
+def load_index():
+    return ledger_compact.load_index(store_dir() / "ledger.json")
 
 
 def read_ledger():
     try:
         return load_ledger()
+    except (Fail, OSError, ValueError):
+        return {}
+
+
+def read_index():
+    try:
+        return load_index()
     except (Fail, OSError, ValueError):
         return {}
 

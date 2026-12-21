@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 
-from . import codex_attempt_usage, git_metadata, worker_routing
+from . import codex_attempt_usage, git_metadata
 from .aliases import canon
 from .attempt_receipts import BASELINE_FIELD, EXPIRED, now, public, refuse_remote, snapshot
 from .conductor_registry import Fail, with_fix
@@ -57,10 +57,6 @@ def deliver(rows, attempt, report, checkout, thread):
             raise with_fix('--checkout is not the checkout attempt-check verified for this attempt', FOREIGN_HINT) from None
         git_metadata.verify_baseline(row[BASELINE_FIELD], tree, observed)
     here = worker_snapshot(checkout, observed['scope'])
-    if attempt == worker_routing.NEON_REVIEW_ATTEMPT:
-        worker_routing.check_neon_reviewer(row, thread)
-        if here != observed or not worker_routing.clean_candidate_branch(checkout):
-            raise with_fix('the reviewed checkout must match the clean pinned revision', CHECKOUT_HINT)
     # Revision is not compared: a worker commits after attempt-check.
     if (here['repo'], here['tree']) != (observed['repo'], observed['tree']):
         raise with_fix('--checkout is not the checkout attempt-check verified for this attempt', FOREIGN_HINT)

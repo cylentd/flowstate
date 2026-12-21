@@ -11,6 +11,14 @@ Run `python <skill-dir>/scripts/flowstate.py store-path` from the repository you
 
 New installs will set `"store": "repo"`. In that mode Flowstate puts `.flowstate/` next to the Git common directory, usually at the main checkout root. Every linked worktree uses the same ledger. The first write adds a `.gitignore` containing `*` if none exists. If the current directory is outside a Git repository, the command exits with an error instead of choosing a different ledger.
 
+## Ledger lifecycle and ongoing maintenance
+
+Agents never read `ledger.json` directly into context—they query compact text views (`brief`, `list`, `digest`, `greet`, `questions`). On disk, Python parses the store with CPython's C `json` module across three files:
+
+- **`ledger.json` (hot operational state):** open and recent items, active conductor/Orchestrator registrations, and recent worker attempts. Dead `git_metadata` baselines are pruned automatically whenever an attempt closes non-`accepted`, closes on a non-builder kind, or belongs to a `landed`/`dropped` item.
+- **`ledger.index.json` (fast hook sidecar):** written atomically once `ledger.json` reaches 64 KB (or on `compact-ledger`), keyed to `(ledger_size, ledger_mtime_ns)` with only `conductors`, `coordinators`, `coordinator_bindings`, `settled`, and `aliases` so per-tool hooks parse in ~1 ms instead of scanning attempts/items.
+- **`ledger.archive.jsonl` (cold append-only history):** `flowstate.py compact-ledger --archive-days 14` (also invoked automatically by `scripts/ops_watchdog.py`) moves closed attempts whose worktrees no longer exist, non-live `settled` thread tombstones, and finished rotation checkpoints older than 14 days into deduplicated JSONL lines. Pass `--include-archive` to `attempt-report` when auditing historical tasks.
+
 ## Orchestrator checkpoints
 
 Orchestrator checkpoints identify the project by Git common directory so linked worktrees can resume the same checkpoint. Preparation records the bound keys and open asks. Transfer updates live routes under the write lock and preserves the authority chain and current work. [T3 Orchestrator rotation](../adapters/t3-coordinator.md#rotating-to-a-fresh-thread)
@@ -31,7 +39,7 @@ The switch saves `worker_routing_mode` in `~/.flowstate/config.json` and preserv
 
 `install.allJobs` (boolean, default false) makes `install.ps1` register every scheduler job, personal ones included; the base default registers non-personal jobs only.
 
-`worker_environment_id` (string, optional) in `~/.flowstate/config.json` names a linked remote T3 environment to default platform-agnostic workers onto when `t3_environment_read` reports `pressure: none`. `worker_environment_cap` (integer, optional) sets the parallel worker limit for that remote host. See [T3 workers](../adapters/t3-workers.md).
+`worker_environments` (array, optional) in `~/.flowstate/config.json` declares a pool of linked remote T3 environments (`id`, optional `label`, `os`, `arch`, `cap`, `priority`, `enabled`, `roles`, and `tags`) for multi-system delegation. Run `flowstate.py worker-hosts` to inspect pool capacity or `flowstate.py select-worker-host` to deterministically pick the least-loaded healthy host (requiring every dimension of `machine.pressure` to be `"none"` and active threads below `cap`). Legacy single-host `worker_environment_id` (string) and `worker_environment_cap` (integer) remain supported and normalize automatically into the pool. For SSH land-suite offload (`~/.flowstate/remote-tests.json`), set `"hosts"` to an ordered array of SSH targets (or comma-separated `LAND_REMOTE_HOST`) for automatic failover on SSH transport errors. See [T3 workers](../adapters/t3-workers.md).
 
 In a repository's `flowstate.json`, each entry under `scopes.<key>` may set an optional `persona` object with `name` (string) to show a display label alongside `<key>` in `flowstate greet` briefs (`<key> (<name>)`). Omitting `persona` falls back to `<key>`.
 
@@ -76,77 +84,6 @@ Put `Worker attempt: ID` on its own line in the native Agent prompt or T3 delega
 On a host without those hooks, run `flowstate.py attempt-claim-fable ID` immediately before dispatch to the exact Claude target above. Exit zero permits one dispatch. Queue the stage if the claim fails. If dispatch fails after a claim, keep the receipt for review and request a new grant for any retry.
 
 The guard catches mistakes. A deliberate forger can write the caller environment variable and ledger file.
-
-### Single Neon trial for task 1182
-
-Use the T3 Lead thread bound to the existing `1182-w1-status` checkout. The one-use trial applies to the U5 correction in `1182-u5-neon.md`. Verify the checkout is clean at `e6843feb17bee0e4bf49780459a073c0d0bf5e09`, routing is `reserve`, and the store resolves to `~/.agent-conductor`.
-
-Before claiming, confirm included Neon quota and disabled paid overages through the account owner or the account view. Save the timestamp and evidence in the Lead's report. If either condition or the exact target is unconfirmed, leave the trial queued.
-
-```powershell
-$flow = "$HOME/.agents/skills/flowstate/scripts/flowstate.py"
-$brief = "$HOME/.agent-land/briefs/1182-u5-neon.md"
-python $flow routing-status
-python $flow store-path
-git branch --show-current
-git rev-parse HEAD
-git status --porcelain --untracked-files=all
-$trial = @(
-  '--task', '1182', '--scope', 'agent-config',
-  '--stage', 'w1-u5-neon', '--kind', 'build',
-  '--checkout', '.', '--brief', $brief,
-  '--provider', 'antigravity', '--model', 'gemini-4-neon',
-  '--thought-level', 'medium'
-)
-python $flow attempt-start 1182-u5-neon @trial
-```
-
-On a host without the dispatch hook, claim immediately before dispatch. A successful claim permits one launch. On a host with the hook, it claims during dispatch.
-
-```powershell
-$target = @(
-  '--provider-instance', 'antigravity', '--model', 'gemini-4-neon',
-  '--thought-level', 'medium'
-)
-python $flow attempt-claim-neon 1182-u5-neon @target
-```
-
-Use the [T3 dispatch instructions](../adapters/t3-workers.md#single-neon-trial) after reserving the attempt.
-
-If the launch fails after the claim, close the attempt as failed. Report the timestamp, host error and dispatch or session ID if available. Keep the claim and leave U5 queued for the Lead's decision.
-
-```powershell
-python $flow attempt-close 1182-u5-neon failed
-python $flow attempt-report 1182 --full
-```
-
-### Single Sol review of the Neon delivery
-
-Reserve the independent review in the same `1182-w1-status` checkout that `1182-u5-neon` verified. The build receipt needs a dispatch claim and a delivery from its worker. The checkout must be clean at `3af5de21644ab1a644e6002a3681a1df22913977`, whose sole parent is `e6843feb17bee0e4bf49780459a073c0d0bf5e09`. Run in `reserve` with the store at `~/.agent-conductor`. Save a brief naming `1182-u5-neon-sol-review` and asking for the whole U5 diff, including the Neon correction.
-
-```powershell
-$flow = "$HOME/.agents/skills/flowstate/scripts/flowstate.py"
-$brief = "$HOME/.agent-land/briefs/1182-u5-neon-sol-review.md"
-$review = @(
-  '--task', '1182', '--scope', 'agent-config',
-  '--stage', 'w1-u5-neon-sol-review', '--kind', 'review',
-  '--checkout', '.', '--brief', $brief, '--builder-attempt', '1182-u5-neon',
-  '--provider', 'codex', '--model', 'gpt-6.2-sol', '--reasoning-effort', 'medium'
-)
-python $flow attempt-start 1182-u5-neon-sol-review @review
-```
-
-On a host with the dispatch hook, let the hook claim the receipt. On a hookless host, run this command from the same checkout immediately before dispatch. A successful claim permits one shared-checkout review launch. Both paths consume the same receipt.
-
-```powershell
-$target = @(
-  '--provider-instance', 'codex', '--model', 'gpt-6.2-sol',
-  '--reasoning-effort', 'medium', '--role', 'review'
-)
-python $flow attempt-claim-neon-review 1182-u5-neon-sol-review @target
-```
-
-Use the [T3 review instructions](../adapters/t3-workers.md#single-sol-review-of-the-neon-delivery) for the launch. If the claim fails, leave the review queued. If the launch fails after the claim, run `attempt-close 1182-u5-neon-sol-review failed` and keep the claim. The receipt has no automatic fallback or retry.
 
 ## Work checkpoints
 

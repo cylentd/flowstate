@@ -26,7 +26,7 @@ In normal routing, run every review at Medium and cross-provider, including corr
 
 In reserve, use Luna for scripted QA, lookups, bounded summaries and [builds with a qualifying brief](skills/flowstate/reference/config.md#worker-routing). Use Sol for substantive nonvisual builds and Astra at Medium for independent review and test validation. In reserve, Claude Opus does two visual jobs: the `art-director` directs (spec, keyframe approval, ITERATE direction) and the `taste-reviewer` judges captures. The newest Astra builds, as `--kind design` or `--kind build`. [Receipt rules](skills/flowstate/reference/config.md#worker-routing). Gemini is reserved for Orchestrator work outside explicitly authorized trials.
 
-In `budget` mode (Owner, 2026-12-13, #1642; weekly 5-Stage Feature Pipeline update 2026-12-14, #1687 follow-up, Codex `gpt-6.3-astra` quota reset to 100%), dispatch rules are stateless and read from `shared/routing.json` (or `~/.flowstate/routing.json` override) without one-use claim/binding receipts:
+In `budget` mode (Owner, 2026-12-13, #1642; weekly 5-Stage Feature Pipeline update 2026-12-14, #1687 follow-up, Codex `gpt-6.3-astra` quota reset to 100%)—and for any mode (`budget` or `normal`) declared under `modes` in `shared/routing.json` or `~/.flowstate/routing.json`—dispatch rules are unified and stateless, evaluated directly from `routing.json` without one-use claim/binding receipts:
 
 | Scope / Stage | Route | Effort / Notes |
 |---|---|---|

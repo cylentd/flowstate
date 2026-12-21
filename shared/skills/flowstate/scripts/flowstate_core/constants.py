@@ -55,3 +55,9 @@ COORDINATOR_RENEW_SECONDS = 300  # #1531: a Coordinator call restamps last-seen 
 REMOTE_MAX_FILE_BYTES = 16 * 1024  # #1734: an assignment or receipt is one short JSON object.
 REMOTE_MAX_REPORT_CHARS = 4000  # #1734: 15 report lines; keeps the escaped receipt under the file cap.
 REMOTE_CORRELATION_BYTES = 16  # #1734: 128 random bits bind one assignment to one receipt.
+DEFAULT_WORKER_ENVIRONMENT_CAP = 8  # Default parallel remote worker slots per linked host when cap is omitted.
+LEDGER_FREE_COMMANDS = (  # Commands that do not touch ledger.json and skip post-command lease renewal.
+    "store-path", "routing-status", "routing-set", "worker-hosts", "select-worker-host",
+)
+INDEX_MIN_LEDGER_BYTES = 65_536  # Below 64 KB ledger.json parses in <0.2 ms; skip extra sidecar file in tiny stores.
+DEFAULT_LEDGER_ARCHIVE_DAYS = 14  # Retain two weeks of closed attempts/settled tombstones in hot ledger.json.

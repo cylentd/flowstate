@@ -19,7 +19,6 @@ from flowstate_core import (  # noqa: E402
     git_metadata,
     observer_sources,
     store,
-    worker_routing,
 )
 
 SENTINEL_NO_WINDOW = 0x08000000
@@ -44,22 +43,6 @@ def _capture_runs(monkeypatch, *, stdout="", returncode=0, no_window=SENTINEL_NO
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     return calls
-
-
-@pytest.fixture
-def neon_review_rows(tmp_path):
-    repo_git = Path.home() / "Github" / worker_routing.NEON_SCOPE / ".git"
-    expected_build = dict(repo=os.path.normcase(str(repo_git.resolve())), tree=str(tmp_path),
-                          revision=worker_routing.NEON_REVISION, scope=worker_routing.NEON_SCOPE)
-    build_row = dict(
-        worker_routing.NEON_FIELDS, expected=expected_build, observed=expected_build, outcome="open",
-        dispatch_claim={"at": "2026-12-06T00:00:00Z", "via": "t3"}, delivered="2026-12-06T00:01:00Z",
-        report="report.md", delivered_thread=f"{worker_routing.WORKER_THREAD_PREFIX}123",
-        **{worker_routing.KEY: worker_routing.RESERVE},
-    )
-    review_row = dict(worker_routing.NEON_REVIEW_FIELDS,
-                      expected=dict(expected_build, revision=worker_routing.NEON_REVIEW_REVISION))
-    return {worker_routing.NEON_ATTEMPT: build_row}, review_row
 
 
 def test_observer_sources_git_output_passes_create_no_window(monkeypatch, tmp_path):
@@ -102,23 +85,6 @@ def test_coordinator_handoffs_send_handoff_passes_create_no_window(monkeypatch):
     monkeypatch.setenv("T3CODE_CLI_PATH", "t3-cli")
     calls = _capture_runs(monkeypatch, stdout=b"{}")
     assert coordinator_handoffs.send_handoff("thr_1234", "hello") == ("sent", None)
-    assert len(calls) == 1
-    assert calls[0][1].get("creationflags", 0) & SENTINEL_NO_WINDOW
-
-
-def test_worker_routing_clean_candidate_branch_passes_create_no_window(monkeypatch, tmp_path):
-    calls = _capture_runs(monkeypatch, stdout=f"## {worker_routing.NEON_BRANCH}\n")
-    assert worker_routing.clean_candidate_branch(str(tmp_path)) is True
-    assert len(calls) == 1
-    assert calls[0][1].get("creationflags", 0) & SENTINEL_NO_WINDOW
-
-
-def test_worker_routing_check_neon_review_candidate_passes_create_no_window(monkeypatch, neon_review_rows):
-    rows, review_row = neon_review_rows
-    monkeypatch.setattr(worker_routing, "clean_candidate_branch", lambda _checkout: True)
-    revisions_out = f"{worker_routing.NEON_REVIEW_REVISION}\n{worker_routing.NEON_REVISION}\n"
-    calls = _capture_runs(monkeypatch, stdout=revisions_out)
-    worker_routing.check_neon_review_candidate(rows, review_row)
     assert len(calls) == 1
     assert calls[0][1].get("creationflags", 0) & SENTINEL_NO_WINDOW
 

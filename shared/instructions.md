@@ -57,7 +57,7 @@ Every Bash call is one simple command. A compound command matches no permission 
 
 Start with a bounded search, excerpt or summary. Read small results inline, even across several files. Delegate a broad investigation when the evidence itself would crowd out the task; ask for conclusions and paths, not raw logs.
 
-Before dispatch, follow `shared/model-routing.md` for provider, tier and effort, and `shared/orchestration-budget.md` for estimates, brief review, corrections and quota handling (both under <FLOWSTATE_HOME>). Name the supported model on every dispatch. Use the cheapest sufficient evidence and tier; use typed builders or designers for builds. Aim for about 40 calls per unit. Honor explicit limits; revise estimates without asking for routine budget approval. A plain retry authorizes one failed stage once.
+Before dispatch, follow `shared/model-routing.md` for provider, tier and effort, and `shared/orchestration-budget.md` for estimates, corrections and quota handling (both under <FLOWSTATE_HOME>). Name the supported model on every dispatch. Use the cheapest sufficient evidence and tier; use typed builders or designers for builds. Aim for about 40 calls per unit. Honor explicit limits; revise estimates without asking for routine budget approval. A plain retry authorizes one failed stage once.
 
 Only the parent delegates. Each brief names tools, scope and acceptance, forbids nested dispatch, and requires the worker to stop what it starts and report any remaining PID. Queue out-of-scope work with the parent. Keep within-outcome decisions with the Lead; the Orchestrator resolves cross-outcome decisions.
 

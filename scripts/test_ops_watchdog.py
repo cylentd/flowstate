@@ -173,3 +173,19 @@ def test_thread_hygiene_provider_failure_is_unknown():
     def broken():
         raise OSError("no host")
     assert ops.thread_hygiene(broken) == {"status": "unknown", "findings": []}
+
+
+def test_maintain_ledger_compacts_and_archives_respecting_dry_run(tmp_path, monkeypatch):
+    import json
+    store = tmp_path / "store"
+    store.mkdir()
+    row = {"task": "1", "stage": "build", "kind": "build", "provider": "codex", "model": "m", "outcome": "failed",
+           "started": "2026-01-01T00:00:00Z", "closed": "2026-01-01T01:00:00Z", "git_metadata": {"common": "x"},
+           "expected": {"scope": "app", "tree": "/gone"}}
+    (store / "ledger.json").write_text(json.dumps({"items": [], "conductors": {}, "attempts": {"old-1": row}}), encoding="utf-8")
+    monkeypatch.setenv("FLOWSTATE_DIR", str(store))
+    dry = ops.maintain_ledger(dry_run=True)
+    assert (dry["dry_run"], dry["pruned_baselines"], dry["archived_attempts"]) == (True, 1, 1)
+    assert "old-1" in json.loads((store / "ledger.json").read_text(encoding="utf-8"))["attempts"]
+    live = ops.maintain_ledger(dry_run=False)
+    assert (live["dry_run"], "old-1" in json.loads((store / "ledger.json").read_text(encoding="utf-8"))["attempts"]) == (False, False)

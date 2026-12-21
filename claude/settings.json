@@ -94,33 +94,11 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/block-compound-bash.py",
-            "timeout": 10,
-            "statusMessage": "Checking for compound Bash"
-          }
-        ]
-      },
-      {
         "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/block-full-suite.py",
-            "timeout": 10,
-            "statusMessage": "Checking for full-suite runs"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/shell-rules.py",
+            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/shell-gate.py",
             "timeout": 10,
             "statusMessage": "Checking shell rules"
           }
@@ -134,16 +112,6 @@
             "command": "@PYTHON@ @CLAUDE_HOME@/hooks/t3-tool-gate.py",
             "timeout": 10,
             "statusMessage": "Checking T3 tool gate"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "@PYTHON@ @CLAUDE_HOME@/hooks/allow-git-c.py",
-            "timeout": 10
           }
         ]
       },

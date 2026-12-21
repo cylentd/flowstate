@@ -1,6 +1,8 @@
 # Enforcement hooks (moved out of claude/CLAUDE.md on 2026-12-02 to cut per-session startup tokens)
 
-The one-command-per-call shell rule is enforced by a PreToolUse hook in `~/.claude/settings.json`. Detection logic is the shared `~/.agents/hooks/compound_check.py`; `~/.claude/hooks/block-compound-bash.py` is a thin adapter. Edit rules in the shared module only, then run `python ~/.agents/hooks/test_compound_check.py`. Review with `/hooks`.
+In `~/.claude/settings.json`, one consolidated PreToolUse shell dispatcher (`~/.claude/hooks/shell-gate.py`, rules in `shared/hooks/shell_gate.py`) runs the four shell checks below in a single Python process per `Bash`/`PowerShell` call (the standalone thin adapters remain available for direct invocation and other harnesses):
+
+The one-command-per-call shell rule is enforced by `compound_check.py` (standalone adapter: `~/.claude/hooks/block-compound-bash.py`). Edit rules in the shared module only, then run `python ~/.agents/hooks/test_compound_check.py`. Review with `/hooks`.
 
 `git -C <path> status|diff|log|show|rev-parse|merge-base|ls-files|ls-tree|add|land`, `git -C <path> fetch` from origin, `git -C <path> worktree remove .claude/worktrees/<name>`, and `& "<~/Github or ~/Projects repo or its worktree>\scripts\land.ps1" -Yes` (switches only) are approved by a second PreToolUse hook (`~/.claude/hooks/allow-git-c.py`, rules in `~/.agents/hooks/git_c_check.py`), not by allow rules: a `*` before the subcommand also matches `-c <cmd>` options, and Claude Code warns on every such rule at launch (2026-10-06). `git -C <path> commit` and `worktree add` stay a prompt in a terminal session. Test: `python ~/.agents/hooks/test_git_c_check.py`.
 

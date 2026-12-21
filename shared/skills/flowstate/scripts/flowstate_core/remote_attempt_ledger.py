@@ -9,12 +9,10 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from . import remote_attempt, worker_routing
+from . import attempt_shortcuts, remote_attempt
 from .attempt_receipts import BASELINE_FIELD, expiry_due, now, started_at
 from .conductor_registry import Fail
 from .constants import ATTEMPT_EXPIRY_HOURS, REMOTE_CORRELATION_BYTES
-
-NEON_ATTEMPTS = (worker_routing.NEON_ATTEMPT, worker_routing.NEON_REVIEW_ATTEMPT)
 
 
 def open_row(rows, attempt):
@@ -32,7 +30,7 @@ def open_row(rows, attempt):
 
 def assign(rows, attempt, environment):
     row = open_row(rows, attempt)
-    if attempt in NEON_ATTEMPTS or not row['isolated']:
+    if not row['isolated']:
         raise Fail('a remote assignment needs an ordinary attempt started with --isolated', 2)
     if row.get('remote') or row['observed'] or row.get('delivered'):
         raise Fail('attempt already assigned or checked in', 2)
@@ -102,7 +100,16 @@ def register(sub, locked, load, save):
                 result = assign(rows, args.attempt, args.environment)
             else:
                 row = import_receipt(rows, args)
+                stamp = now()
+                if args.reviewed:
+                    attempt_shortcuts.stamp_reviewed(row, stamp)
+                if args.close:
+                    row.update(outcome=args.close, closed=stamp)
                 result = dict(attempt=args.attempt, delivered=row['delivered'], head=row['remote']['head'])
+                if row.get('reviewed'):
+                    result['reviewed'] = row['reviewed']
+                if args.close:
+                    result['outcome'] = row['outcome']
             save(data)
         print(json.dumps(result))
 
@@ -116,5 +123,8 @@ def register(sub, locked, load, save):
     take.add_argument('--thread', required=True, help='the delegated thread ID from T3, not from the receipt')
     take.add_argument('--checkout-path', required=True, help="that thread's worktree path from T3 metadata")
     take.add_argument('--delegated-from', help="required for mcp:launch: and plain mcp:<uuid> threads: the worker's delegatedFrom.threadId from T3")
+    take.add_argument('--reviewed', action='store_true', help='record first review timestamp in the same write')
+    take.add_argument('--close', choices=('accepted', 'failed', 'cancelled', 'rejected', 'limit'),
+                      help='close the imported attempt in the same atomic write')
     for parser in (issue, take):
         parser.set_defaults(func=execute)

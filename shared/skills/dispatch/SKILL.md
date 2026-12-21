@@ -40,14 +40,14 @@ Order by dependency. A spec unit, the file the others are written against (a SKI
 
 ## 2a. The builder is never its own tester
 
-A unit whose builder also writes and grades its tests has no independent check: a "check agent" that re-runs the builder's tests only confirms they pass, not that they prove the requirement. Owner, 2026-10-09: "This way the builder isnt also the one testing. You need an independent reviewer." The testing skill's Phase 4 (`~/.claude/skills/testing/references/pipeline.md`) is the rule; this is how a dispatch build applies it. Every code unit runs as one pipeline:
+A unit whose builder also writes and grades its tests has no independent check: a "check agent" that re-runs the builder's tests only confirms they pass, not that they prove the requirement. Owner, 2026-10-09: "This way the builder isnt also the one testing. You need an independent reviewer." The testing skill's Phase 4 (`~/.claude/skills/testing/references/pipeline.md`) is the rule; this is how a dispatch build applies it. For multi-unit Epics or ambiguous/high-risk contracts, include the pre-code `test-validator` stage below; single-unit Stories rely on the builder's TDD red-to-green self-check plus the independent post-build `reviewer` (`verdict.py`) audit of test quality:
 
 1. **Tests.** The builder writes only the unit's test files from the plan text and watches each fail for the right reason. No product code yet.
-2. **Validate.** The `test-validator` agent (frontier model in the selected vendor) gets `RULES` and the Phase 4 bundle containing the plan text as the acceptance criteria, the test file paths, the repo's `## Testing` section and its exemplars. Keep the builder's report and reasoning out of the prompt. Compatible units may share one validation batch with an explicit verdict per unit. A `fail` verdict or any `blocker` stops the unit; the main thread batches all corrections, checks them, and requests a fresh corrective review under the orchestration policy's progress and escalation rules. Routine corrections within approved work need no new approval.
+2. **Validate (multi-unit Epics & high-risk contracts).** The `test-validator` agent (frontier model in the selected vendor) gets `RULES` and the Phase 4 bundle containing the plan text as the acceptance criteria, the test file paths, the repo's `## Testing` section and its exemplars. Keep the builder's report and reasoning out of the prompt. Compatible units share one validation batch with an explicit verdict per unit. A `fail` verdict or any `blocker` stops the unit; the main thread batches all corrections, checks them, and requests a fresh corrective review under the orchestration policy's progress and escalation rules. Routine corrections within approved work need no new approval.
 3. **Implement.** The builder writes the code with the tests frozen: it may not edit the unit's test files. A test it believes is wrong is reported in `couldNot`, never changed.
 4. **Check.** In the T3 conductor hybrid profile, run deterministic commands directly using the existing scripts; send ambiguous failures to the conductor. Outside that profile, one grouped small-tier checker per wave is also allowed. Run the done-condition and `honest_tests.py`; a mechanical pass does not replace independent validation.
 
-After the reviewer, a **QA** agent selected by the stage routing policy uses the running product the way its user would, when the build has one (a page, a CLI, a document it writes): start it, do the main job end to end, try the error paths the plan names, open each output, record every defect with its evidence, stop everything it started. A unit with no product to run (a doc, a skill, a config) skips QA and the report says so.
+After the reviewer, run independent **QA** ([ROSTER.md](../../../ROSTER.md)) on user-facing UI changes and cross-boundary runnable builds where unit/integration tests cannot prove the live journey: start it, do the main job end to end, try the error paths the plan names, record every defect with evidence, and stop everything started. Skip standalone QA (noting why) for docs, skills, config, refactors, internal scripts, and localized fixes proven by deterministic tests.
 
 Mutation runs in fix rounds score what the land gate scores: `mutate.py --gate --max-total N` on the changed lines, never `--files` on whole modules, and the repo's `.testing.json` maps each module to its own tests (`mutate.tests_for`) with slow layers excluded.
 
@@ -76,8 +76,6 @@ One table: wave · unit · role · model · writes · done-condition. Identify t
 - where the user will be asked for input (land, push, anything destructive)
 
 No duration estimates. Stop for "go" unless the user already said go with the plan.
-
-Before the table is printed, the plan and each unit brief pass the brief review in the shared instructions ("Review the brief before it is sent"): one small-tier call for the whole wave, counted in the agent total.
 
 ## 5. Run with the session's execution tools
 
