@@ -22,6 +22,8 @@ PRESSURE_LIMIT = 85
 PERCENT = 100
 BASE = "refs/remotes/origin/main"
 TIMEOUT = 120
+DEFAULT_LEDGER_ARCHIVE_DAYS = 14  # Keep two weeks of closed attempts/tombstones in hot ledger.json.
+FLOWSTATE_CLI = Path(__file__).resolve().parents[1] / "shared/skills/flowstate/scripts/flowstate.py"
 THREAD_PROVIDER = None  # A host wrapper sets a callable returning thread findings. Unset, the report says "unknown": no threads were checked.
 
 
@@ -85,6 +87,24 @@ def thread_hygiene(provider=None):
     except (OSError, subprocess.SubprocessError, ValueError):
         return {"status": "unknown", "findings": []}
     return {"status": "findings" if findings else "clean", "findings": findings}
+
+
+def maintain_ledger(dry_run, archive_days=DEFAULT_LEDGER_ARCHIVE_DAYS):
+    """Prune dead git_metadata and archive aged closed history from the active Flowstate ledger."""
+    if not FLOWSTATE_CLI.is_file():
+        return {"status": "unavailable"}
+    store_proc = subprocess.run([sys.executable, str(FLOWSTATE_CLI), "store-path"],
+                                capture_output=True, text=True, timeout=TIMEOUT)
+    if store_proc.returncode != 0 or not store_proc.stdout.strip():
+        return {"status": "no-store"}
+    ledger_file = Path(store_proc.stdout.strip()) / "ledger.json"
+    if not ledger_file.is_file():
+        return {"status": "no-ledger"}
+    cmd = [sys.executable, str(FLOWSTATE_CLI), "compact-ledger", "--archive-days", str(archive_days), "--json"]
+    if dry_run:
+        cmd.append("--dry-run")
+    done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, check=True)
+    return json.loads(done.stdout)
 
 
 def process_commands():
@@ -169,6 +189,10 @@ def main():
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, KeyError) as exc:
         report["maintenance_error"] = str(exc)
         status = status or 1
+    try:
+        report["ledger_compact"] = maintain_ledger(args.dry_run)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        report["ledger_compact_error"] = str(exc)
     report["threads"] = thread_hygiene(THREAD_PROVIDER)
     publish(report, args.dry_run)
     return status

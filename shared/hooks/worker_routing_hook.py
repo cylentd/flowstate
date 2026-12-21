@@ -22,30 +22,13 @@ LEDGER_UNAVAILABLE = 'reserve: the worker attempt ledger is unavailable. Queue t
 
 
 def mode_problem():
-    """None means normal. Empty string means reserve. Other text is a denial."""
+    """None means normal without a stateless routing.json override. Empty string means active policy."""
     try:
-        if worker_routing.active_mode() == worker_routing.NORMAL:
+        mode = worker_routing.active_mode()
+        if mode == worker_routing.NORMAL and not worker_routing.has_stateless_policy(worker_routing.NORMAL):
             return None
     except worker_routing.Fail:
         return worker_routing.UNAVAILABLE
-    return ''
-
-
-def uses_single_use_receipt(tool_input):
-    return worker_routing.attempt_id(tool_input.get('task')) in (
-        worker_routing.NEON_ATTEMPT, worker_routing.NEON_REVIEW_ATTEMPT)
-
-
-def single_use_problem(claim, attempt, tool_input, nested, denial, unavailable):
-    if nested:
-        return denial
-    try:
-        claim(attempt, tool_input.get('target') or {}, role=tool_input.get('role'),
-              isolation=tool_input.get('isolation', 'shared'), via='t3')
-    except worker_routing.Fail as err:
-        return str(err)
-    except Exception:
-        return unavailable
     return ''
 
 
@@ -53,22 +36,20 @@ def t3_problem(tool_input, load, *, nested=False):
     target = tool_input.get('target') or {}
     model = target.get('model')
     role = tool_input.get('role')
-    if worker_routing.active_mode() == worker_routing.BUDGET:
+    mode = worker_routing.active_mode()
+    if mode == worker_routing.BUDGET:
         problem = worker_routing.budget_t3_problem(tool_input)
         return problem or t3_fable_problem(tool_input, nested=nested)
+    if mode == worker_routing.NORMAL and worker_routing.has_stateless_policy(worker_routing.NORMAL):
+        if problem := worker_routing.stateless_t3_problem(tool_input, mode=worker_routing.NORMAL):
+            return problem
+        return t3_fable_problem(tool_input, nested=nested)
     if fable_grant.is_fable(model):
         if role != 'design':
             return worker_routing.CLAUDE_RESERVE
         return t3_fable_problem(tool_input, nested=nested)
     attempt = worker_routing.attempt_id(tool_input.get('task'))
-    if attempt == worker_routing.NEON_REVIEW_ATTEMPT:
-        return single_use_problem(worker_routing.claim_neon_review, attempt, tool_input, nested,
-                                  worker_routing.NEON_REVIEW_DENIAL, worker_routing.NEON_REVIEW_UNAVAILABLE)
     instance = target.get('providerInstanceId')
-    neon = worker_routing.NEON_FIELDS
-    if attempt == worker_routing.NEON_ATTEMPT or instance == neon['provider'] or model == neon['model']:
-        return single_use_problem(worker_routing.claim_neon, attempt, tool_input, nested,
-                                  worker_routing.NEON_DENIAL, worker_routing.NEON_UNAVAILABLE)
     provider = next((provider for provider, name in PROVIDER_INSTANCES.items() if name == instance), '')
     if not provider or not model:
         return 'reserve: specify the configured Codex provider and model, or queue the stage.'
@@ -93,14 +74,17 @@ def art_direction_problem(attempt):
     try:
         data = ledger_io.load(ledger_io.ledger_path(store_dir()))
     except Exception:
-        # The outer hooks normally fail open. An unreadable receipt must deny dispatch.
         return LEDGER_UNAVAILABLE
     return worker_routing.dispatch_problem(data, attempt, 'claude', CLAUDE_OPUS_MODEL, design=True)
 
 
 def native_problem(kind, model, prompt, *, routine_denial, raw_model):
-    if worker_routing.active_mode() == worker_routing.BUDGET:
+    mode = worker_routing.active_mode()
+    if mode == worker_routing.BUDGET:
         return worker_routing.budget_native_problem(kind, model, routine_denial=routine_denial)
+    if mode == worker_routing.NORMAL and worker_routing.has_stateless_policy(worker_routing.NORMAL):
+        return worker_routing.stateless_native_problem(kind, model, mode=worker_routing.NORMAL,
+                                                       routine_denial=routine_denial)
     if model in OPUS_AGENT_MODELS:
         if kind == TASTE_REVIEWER:
             return routine_denial
@@ -136,6 +120,5 @@ def fable_problem(prompt, target, *, via, role='design'):
     except worker_routing.Fail as err:
         return str(err)
     except Exception:
-        # The outer hooks normally fail open. An unconfirmed claim must deny dispatch.
         return worker_routing.CLAIM_UNAVAILABLE
     return ''

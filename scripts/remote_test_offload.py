@@ -28,6 +28,7 @@ FALSY_VALUES = frozenset({"", "0", "false", "no", "off"})
 SAFE_HOST = re.compile(r"^[A-Za-z0-9._@:-]+$")
 HEX_SHA = re.compile(r"^[0-9a-fA-F]{7,40}$")
 SHORT_SHA_LENGTH = 12
+SSH_TRANSPORT_EXIT = 255  # OpenSSH exits 255 on connection/transport errors vs command exit codes.
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class RemoteTarget:
     repo_dir: str = DEFAULT_REPO_DIR
     python: str = DEFAULT_PYTHON
     ssh_options: tuple[str, ...] = DEFAULT_SSH_OPTIONS
+    fallbacks: tuple["RemoteTarget", ...] = ()
 
 
 def _load_config(path):
@@ -65,25 +67,61 @@ def _validate_sha(value, label):
     return value
 
 
-def resolve_target(flag=None, env=None, config_path=None):
-    """Return a RemoteTarget when offload is opted in via CLI flag or env, else None."""
+def _build_single_target(entry, default_repo, default_py, default_opts):
+    if isinstance(entry, str):
+        return RemoteTarget(host=_validate_host(entry), repo_dir=default_repo, python=default_py, ssh_options=default_opts)
+    if not isinstance(entry, dict):
+        raise ValueError(f"remote test host entry must be a string or object, got {type(entry).__name__}")
+    host = _validate_host(entry.get("host"))
+    repo_dir = str(entry.get("repo_dir") or default_repo).strip()
+    python = str(entry.get("python") or default_py).strip()
+    raw_opts = entry.get("ssh_options")
+    opts = tuple(str(item) for item in raw_opts) if isinstance(raw_opts, list) else default_opts
+    return RemoteTarget(host=host, repo_dir=repo_dir, python=python, ssh_options=opts)
+
+
+def resolve_targets(flag=None, env=None, config_path=None):
+    """Return a non-empty tuple of RemoteTargets when offload is opted in, else ()."""
     env = os.environ if env is None else env
     raw_toggle = env.get(TOGGLE_ENV, "").strip()
     if flag is None and raw_toggle.lower() in FALSY_VALUES:
-        return None
+        return ()
     path = Path(config_path) if config_path is not None else Path(env.get(CONFIG_ENV) or DEFAULT_CONFIG_PATH)
     cfg = _load_config(path)
+    default_repo = (env.get(REPO_ENV) or cfg.get("repo_dir") or DEFAULT_REPO_DIR).strip()
+    default_py = (env.get(PYTHON_ENV) or cfg.get("python") or DEFAULT_PYTHON).strip()
+    raw_opts = cfg.get("ssh_options")
+    default_opts = tuple(str(item) for item in raw_opts) if isinstance(raw_opts, list) else DEFAULT_SSH_OPTIONS
     explicit_host = None
     if isinstance(flag, str) and flag.strip().lower() not in TRUTHY_VALUES:
         explicit_host = flag.strip()
     elif flag is None and raw_toggle.lower() not in TRUTHY_VALUES:
         explicit_host = raw_toggle
-    host = _validate_host(explicit_host or env.get(HOST_ENV) or cfg.get("host"))
-    repo_dir = (env.get(REPO_ENV) or cfg.get("repo_dir") or DEFAULT_REPO_DIR).strip()
-    python = (env.get(PYTHON_ENV) or cfg.get("python") or DEFAULT_PYTHON).strip()
-    raw_opts = cfg.get("ssh_options")
-    ssh_options = tuple(str(item) for item in raw_opts) if isinstance(raw_opts, list) else DEFAULT_SSH_OPTIONS
-    return RemoteTarget(host=host, repo_dir=repo_dir, python=python, ssh_options=ssh_options)
+    raw_hosts = explicit_host or env.get(HOST_ENV)
+    if raw_hosts is not None:
+        parts = [part.strip() for part in str(raw_hosts).split(",") if part.strip()] or [""]
+        return tuple(_build_single_target(part, default_repo, default_py, default_opts) for part in parts)
+    cfg_hosts = cfg.get("hosts")
+    if isinstance(cfg_hosts, list) and cfg_hosts:
+        return tuple(_build_single_target(item, default_repo, default_py, default_opts) for item in cfg_hosts)
+    return (_build_single_target(cfg.get("host"), default_repo, default_py, default_opts),)
+
+
+def resolve_target(flag=None, env=None, config_path=None):
+    """Return primary RemoteTarget (with any pool fallbacks attached) when opted in, else None."""
+    targets = resolve_targets(flag=flag, env=env, config_path=config_path)
+    if not targets:
+        return None
+    primary = targets[0]
+    if len(targets) == 1:
+        return primary
+    return RemoteTarget(
+        host=primary.host,
+        repo_dir=primary.repo_dir,
+        python=primary.python,
+        ssh_options=primary.ssh_options,
+        fallbacks=targets[1:],
+    )
 
 
 def _posix_repo_expr(repo_dir):
@@ -149,13 +187,23 @@ def create_bundle(repo, base, head, bundle_path, runner=subprocess.run):
 
 
 def run_remote_suites(repo, target, base, head, *, full=False, runner=subprocess.run):
-    """Stream `base..head` to `target.host` over SSH and return the remote suite exit code."""
-    script = remote_script(target, base, head, full=full)
+    """Stream `base..head` to `target` (failing over across `target.fallbacks` on SSH transport error)."""
+    candidates = tuple(target) if isinstance(target, (list, tuple)) else (target, *target.fallbacks)
     with tempfile.TemporaryDirectory(prefix="flowstate-bundle-") as scratch:
         bundle = create_bundle(repo, base, head, Path(scratch) / "changes.bundle", runner=runner)
         payload = bundle.read_bytes()
-    command = ["ssh", *target.ssh_options, target.host, f"bash -c {shlex.quote(script)}"]
-    print(f"remote-tests: offloading suites for {head[:SHORT_SHA_LENGTH]} to {target.host} ({target.repo_dir})",
-          flush=True)
-    done = runner(command, input=payload)
-    return done.returncode
+    last_code = SSH_TRANSPORT_EXIT
+    for idx, candidate in enumerate(candidates):
+        script = remote_script(candidate, base, head, full=full)
+        command = ["ssh", *candidate.ssh_options, candidate.host, f"bash -c {shlex.quote(script)}"]
+        print(
+            f"remote-tests: offloading suites for {head[:SHORT_SHA_LENGTH]} to {candidate.host} ({candidate.repo_dir})",
+            flush=True,
+        )
+        done = runner(command, input=payload)
+        last_code = done.returncode
+        if last_code != SSH_TRANSPORT_EXIT:
+            return last_code
+        if idx + 1 < len(candidates):
+            print(f"remote-tests: SSH unreachable on {candidate.host}, failing over to next host", flush=True)
+    return last_code

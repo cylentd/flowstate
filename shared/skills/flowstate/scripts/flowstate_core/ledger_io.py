@@ -45,8 +45,11 @@ def load(path):
 
 
 def save(data, path, *, expire_attempts=True):
+    from . import ledger_compact
+
     if expire_attempts:
         expire_open(data.get('attempts') or {})
+        ledger_compact.prune_dead_baselines(data)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -56,6 +59,7 @@ def save(data, path, *, expire_attempts=True):
         if isinstance(err, Fail):
             raise
         raise Fail(f"cannot write the ledger: {err}", 1)
+    ledger_compact.write_index(data, path)
 
 
 def read_token(lock):

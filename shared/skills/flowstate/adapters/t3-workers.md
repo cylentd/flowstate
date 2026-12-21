@@ -15,7 +15,7 @@ If `attempt-start` reports that Lead rotation is due, follow [Codex standing Lea
    - A ticket wake in the wake home (`<repo>/.claude/wake-home`) still keeps the wake home clean and detached at `origin/main` (`git -C <wake home> checkout --detach origin/main` after fetch).
 2. **Dispatch.** `delegate_task` with:
    - Set `isolation: "worktree"`, `mode: "async"` and a `title`. Pair `role: "design"` with `attempt-start --kind design` for visual design and visual builds, including look tests. Use `role: "implementation"` for nonvisual builds.
-   - **Remote worker offloading:** If `~/.flowstate/config.json` sets `worker_environment_id` (or a linked remote machine is available via `t3_environment_links`), default `target.environmentId` to it for platform-agnostic workers—builds, unit/integration tests, Playwright/browser QA, code reviews, taste reviews, and prototypes—whenever `t3_environment_read` reports `pressure: none`. Leads dispatch directly via `delegate_task` (`target.environmentId`) without relaying through the Orchestrator. Run up to `worker_environment_cap` concurrent remote workers when configured, keeping the local host for OS-specific checks, local GPU workloads, and final landings. Name the target `environmentId` in every brief, not as a one-off note, and count remote jobs from the unfiltered `t3_thread_list`. Run timing or frame-rate comparisons of main and a candidate on the same machine, off a host whose GPU another job holds.
+   - **Remote worker offloading:** Configure a pool of remote machines under `worker_environments` in `~/.flowstate/config.json` (each entry declares `id`, optional `label`, `os`, `arch`, `cap`, `roles`, and `tags`; legacy single-host `worker_environment_id` and `worker_environment_cap` remain supported). Before dispatch, pick the least-loaded eligible host with `python <flowstate>/scripts/flowstate.py select-worker-host --links-json <links> --reads-json <reads> --active-json <threads> [--os <os>] [--role <role>] [--tag <tag>] --json`. It checks reachability, verifies every dimension of `machine.pressure` is `"none"`, enforces each host's concurrency `cap`, and ranks eligible systems by lowest slot utilization and CPU load (falling back to `"local"` for OS-specific checks, local GPU workloads, final landings, or when remote hosts are full/pressured). Leads dispatch directly via `delegate_task` (`target.environmentId`) without relaying through the Orchestrator, and name the selected `environmentId` in every brief. Run timing or frame-rate comparisons of main and a candidate on the same machine, off a host whose GPU another job holds.
    - Run `flowstate.py routing-status` before choosing a worker, including on wakes and retries. In `reserve`, follow the [reserve routes and receipt rules](../reference/config.md#worker-routing). In `normal`, apply the user config's `routing_doc` or the [shared hybrid routing table](../../../model-routing.md#hybrid-routing-for-t3-leads-and-orchestrators).
    - Before the first `delegate_task` in this thread, call `orchestrator_capabilities` with `search` for the routed model. Reuse the result for later dispatches. Call again only after an error or a provider change. Set `target.providerInstanceId` and `target.model` explicitly. Set `reasoningEffort: "medium"` for Codex or `effort: "medium"` for Claude in `target.options` when supported. Follow the [routing policy](../../../model-routing.md) for any change in effort. Include the ambiguity-stop rule in Codex briefs. Use `delegate_task` for cross-provider dispatch. Check the active mode before using any fallback.
 3. **Task text.** It is the worker's only context:
@@ -33,7 +33,6 @@ If `attempt-start` reports that Lead rotation is due, follow [Codex standing Lea
    - "Last step: save your report to a file and run `python <flowstate>/scripts/flowstate.py attempt-deliver ATTEMPT_ID --checkout CHECKOUT_PATH --report REPORT_FILE` (the checkout `attempt-check` verified; one delivery per attempt), so the live Lead gets it even if this thread's Lead has rotated."
    - A brief with a `Worker attempt:` line also carries the exact `attempt-check` command as the worker's first call (`--assigned-checkout` for an isolated worktree), or the attempt cannot close as accepted.
    - For a Codex worker, write every script path absolute, never `~/` or `$HOME/`: its PowerShell passes them to python unexpanded.
-   - Before dispatching a build brief, review it as [orchestration-budget.md](../../../orchestration-budget.md#review-the-brief-before-it-is-sent) says.
    - The no-nesting rule. Never the text `/lead`.
 4. **Ledger.** `add` the item before dispatch. Write the brief and run `attempt-start` in one turn. A successful build or design worker's check assigns the linked running item to that worker when `T3CODE_THREAD_ID` is set. In that case, skip the Lead's owner `set`. Batch writes and parallelize independent reads. Record the branch and checkout path on report.
 
@@ -46,22 +45,6 @@ Before starting that reviewer, apply the [Lead self-check and evidence precheck]
 ## Delegated taste-reviewer
 
 Non-Claude Leads (Codex, Gemini) run `taste-reviewer` via `delegate_task` with `role: "review"`, `target: {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "medium"}}`, `Role: taste-reviewer` on its own line in `task`, and instructions to follow `~/.claude/agents/taste-reviewer.md` and run `taste-record`.
-
-## Single Neon trial
-
-Follow the [quota, reservation and claim steps](../reference/config.md#single-neon-trial-for-task-1182). Call `delegate_task` once with `role: "implementation"`, `isolation: "shared"` and `target: {"providerInstanceId":"antigravity","model":"gemini-4-neon","options":{"thought_level":"medium"}}`. Put `Worker attempt: 1182-u5-neon` on its own line and include the saved brief. The worker runs `attempt-check 1182-u5-neon --checkout . --scope agent-config` in the reserved checkout first.
-
-## Single Sol review of the Neon delivery
-
-Follow the [reservation and claim steps](../reference/config.md#single-sol-review-of-the-neon-delivery) from the delivered candidate checkout. Confirm the exact Codex target and Medium effort in the dispatch catalog. Call `delegate_task` once with `role: "review"`, `isolation: "shared"` and `target: {"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"medium"}}`. Put `Worker attempt: 1182-u5-neon-sol-review` on its own line and include the saved brief and candidate path.
-
-After dispatch, the Lead sets `$reviewer` to the returned `childThreadId` and binds it to the claim.
-
-```powershell
-python $flow attempt-bind-neon-review 1182-u5-neon-sol-review --thread $reviewer
-```
-
-The bound reviewer runs `attempt-check 1182-u5-neon-sol-review --checkout . --scope agent-config` from the reserved candidate checkout. If binding is pending, reread the receipt before checking in again. Once checked in, review the pinned U5 diff and deliver from the same thread and checkout.
 
 ## Waiting and stalls (replaces Lead section 6's stall check)
 

@@ -46,7 +46,7 @@ An item with a `pair` waits until the paired item is `landed`. A landed test the
 - Haiku: fixes with a repro. Sonnet: ordinary nonvisual work. Sol: logic, scripts and test-heavy builds. Sonnet or Opus: visual work. Luna: lookups. A hard slice on Opus needs its two rationale lines.
 - Reviews run at Medium, cross-provider. Sol or Luna build: Claude Sonnet (Opus for a hard-to-undo or visitor-facing ship verdict). Claude build: use the latest Codex Astra, with `gpt-6.3-astra` as the floor. In reserve, follow the reserve rules instead.
 - Before review, check the builder's self-check (HEAD, base, each AC) and run the [evidence check](../../lead/reference/proof.md#evidence-check).
-- After a pass, a runnable Story needs QA ([qa.md](../../lead/reference/qa.md)). Second failed review round on one item: narrow the scope, land what passed and file the rest ([failed-reviews.md](../../lead/reference/failed-reviews.md)).
+- After a pass, user-facing UI and cross-boundary runnable Stories run risk-scoped QA ([qa.md](../../lead/reference/qa.md)). Second failed review round on one item: narrow the scope, land what passed and file the rest ([failed-reviews.md](../../lead/reference/failed-reviews.md)).
 
 ## Land (full: [t3-landing.md](t3-landing.md))
 

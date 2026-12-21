@@ -145,3 +145,50 @@ def test_land_remote_checks_stops_when_local_gate_fails(monkeypatch):
     monkeypatch.setattr(land.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=1))
     monkeypatch.setattr(subject, "run_remote_suites", lambda *a, **kw: pytest.fail("should not offload"))
     assert land._run_remote_checks({}, lambda s: None, subject.RemoteTarget(host="mac-mini"), full=False) == 1
+
+
+def test_resolve_targets_reads_multi_host_pool_from_config(tmp_path):
+    cfg = tmp_path / "remote-tests.json"
+    cfg.write_text(json.dumps({"hosts": [
+        {"host": "worker-a", "repo_dir": "~/src/flowstate", "python": "python3.12"},
+        "worker-b",
+    ]}), encoding="utf-8")
+    targets = subject.resolve_targets("auto", {}, cfg)
+    assert [t.host for t in targets] == ["worker-a", "worker-b"]
+    primary = subject.resolve_target("auto", {}, cfg)
+    assert (primary.host, [f.host for f in primary.fallbacks]) == ("worker-a", ["worker-b"])
+
+
+def test_resolve_targets_accepts_comma_separated_hosts(tmp_path):
+    targets = subject.resolve_targets("worker-a, worker-b", {}, tmp_path / "missing.json")
+    assert [t.host for t in targets] == ["worker-a", "worker-b"]
+
+
+def test_run_remote_suites_fails_over_on_ssh_transport_error(tmp_path):
+    tried = []
+    def fake_runner(cmd, **kw):
+        if cmd[0] == "git" and "rev-parse" in cmd:
+            return SimpleNamespace(returncode=0, stdout=f"{HEAD_SHA}\n", stderr="")
+        if cmd[0] == "git":
+            Path(cmd[5]).write_bytes(b"BUNDLE")
+            return SimpleNamespace(returncode=0, stderr="")
+        tried.append(cmd[5])
+        return SimpleNamespace(returncode=255 if cmd[5] == "worker-a" else 0)
+    target = subject.RemoteTarget(host="worker-a", fallbacks=(subject.RemoteTarget(host="worker-b"),))
+    assert subject.run_remote_suites(tmp_path, target, BASE_SHA, HEAD_SHA, runner=fake_runner) == 0
+    assert tried == ["worker-a", "worker-b"]
+
+
+def test_run_remote_suites_does_not_fail_over_on_suite_failure(tmp_path):
+    tried = []
+    def fake_runner(cmd, **kw):
+        if cmd[0] == "git" and "rev-parse" in cmd:
+            return SimpleNamespace(returncode=0, stdout=f"{HEAD_SHA}\n", stderr="")
+        if cmd[0] == "git":
+            Path(cmd[5]).write_bytes(b"BUNDLE")
+            return SimpleNamespace(returncode=0, stderr="")
+        tried.append(cmd[5])
+        return SimpleNamespace(returncode=1)
+    target = subject.RemoteTarget(host="worker-a", fallbacks=(subject.RemoteTarget(host="worker-b"),))
+    assert subject.run_remote_suites(tmp_path, target, BASE_SHA, HEAD_SHA, runner=fake_runner) == 1
+    assert tried == ["worker-a"]

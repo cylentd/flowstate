@@ -46,14 +46,3 @@ When deciding whether a correction belongs in a receipt, the project or shared p
 - **Propose one lasting workflow fix.** After repeatable waste or a recurring mistake, use the receipts to name the cause, target skill or script, proposed change and success check. Keep one-off findings in the task record. Route the proposal through the existing owner decision path; do not auto-edit governing instructions.
 
 Adapted from Lauren Tan's [pstack](https://github.com/cursor/plugins/blob/main/pstack/README.md).
-
-### Review the brief before it is sent
-
-A written plan, and every brief for a build agent (`builder`, `designer`), gets one small-tier review before work starts. A brief is the only stage with no independent check: tests have `test-validator`, finished work has `reviewer`. A flaw caught here costs seconds; caught mid-build it costs the build. (Owner, 2026-11-17: a replay on one brief took 8 seconds and three of its four findings were real. Trial until 2026-12-01.)
-
-- **Input:** the plan or brief text only. No tools, no file reads, 250 words back.
-- **It answers:** does this make sense; the top problems, ranked, at most four; which part will take longest and whether that part is worth it.
-- **Then:** fix what is real, ignore the rest, send. One review per brief, never a loop, and its time estimates are not used.
-- **Skip** for inline edits, read-only lookups and a re-send of a brief already reviewed.
-- **Size the checking in the brief itself:** a small change gets a unit test and one browser pass. More needs a named risk.
-- **During the trial,** tell the user how many findings each review made and how many were real, so the rule can be kept or dropped on its hit rate.

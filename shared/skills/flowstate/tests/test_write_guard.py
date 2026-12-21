@@ -72,9 +72,9 @@ def test_dispatch_warns_a_worker_write_in_a_temp_home(tmp_path):
 # added to WORKER_ALLOWED_COMMANDS (in write_guard) or to WRITING here, so the guard cannot miss it.
 WRITING = {
     "add", "answer", "ask", "attempt-claim-fable", "attempt-close", "attempt-fallback",
-    "attempt-bind-neon-review", "attempt-claim-neon", "attempt-claim-neon-review",
     "attempt-review-miss", "attempt-start", "attempt-reviewed", "attempt-usage",
     "attempt-remote-assign", "attempt-remote-import",
+    "compact-ledger",
     "coordinator", "coordinator-report", "orchestrator", "orchestrator-report",
     "fable-grant",
     "handoff", "hello", "land-record", "launch", "move", "rekey",

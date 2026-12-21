@@ -4,19 +4,18 @@ import os
 import re
 import subprocess
 import sys
-import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import brief_lint, codex_attempt_usage, fable_grant, git_metadata, play_gate, worker_routing
+from . import attempt_shortcuts, brief_lint, codex_attempt_usage, fable_grant, git_metadata, play_gate, worker_routing
 from .aliases import canon
 from .conductor_registry import Fail
-from .constants import ATTEMPT_EXPIRY_HOURS, ATTEMPT_REPORT_WIDTH, REVIEW_TRIAL_END, REVIEW_TRIAL_START
+from .constants import ATTEMPT_EXPIRY_HOURS, ATTEMPT_REPORT_WIDTH
 from .attempt_usage import record_usage
 from .ledger_brief import clip
 from .model_fallback import (
-    CLAUDE_OPUS_MODELS, DEFAULT_HOURS, KINDS, OPUS_BUILD_EVIDENCE, SECONDS_PER_HOUR,
-    decide, design_model_problem, hard_slice_evidence, logical_stage, normalize_provider, split,
+    CLAUDE_OPUS_MODELS, DEFAULT_HOURS, KINDS, OPUS_BUILD_EVIDENCE,
+    decide, design_model_problem, hard_slice_evidence, logical_stage, normalize_provider,
 )
 
 SWITCH_REASON_LENGTH = 120  # #744: keep the stored error excerpt short
@@ -26,7 +25,7 @@ DISPATCH_STATES = ('queued', 'blocked', 'running')
 DISPATCH_KINDS = ('build', 'design')
 EXPIRED = 'expired'
 BASELINE_FIELD = 'git_metadata'  # #1559: ledger-only, about 12k tokens of hashes when printed
-ROW_ACTIONS = ('start', 'check', 'close', 'reviewed', 'usage', 'bind-neon-review', 'review-miss')
+ROW_ACTIONS = ('start', 'check', 'close', 'reviewed', 'usage', 'review-miss')
 REPORT_FIELDS = ('attempt', 'outcome', 'provider', 'model', 'stage', 'started', 'delivered', 'reviewed',
                  'closed', 'tokens', 'reason')
 FULL_REPORT_HINT = 'Rerun attempt-report with --full for full receipts and reports.'
@@ -136,9 +135,11 @@ def preview_summary(result):
 def start(rows, args, pending_warnings=None, *, ledger=None):
     if args.attempt in rows:
         raise Fail('attempt ID already exists', 2)
+    remote_env = getattr(args, 'remote_environment', None)
+    is_remote = remote_env is not None
     kind = args.kind or (args.stage if args.stage in KINDS else 'other')
     row = dict(task=args.task, stage=args.stage, kind=kind, provider=args.provider, model=args.model,
-               expected=snapshot(args.checkout, args.scope), isolated=args.isolated,
+               expected=snapshot(args.checkout, args.scope), isolated=bool(args.isolated or is_remote),
                observed=None, outcome='open', tokens=None, started=now())
     expire_open(rows, row['started'])
     slot = logical_stage(row)
@@ -157,24 +158,12 @@ def start(rows, args, pending_warnings=None, *, ledger=None):
             raise
     if problem := design_model_problem(kind, row['model']):
         raise Fail(f'reserve: {problem}' if mode == worker_routing.RESERVE else problem, 2)
-    if args.attempt == worker_routing.NEON_ATTEMPT:
-        if mode != worker_routing.RESERVE:
-            raise Fail('reserve: Neon claims require reserve mode.', 2)
-        worker_routing.check_neon_start(row, args)
-    elif args.attempt == worker_routing.NEON_REVIEW_ATTEMPT:
-        if mode != worker_routing.RESERVE:
-            raise Fail('reserve: Sol review claims require reserve mode.', 2)
-        worker_routing.check_neon_review_start(rows, row, args)
-    elif mode == worker_routing.BUDGET:
-        if args.thought_level is not None:
-            row['thought_level'] = args.thought_level
-        if args.reasoning_effort is not None:
-            row['reasoning_effort'] = args.reasoning_effort
+    if args.thought_level is not None:
+        row['thought_level'] = args.thought_level
+    if args.reasoning_effort is not None:
+        row['reasoning_effort'] = args.reasoning_effort
+    if mode == worker_routing.BUDGET:
         row[worker_routing.KEY] = worker_routing.BUDGET
-    elif args.thought_level is not None:
-        raise Fail(worker_routing.NEON_DENIAL, 2)
-    elif args.reasoning_effort is not None:
-        raise Fail(worker_routing.NEON_REVIEW_DENIAL, 2)
     elif mode == worker_routing.RESERVE:
         worker_routing.check_start(rows, row, args, brief)
     elif kind == 'build' and normalize_provider(args.provider) == 'claude' and args.model.lower() in CLAUDE_OPUS_MODELS:
@@ -182,15 +171,19 @@ def start(rows, args, pending_warnings=None, *, ledger=None):
         if not evidence:
             raise Fail(OPUS_BUILD_EVIDENCE, 2)
         row['hard_slice'] = evidence
-    identity = row['expected']
-    # QA can outlast a sibling landing, whose branch cleanup updates common config.
-    scoped = kind in ('build', 'design', 'qa')
-    baseline = {'common': git_metadata.common_snapshot(identity['repo'], scoped=scoped)}
-    if not row['isolated']:
-        gitdir = git_metadata.local_dir(identity['tree'], identity['repo'])
-        baseline['local'] = git_metadata.local_snapshot(gitdir, scoped=scoped)
-    row[BASELINE_FIELD] = baseline
+    if not is_remote:
+        identity = row['expected']
+        # QA can outlast a sibling landing, whose branch cleanup updates common config.
+        scoped = kind in ('build', 'design', 'qa')
+        baseline = {'common': git_metadata.common_snapshot(identity['repo'], scoped=scoped)}
+        if not row['isolated']:
+            gitdir = git_metadata.local_dir(identity['tree'], identity['repo'])
+            baseline['local'] = git_metadata.local_snapshot(gitdir, scoped=scoped)
+        row[BASELINE_FIELD] = baseline
     rows[args.attempt] = row
+    if is_remote:
+        from . import remote_attempt_ledger
+        remote_attempt_ledger.assign(rows, args.attempt, remote_env)
     if pending_warnings is not None and brief is not None:
         pending_warnings.extend(brief_lint.warnings(brief, kind))
     return row
@@ -253,24 +246,9 @@ def apply(rows, args, pending_warnings=None, *, ledger=None):
     if not row or row['outcome'] not in valid_outcomes:
         raise Fail('attempt missing or closed', 2)
     if args.action == 'reviewed':
-        if not row.get('delivered'):
-            raise Fail('attempt has no delivery to review', 2)
-        row.setdefault('reviewed', now())
-        return row
-    if args.action == 'bind-neon-review':
-        if key != worker_routing.NEON_REVIEW_ATTEMPT:
-            raise Fail(worker_routing.NEON_REVIEW_DENIAL, 2)
-        worker_routing.bind_neon_reviewer(rows, row, args.thread)
+        attempt_shortcuts.stamp_reviewed(row, now())
         return row
     if args.action == 'check':
-        if key == worker_routing.NEON_ATTEMPT and 'dispatch_claim' not in row:
-            raise Fail('reserve: the Neon trial requires a dispatch claim before attempt-check.', 2)
-        if key == worker_routing.NEON_REVIEW_ATTEMPT:
-            if not row.get('dispatch_claim'):
-                raise Fail('reserve: the Sol review requires a dispatch claim before attempt-check.', 2)
-            worker_routing.check_neon_reviewer(row, os.environ.get('T3CODE_THREAD_ID', ''))
-            if row.get('observed'):
-                raise Fail('reserve: the Sol reviewer already checked in.', 2)
         observed = check_checkout(row, args)
         if row['provider'] == 'codex' and not row['observed']:
             worker = codex_attempt_usage.current_worker()
@@ -280,12 +258,15 @@ def apply(rows, args, pending_warnings=None, *, ledger=None):
     else:
         if args.outcome == 'accepted' and not row['observed'] and not landed_without_checkout(row):
             raise Fail('starting checkout not verified', 2)
+        stamp = now()
+        if getattr(args, 'reviewed', False):
+            attempt_shortcuts.stamp_reviewed(row, stamp)
         record_usage(rows, row, args)
         if args.reason:
             row['reason'] = clip(' '.join(args.reason.split()), ATTEMPT_REPORT_WIDTH)
         if row['outcome'] == EXPIRED:
             row['expired_at'] = row['closed']
-        row.update(outcome=args.outcome, closed=now())
+        row.update(outcome=args.outcome, closed=stamp)
     return row
 
 
@@ -293,15 +274,6 @@ def dispatch_item(data, row, item_id):
     scope = canon(data, row['expected']['scope'])
     return next((item for item in data['items']
                  if item['id'] == item_id and item['repo'] == scope), None)
-
-
-def check_neon_gate(data, row):
-    item = dispatch_item(data, row, int(row['task']))
-    if item is not None:
-        try:
-            play_gate.check_start(data, item, {}, 'running')
-        except Fail as err:
-            raise Fail(f'reserve: {err}', 2) from err
 
 
 def mark_running(data, row, explicit_item):
@@ -365,43 +337,6 @@ def add_routing_commands(sub, execute):
     miss.add_argument('--evidence', required=True, help='fix commit, issue or failing main run')
 
 
-def accepted_review(row):
-    return row.get('kind') == 'review' and row.get('outcome') == 'accepted'
-
-
-def record_review_miss(rows, attempt, evidence):
-    row = rows.get(attempt, {})
-    if not accepted_review(row):
-        raise Fail('expected an accepted review attempt', 2)
-    evidence = evidence.strip()
-    if not evidence:
-        raise Fail('review miss evidence is required', 2)
-    if 'review_miss' in row and row['review_miss'] != evidence:
-        raise Fail('review miss already recorded', 2)
-    row['review_miss'] = evidence
-    return row
-
-
-def review_miss_rates(rows):
-    counts = {}
-    for row in rows.values():
-        if not accepted_review(row) or not row.get('closed'):
-            continue
-        closed = datetime.fromisoformat(row['closed']).astimezone(timezone.utc).date()
-        if REVIEW_TRIAL_START <= closed <= REVIEW_TRIAL_END:
-            totals = counts.setdefault(row['model'], dict(passed=0, misses=0))
-            totals['passed'] += 1
-            totals['misses'] += bool(row.get('review_miss'))
-    return {model: dict(totals, miss_rate=totals['misses'] / totals['passed'])
-            for model, totals in sorted(counts.items())}
-
-
-def split_report(rows, args):
-    if args.review_misses:
-        return review_miss_rates(rows)
-    return split(rows, time.time() - args.hours * SECONDS_PER_HOUR)
-
-
 def check_rotation_before_start(data, scope, save):
     thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
     if thread:
@@ -421,17 +356,23 @@ def register(sub, locked, load, save):
                 check_rotation_before_start(data, args.scope, save)
             rows = data.setdefault('attempts', {})
             if args.action == 'report':
-                result = summary(rows, args.task)
+                report_rows = rows
+                if getattr(args, 'include_archive', False):
+                    from . import ledger_compact, ledger_io
+                    from .store import store_dir
+                    archived = ledger_compact.load_archived_attempts(ledger_io.ledger_path(store_dir()), args.task)
+                    report_rows = {**archived, **rows}
+                result = summary(report_rows, args.task)
                 if not args.full:
                     result = preview_summary(result)
             elif args.action == 'split':
-                result = split_report(rows, args)
+                result = attempt_shortcuts.split_report(rows, args)
             elif args.action == 'review-miss':
-                result = record_review_miss(rows, args.attempt, args.evidence)
+                result = attempt_shortcuts.record_review_miss(rows, args.attempt, args.evidence)
                 save(data)
             elif args.action == 'fallback':
                 mode = worker_routing.active_mode()
-                if mode == worker_routing.BUDGET or (args.attempt == worker_routing.NEON_REVIEW_ATTEMPT and args.attempt in rows):
+                if mode == worker_routing.BUDGET:
                     result = dict(action='no-target')
                 else:
                     result = decide(rows, args.attempt, args.error, args.builder_provider,
@@ -443,10 +384,7 @@ def register(sub, locked, load, save):
             else:
                 result = apply(rows, args, pending_warnings, ledger=data)
                 if args.action == 'start':
-                    if args.attempt in (worker_routing.NEON_ATTEMPT, worker_routing.NEON_REVIEW_ATTEMPT):
-                        check_neon_gate(data, result)
-                    else:
-                        mark_running(data, result, args.item)
+                    mark_running(data, result, args.item)
                 elif args.action == 'check':
                     claim_running(data, result)
                 save(data)
@@ -457,6 +395,8 @@ def register(sub, locked, load, save):
             receipt = dict(compact_receipt(result), attempt=args.attempt)
             if args.action == 'start':
                 receipt.update(scope=result['expected']['scope'], revision=result['expected']['revision'])
+                if result.get('remote'):
+                    receipt['assignment'] = result['remote']['assignment']
             print(json.dumps(receipt))
         else:
             print(json.dumps(public(result) if args.action in ROW_ACTIONS else result))
@@ -464,7 +404,7 @@ def register(sub, locked, load, save):
 
     add_routing_commands(sub, execute)
     register_verification(sub)
-    for action in ('start', 'check', 'close', 'report', 'reviewed', 'usage', 'bind-neon-review'):
+    for action in ('start', 'check', 'close', 'report', 'reviewed', 'usage'):
         parser = sub.add_parser('attempt-' + action)
         parser.set_defaults(action=action, func=execute)
         parser.add_argument('task' if action == 'report' else 'attempt')
@@ -478,21 +418,22 @@ def register(sub, locked, load, save):
                 parser.add_argument('--' + field, required=True)
             parser.add_argument('--kind', choices=KINDS)
             parser.add_argument('--isolated', action='store_true')
+            parser.add_argument('--remote-environment', help='issue a remote assignment in the same atomic write')
             parser.add_argument('--brief')
             parser.add_argument('--builder-attempt', help='verified work author attempt for a reserve review or validation')
             parser.add_argument('--fable-approved', action='store_true', help='legacy flag; Fable requires an Orchestrator grant')
-            parser.add_argument('--thought-level', help='bind the effort for the single 1182 U5 Neon trial')
-            parser.add_argument('--reasoning-effort', help='bind the effort for the single 1182 U5 Sol review')
+            parser.add_argument('--thought-level', help='record optional Gemini thought_level on the receipt')
+            parser.add_argument('--reasoning-effort', help='record optional reasoningEffort on the receipt')
             parser.add_argument('--item', type=int, help='ledger item ID (defaults to a numeric task ID)')
         elif action == 'check':
             parser.add_argument('--assigned-checkout')
-        elif action == 'bind-neon-review':
-            parser.add_argument('--thread', required=True, help='fresh reviewer thread ID returned by the host')
         elif action == 'report':
             parser.add_argument('--full', action='store_true', help='show full receipts and reports')
+            parser.add_argument('--include-archive', action='store_true', help='include rows from ledger.archive.jsonl')
         elif action == 'close':
             parser.add_argument('outcome', choices=('accepted', 'failed', 'cancelled', 'rejected', 'limit'))
             parser.add_argument('--reason', help='short cause, especially for a cancellation')
+            parser.add_argument('--reviewed', action='store_true', help='stamp reviewed timestamp in the same write')
         if action in ('close', 'usage'):
             usage = parser.add_mutually_exclusive_group()
             usage.add_argument('--tokens', type=int)

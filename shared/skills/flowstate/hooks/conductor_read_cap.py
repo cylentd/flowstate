@@ -17,7 +17,7 @@ if not __package__:
     __package__ = "flowstate.hooks"
 
 from ..scripts.flowstate_core.store import store_dir  # noqa: E402
-from .conductor_id import conductor_repo, read_ledger  # noqa: E402
+from .conductor_id import can_be_conductor_env, conductor_repo, read_index  # noqa: E402
 
 GLOB_TOOL = "Glob"
 GLOB_WILDCARDS = frozenset("*?[{")
@@ -52,10 +52,10 @@ def decide(payload):
     info = payload.get("tool_input") or {}
     path = info.get("file_path") or ""
     limit = info.get("limit")
-    if payload.get("agent_id"):
-        return None  # a subagent has its own context; the cap protects the Lead's main thread
+    if payload.get("agent_id") or not can_be_conductor_env():
+        return None  # a subagent or non-conductor session needs no ledger check
         # agent_type alone is not enough: a Lead started with --agent carries it on the main thread
-    repo = conductor_repo(read_ledger())
+    repo = conductor_repo(read_index())
     if not repo:
         return None
     if payload.get("tool_name") == GLOB_TOOL:
