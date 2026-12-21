@@ -127,6 +127,16 @@ def current_t3_thread():
     return one_thread_token(f"t3:{os.environ.get('T3CODE_THREAD_ID', '').strip()}", "caller")
 
 
+def check_root_claim(tokens):
+    """Validate root identities and bind the claim to the reported T3 caller when available."""
+    if os.environ.get("T3CODE_THREAD_ID", "").strip():
+        caller = current_t3_thread()
+        if tokens != {caller}:
+            raise Fail(f"{caller} can only mark its own registration a root", 2)
+    for token in sorted(tokens):
+        one_thread_token(token, "--session token")
+
+
 def caller_lead_scopes(data):
     """Return the scopes registered to the calling T3 Lead."""
     try:
@@ -138,10 +148,11 @@ def caller_lead_scopes(data):
 
 def register_coordinator(data, session, stamp):
     """Register a root or renew a Coordinator under its t3:<id> token."""
-    tokens = sorted(t3_tokens(session))
+    tokens = t3_tokens(session)
     if len(tokens) != 1:
         raise Fail("--session must hold exactly one t3:<thread id> token", 2)
-    token = one_thread_token(tokens[0], "--session token")
+    check_root_claim(tokens)
+    token, = tokens
     if token in (data.get("settled") or {}):
         raise Fail(f"{token} is settled in the ledger; use a non-retired Orchestrator thread", 2)
     registry = data.setdefault("coordinators", {})
@@ -280,9 +291,15 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
 
 def hello_entry(old, session, stamp, fields):
     """The entry hello stores. fields holds the given path, heartbeat, rotate and owner flags.
-    An entry for the same t3 token is merged, not replaced."""
+    An overlapping registration may keep its chain authority only for previously registered identities."""
+    tokens = t3_tokens(session)
+    previous_tokens = t3_tokens(old.get("session")) if old else set()
+    if fields.get("owner"):
+        check_root_claim(tokens)
     entry = {"session": session, "seen": stamp}
-    if old and t3_tokens(old.get("session")) & t3_tokens(session):
+    if previous_tokens & tokens:
+        if (old.get("root") == ROOT_MARK or old.get("predecessor")) and tokens - previous_tokens:
+            raise Fail("registration renewal cannot add T3 identities", 2)
         entry.update({k: old[k] for k in KEPT_ON_HELLO if k in old})
     if fields.get("path"):
         entry["path"] = fields["path"]  # the conductor's repo folder; a scope key needs it
@@ -350,5 +367,5 @@ def chain_root(data, token):
         if not reg.get("predecessor"):
             if reg.get("root") != ROOT_MARK:
                 raise Fail(f"{token} is a chain root the user did not mark (hello --david)", 2)
-            return token
+            return one_thread_token(token, "chain root")
         token = reg["predecessor"]

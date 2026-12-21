@@ -287,9 +287,9 @@ def cmd_hello(args):
             require_unretired(data, args.repo, token)
         fields = {"path": args.path, "heartbeat": args.heartbeat, "rotate": args.rotate, "owner": args.owner}
         old = data["conductors"].get(args.repo) or {}
+        entry = hello_entry(old, args.session, now(), fields)
         if not t3_tokens(old.get("session")) & t3_tokens(args.session):
             data.get("coordinator_bindings", {}).pop(args.repo, None)
-        entry = hello_entry(old, args.session, now(), fields)
         data["conductors"][args.repo] = entry
         save(data)
     emit_registration_warnings(args.path, sys.stderr)
