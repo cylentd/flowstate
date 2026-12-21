@@ -188,6 +188,7 @@ def test_add_rejects_a_path_as_the_repo_key(tmp_path, env, key):
 
 
 def test_a_ledger_call_from_the_registered_coordinator_renews_its_last_seen(tmp_path, env):
+    env = dict(env, T3CODE_THREAD_ID="coord-x")
     output(tmp_path, env, "coordinator", "--session", "t3:coord-x", script=PORTABLE)
     ledger = tmp_path / ".agent-conductor" / "ledger.json"
     data = json.loads(ledger.read_bytes())
@@ -195,6 +196,6 @@ def test_a_ledger_call_from_the_registered_coordinator_renews_its_last_seen(tmp_
     data["coordinators"]["t3:coord-x"]["seen"] = hour_ago.isoformat(timespec="seconds").replace("+00:00", "Z")
     ledger.write_text(json.dumps(data), encoding="utf-8")
 
-    output(tmp_path, dict(env, T3CODE_THREAD_ID="coord-x"), "list", script=PORTABLE)
+    output(tmp_path, env, "list", script=PORTABLE)
 
     assert json.loads(ledger.read_bytes())["coordinators"]["t3:coord-x"]["seen"] > "2026-12-11"

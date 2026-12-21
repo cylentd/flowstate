@@ -181,10 +181,12 @@ def test_dispatch_preflight_cli_warns_non_blocking_and_fails_when_strict(bloated
     assert rc_strict == preflight.EXIT_FAIL and strict_payload["context_bloat"]["status"] == preflight.FAIL
 
 
-def test_flowstate_launch_emits_non_blocking_context_bloat_warning(isolated_flowstate_env, capsys):
+def test_flowstate_launch_emits_non_blocking_context_bloat_warning(isolated_flowstate_env, capsys, monkeypatch):
     repo, _ = isolated_flowstate_env
     _write_sized(repo / "AGENTS.md", preflight.CONTEXT_BLOAT_WARN_TOTAL_BYTES + 512)
-    assert flowstate.main(["coordinator", "--session", "Coord t3:coord-1"]) == 0
+    with monkeypatch.context() as registration:
+        registration.setenv("T3CODE_THREAD_ID", "coord-1")
+        assert flowstate.main(["coordinator", "--session", "Coord t3:coord-1"]) == 0
     capsys.readouterr()
 
     rc = flowstate.main([
