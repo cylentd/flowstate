@@ -47,12 +47,6 @@ def _warn_output(warning_text: str) -> dict:
 def evaluate(raw: str) -> dict | None:
     """Evaluate a raw PreToolUse stdin JSON string across all four shell checks in one process."""
     try:
-        from compound_check import check as check_compound, reason as compound_reason
-        from git_c_check import bash_ok, powershell_ok
-        from shell_rules import decide as decide_shell_rules
-        from suite_check import reason_for_payload
-        from worker_role import first_assistant_model, first_user_text, is_any_worker
-
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             return None
@@ -62,13 +56,20 @@ def evaluate(raw: str) -> dict | None:
         cmd = (payload.get("tool_input") or {}).get("command") or ""
 
         if tool == "Bash":
+            from compound_check import check as check_compound, reason as compound_reason
+
             hits = check_compound(cmd)
             if hits:
                 return _deny_output(compound_reason(hits))
 
+        from suite_check import reason_for_payload
+
         suite_reason = reason_for_payload(payload)
         if suite_reason:
             return _deny_output(suite_reason)
+
+        from shell_rules import decide as decide_shell_rules
+        from worker_role import first_assistant_model, first_user_text, is_any_worker
 
         today = date.fromisoformat(os.environ["SHELL_RULES_TODAY"]) if os.environ.get("SHELL_RULES_TODAY") else None
         thread_id = os.environ.get("T3CODE_THREAD_ID") or ""
@@ -93,11 +94,18 @@ def evaluate(raw: str) -> dict | None:
         if kind == "warn":
             return _warn_output(text)
 
-        git_ok = bash_ok if tool == "Bash" else powershell_ok
-        if git_ok(cmd):
-            return _allow_output(ALLOW_GIT_C_REASON)
-        return None
     except Exception:
         if TASTE_COMMAND in raw and any(shell in raw for shell in SHELLS):
             return _deny_output(BROKEN_HOOK)
         return None
+
+    try:
+        from git_c_check import bash_ok, powershell_ok
+
+        git_ok = bash_ok if tool == "Bash" else powershell_ok
+        if git_ok(cmd):
+            return _allow_output(ALLOW_GIT_C_REASON)
+    except Exception:
+        # Optional auto-approval falls back to the normal permission flow.
+        pass
+    return None

@@ -38,7 +38,9 @@ def ledger(now=NOW):
                            "old-repo": {"session": "t3:C", "seen": OLD_SEEN}},
             "settled": {}, "coordinators": {}, "items": []}
     hand_off(data, "t3:A", "t3:B", "context full", now)
-    register_coordinator(data, "t3:D", now)
+    with pytest.MonkeyPatch.context() as registration:
+        registration.setenv("T3CODE_THREAD_ID", "D")
+        register_coordinator(data, "t3:D", now)
     return data
 
 

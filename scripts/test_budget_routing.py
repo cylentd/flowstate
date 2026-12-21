@@ -129,3 +129,21 @@ def test_stateless_normal_routing_denies_omitted_delegate_target(budget_env, tmp
     payload = {'tool_name': 'mcp__t3-code__delegate_task', 'tool_input': {'role': 'test', 'task': 'Do work'}}
     kind, msg = t3_tool_gate.decide(payload, 'mcp:launch:lead-1', lambda: _LEAD_STATE, lambda: '', today=_TODAY, now=_NOW)
     assert kind == 'deny' and msg.startswith('normal:')
+
+@pytest.mark.parametrize("models,roles,allowed", [
+    ([], ["test"], False),
+    (["gemini-4-neon"], [], False),
+    ("*", "*", True),
+])
+def test_stateless_dimensions_require_a_match_or_explicit_wildcard(budget_env, monkeypatch, models, roles, allowed):
+    _, _, routing = budget_env
+    policy = {"allow": {"antigravity": {"models": models, "roles": roles}}}
+    monkeypatch.setattr(routing, "routing_policy", lambda *a, **k: policy)
+    target = {"providerInstanceId": "antigravity", "model": "gemini-4-neon"}
+    assert (routing.stateless_t3_problem({"target": target, "role": "test"}) == "") is allowed
+
+
+def test_budget_explicit_global_wildcard_accepts_inherited_target(budget_env, monkeypatch):
+    _, _, routing = budget_env
+    monkeypatch.setattr(routing, "routing_policy", lambda *a, **k: {"allow": "*"})
+    assert routing.budget_t3_problem({"role": "test"}) == ""

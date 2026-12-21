@@ -2,13 +2,14 @@
 import json
 import sys
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from _fresh_helpers import FLOWSTATE
 
 sys.path.insert(0, str(FLOWSTATE / "scripts"))
 from flowstate import main  # noqa: E402
-from flowstate_core import stuck_queue  # noqa: E402
+from flowstate_core import idle_check, stuck_queue  # noqa: E402
 from flowstate_core.constants import (  # noqa: E402
     EXIT_IDLE_WITH_WORK, ORCHESTRATOR_ROTATE_ITEMS, ORCHESTRATOR_ROTATE_RUNS, STUCK_ASK_MINUTES)
 from flowstate_core.conductor_registry import ROOT_MARK  # noqa: E402
@@ -51,6 +52,7 @@ def stuck_rows(data, **kwargs):
 def store(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("FLOWSTATE_DIR", str(tmp_path))
     monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)
+    monkeypatch.setattr(idle_check, "datetime", SimpleNamespace(now=lambda _: NOW))
 
     def run(data, *argv):
         (tmp_path / "ledger.json").write_text(json.dumps(data), encoding="utf-8")
@@ -237,8 +239,9 @@ def test_brief_and_greet_carry_the_rotation_hint(store, tmp_path):
     assert any(f"rotate Orchestrator {COORDINATOR}" in line for line in greeting_sections(tmp_path, None, data)[0])
 
 
-def test_register_coordinator_stamps_registered_once():
+def test_register_coordinator_stamps_registered_once(monkeypatch):
     from flowstate_core.conductor_registry import register_coordinator
+    monkeypatch.setenv("T3CODE_THREAD_ID", COORDINATOR.removeprefix("t3:"))
     data = {"coordinators": {}, "settled": {}}
 
     register_coordinator(data, COORDINATOR, "2026-12-19T01:00:00+00:00")

@@ -304,9 +304,9 @@ def test_shared_gate_paths_run_everything_in_the_real_map(path):
         "shared/skills/flowstate/tests/test_*", "shared/skills/flowstate/scripts/test_portability_lint.py",
         "shared/skills/skill-review/scripts/test_skill_frontmatter.py",
     ]),
-    (["claude/settings.json"], ["claude/hooks/test_block_full_suite.py", "scripts/test_install*.py"]),
+    (["claude/settings.json"], ["claude/hooks/test_block_full_suite.py", "scripts/test_install*.py", "shared/hooks/test_shell_gate.py"]),
     (["claude/CLAUDE.md", "claude/settings.json"], [
-        "claude/hooks/test_block_full_suite.py", "scripts/test_install*.py",
+        "claude/hooks/test_block_full_suite.py", "scripts/test_install*.py", "shared/hooks/test_shell_gate.py",
         "shared/skills/testing/scripts/test_policy_check.py",
     ]),
 ], ids=["scratch-ignore", "global-vision", "scopes-rename", "settings", "settings-and-policy"])
@@ -328,7 +328,7 @@ def test_looks_api_diffs_run_its_python_readers_and_devserver_hash(paths):
     readers = [
         "test_devserver.py", "test_looks_api.py", "test_looks_dashboard.py", "test_looks_decision.py",
         "test_looks_labels.py", "test_looks_no_text.py", "test_looks_points.py", "test_looks_snapshot.py", "test_looks_store.py", "test_looks_text.py",
-        "test_looks_usage.py", "test_looks_viewport.py", "test_looks_wake.py", "test_looks_wake_repo_store.py",
+        "test_looks_ttl.py", "test_looks_usage.py", "test_looks_viewport.py", "test_looks_wake.py", "test_looks_wake_repo_store.py",
         "test_looks_wake_store.py",
     ]
 
@@ -347,10 +347,11 @@ def test_looks_api_diffs_run_its_python_readers_and_devserver_hash(paths):
         "shared/skills/flowstate/tests/test_*", "shared/skills/flowstate/scripts/test_portability_lint.py",
         "shared/skills/skill-review/scripts/test_skill_frontmatter.py",
     ]),
-    (["scripts/stale_base.py"], ["scripts/test_stale_base.py", "scripts/test_git_land.sh", impact.TESTSCHED]),
+    (["scripts/stale_base.py"], ["scripts/test_stale_base.py", "scripts/test_git_land.sh",
+                               "scripts/test_land.py", impact.TESTSCHED]),
     (["scripts/test_stale_base.py"], ["scripts/test_stale_base.py", "scripts/test_git_land.sh"]),
     (["scripts/stale_base.py", "scripts/test_stale_base.py", "shared/landing.md"], [
-        "scripts/test_stale_base.py", "scripts/test_git_land.sh", impact.TESTSCHED,
+        "scripts/test_stale_base.py", "scripts/test_git_land.sh", "scripts/test_land.py", impact.TESTSCHED,
         "shared/skills/testing/scripts/test_policy_check.py",
     ]),
 ], ids=["lead-test", "lead-docs", "stale-base-source", "stale-base-test", "stale-base-and-policy"])
@@ -843,4 +844,49 @@ def test_remote_test_offload_paths_select_narrowly():
 def test_shared_job_paths_select_their_tests_without_fallback(path, suite):
     pick = impact.select([path])
     assert (pick["all"], pick["fallback"]) == (False, None), pick["why"]
+    assert impact.chosen(suite, pick)
+
+@pytest.mark.parametrize(("path", "suite"), [
+    ("claude/settings.json", "shared/hooks/test_shell_gate.py"),
+    ("scripts/looks_api.py", "scripts/test_looks_ttl.py"),
+    ("scripts/looks_snapshot.py", "scripts/test_looks_ttl.py"),
+    ("shared/hooks/worker_routing_hook.py", "scripts/test_budget_routing.py"),
+])
+def test_indirect_consumers_are_in_the_scoped_lane(path, suite):
+    pick = impact.select([path])
+    assert pick["all"] is False, pick["why"]
+    assert impact.chosen(suite, pick)
+
+
+@pytest.mark.parametrize("path", [
+    "shared/skills/flowstate/scripts/flowstate.py",
+    "shared/skills/flowstate/scripts/flowstate_core/conductor_registry.py",
+])
+def test_ledger_cli_changes_select_legacy_entry_point_consumers(path):
+    pick = impact.select([path])
+    required = {"scripts/test_conductor_handoff.py", "scripts/test_conductor_handoff_scopes.py",
+                "scripts/test_conductor_launch.py", "scripts/test_conductor_ledger.py", "scripts/test_lead_number.py",
+                "shared/hooks/test_t3_tool_gate.py",
+                "shared/skills/flowstate/tests/test_fresh_repo.py"}
+    assert (pick["all"], pick["fallback"]) == (False, None)
+    assert {suite for suite in required if not impact.chosen(suite, pick)} == set()
+
+
+@pytest.mark.parametrize(("path", "suite"), [
+    ("shared/skills/flowstate/scripts/flowstate_core/conductor_registry.py",
+     "shared/skills/flowstate/tests/test_coordinator_handoffs.py"),
+    ("shared/skills/flowstate/scripts/flowstate_core/coordinator_reports.py",
+     "shared/skills/flowstate/tests/test_coordinator_handoffs.py"),
+    ("shared/skills/flowstate/scripts/flowstate_core/coordinator_handoffs.py",
+     "shared/skills/flowstate/tests/test_coordinator_handoffs.py"),
+    ("git-hooks/pre-push", "scripts/test_land.py"),
+    ("scripts/git-land.sh", "scripts/test_land.py"),
+    ("scripts/stale_base.py", "scripts/test_land.py"),
+    ("scripts/leak_scan.py", "shared/skills/bug-bounty/scripts/test_skill_hygiene.py"),
+])
+def test_mac_full_lane_regressions_are_selected_from_their_implementation_paths(path, suite):
+    pick = impact.select([path])
+
+    assert (pick["all"], pick["fallback"]) == (False, None), pick["why"]
+    assert suite in REAL_SUITES
     assert impact.chosen(suite, pick)

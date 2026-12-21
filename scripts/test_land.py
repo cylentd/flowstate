@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -77,8 +78,18 @@ def test_git_helper_ignores_inherited_repo_location_variables(isolated, monkeypa
 def pre_push_hooks(isolated):
     hooks = isolated / "hooks"
     hooks.mkdir()
-    shutil.copy2(ROOT / "git-hooks/pre-push", hooks / "pre-push")
+    hook = Path(shutil.copy2(ROOT / "git-hooks/pre-push", hooks / "pre-push"))
+    hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
     return hooks
+
+
+def test_git_can_execute_the_copied_pre_push_hook(isolated, pre_push_hooks):
+    git(isolated, "init", "-q")
+    git(isolated, "config", "core.hooksPath", pre_push_hooks.as_posix())
+
+    result = git(isolated, "hook", "run", "pre-push", check=False)
+
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.fixture

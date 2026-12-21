@@ -11,6 +11,8 @@ LEAK_SCAN = SKILL.parents[2] / 'scripts' / 'leak_scan.py'
 THIS_FILE = Path(__file__).resolve()
 SUFFIXES = {'.py', '.md', '.js', '.json', '.txt'}
 CONFIG = Path.home() / '.flowstate' / 'config.json'
+PRIVATE_NAMES = json.loads(CONFIG.read_text(encoding='utf-8')).get('private_names', []) if CONFIG.exists() else []
+PRIVATE_NAME_KIND = 'configured private name'
 LEAKS = {
     'machine path': r'/Users/|/home/|(?<![\w.])~/|\.t3/worktrees|\.agent-land|C:\\Users',
     'process id': r'\bPID\b\W{0,3}\d+',
@@ -23,37 +25,36 @@ def private_names_pattern(names):
     return '(?i:' + '|'.join(re.escape(name) for name in names) + ')'
 
 
-def configured_private_names():
-    if not CONFIG.exists():
-        return []
-    return json.loads(CONFIG.read_text()).get('private_names', [])
-
-
 def generic_files():
     return [path for path in SKILL.rglob('*')
             if path.is_file() and path.suffix in SUFFIXES
             and path.resolve() != THIS_FILE and '__pycache__' not in path.parts and '.pytest_cache' not in path.parts]
 
 
+def scan_source(paths, pattern, *, root, redact=False):
+    return [PRIVATE_NAME_KIND if redact else f'{path.relative_to(root)}:{number}'
+            for path in paths
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+            if re.search(pattern, line)]
+
+
 @pytest.mark.parametrize('kind', LEAKS)
 def test_the_generic_skill_has_no_project_specific_text(kind):
-    found = [f'{path.relative_to(SKILL)}:{number}' for path in generic_files()
-             for number, line in enumerate(path.read_text().splitlines(), 1) if re.search(LEAKS[kind], line)]
+    found = scan_source(generic_files(), LEAKS[kind], root=SKILL)
     assert found == []
 
 
 def test_no_configured_private_name_appears_in_the_skill():
-    names = configured_private_names()
-    if not names:
-        pytest.skip('no private_names list in ~/.flowstate/config.json')
-    pattern = private_names_pattern(names)
-    found = [f'{path.relative_to(SKILL)}:{number}' for path in generic_files()
-             for number, line in enumerate(path.read_text().splitlines(), 1) if re.search(pattern, line)]
+    found = (scan_source(generic_files(), private_names_pattern(PRIVATE_NAMES), root=SKILL, redact=True)
+             if PRIVATE_NAMES else [])
     assert found == []
 
 
-def test_the_private_name_pattern_matches_a_synthetic_name():
-    assert re.search(private_names_pattern(['Acme.Corp']), 'the acme.corp café')
+def test_the_private_name_pattern_matches_a_synthetic_name(tmp_path):
+    path = tmp_path / 'sample.txt'
+    path.write_text('the acmeXcorp café\nthe acme.corp café\n', encoding='utf-8')
+
+    assert scan_source([path], private_names_pattern(['Acme.Corp']), root=tmp_path) == ['sample.txt:2']
 
 
 def test_the_scan_sees_the_skill_files():
@@ -81,5 +82,8 @@ def test_the_crew_has_a_monkey_tester():
     ('process id', 'PID 4242'),
     ('commit sha', 'rev deadbee1'), ('issue or pull number', 'see #1234'),
 ])
-def test_each_leak_pattern_matches_a_sample(kind, sample):
-    assert re.search(LEAKS[kind], sample)
+def test_each_leak_pattern_matches_a_sample(kind, sample, tmp_path):
+    path = tmp_path / 'sample.txt'
+    path.write_text(f'generic text\n{sample}\n', encoding='utf-8')
+
+    assert scan_source([path], LEAKS[kind], root=tmp_path) == ['sample.txt:2']

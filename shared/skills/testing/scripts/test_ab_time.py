@@ -77,7 +77,8 @@ if sys.platform == "win32":
             "Path('child.pid').write_text(str(child.pid), encoding='ascii')"
         )
         started = perf_counter()
-        _, _, code, leaked = run([sys.executable, "-c", parent], cwd=tmp_path, drain_timeout=1)
+        # A Windows venv launcher contributes an extra process to the job's accounting.
+        _, _, code, leaked = run([sys._base_executable, "-c", parent], cwd=tmp_path, drain_timeout=1)
         pid = int((tmp_path / "child.pid").read_text(encoding="ascii"))
         assert (code, leaked) == (0, 1)
         assert perf_counter() - started < 3

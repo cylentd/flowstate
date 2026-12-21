@@ -2,6 +2,8 @@
 import json
 import subprocess
 
+from _fresh_helpers import run, sandbox_env
+
 GOAL = ["--repo", "project", "--title", "Add a login page", "--goal", "Users can sign in"]
 
 
@@ -21,6 +23,19 @@ def test_the_store_resolves_inside_the_repo_not_home(ledger, repo, installed_hom
 
     assert done.stdout.strip().replace("\\", "/") == (repo / ".flowstate").resolve().as_posix()
     assert installed_home.resolve() not in (repo / ".flowstate").resolve().parents
+
+
+def test_a_linked_worktree_reads_the_same_repo_store(ledger, repo, installed_home, tmp_path):
+    ledger("add", *GOAL)
+    tree = tmp_path / "linked checkout"
+    subprocess.run(["git", "worktree", "add", "--orphan", "-b", "work", str(tree)], cwd=repo, check=True)
+    script = installed_home / ".claude" / "skills" / "flowstate" / "scripts" / "flowstate.py"
+    env = sandbox_env(installed_home)
+    path = run([script, "store-path"], env, tree)
+    items = run([script, "list", "--json"], env, tree)
+    assert (path.returncode, items.returncode) == (0, 0), path.stderr + items.stderr
+    assert path.stdout.strip() == ledger("store-path").stdout.strip()
+    assert [(item["id"], item["title"]) for item in json.loads(items.stdout)] == [(1, "Add a login page")]
 
 
 def test_an_ordinary_goal_is_filed_as_the_first_queued_item(ledger, repo):

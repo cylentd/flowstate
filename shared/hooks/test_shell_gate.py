@@ -65,3 +65,44 @@ def test_settings_json_consolidates_four_shell_hooks_into_one_entry():
     assert gate_entries[0]["matcher"] == "Bash|PowerShell"
     retired = ("block-compound-bash.py", "block-full-suite.py", "shell-rules.py", "allow-git-c.py")
     assert not any(name in dumped for name in retired)
+
+@pytest.fixture
+def isolated_gate(tmp_path):
+    import shutil
+
+    adapter = tmp_path / "claude" / "hooks" / HOOK.name
+    adapter.parent.mkdir(parents=True)
+    shutil.copyfile(HOOK, adapter)
+    modules = tmp_path / "shared" / "hooks"
+    modules.mkdir(parents=True)
+    shutil.copyfile(Path(__file__).with_name("shell_gate.py"), modules / "shell_gate.py")
+    return adapter, modules
+
+
+def run_isolated(adapter, payload):
+    return subprocess.run([sys.executable, str(adapter)], input=json.dumps(payload),
+                          capture_output=True, encoding="utf-8", timeout=10)
+
+
+@pytest.mark.parametrize("command,decision", [("echo hello", None), ("python flowstate.py taste-record x", "deny")])
+def test_adapter_import_crash_preserves_failure_policy(isolated_gate, command, decision):
+    adapter, modules = isolated_gate
+    (modules / "shell_gate.py").write_text("raise RuntimeError('broken install')\n", encoding="utf-8")
+    done = run_isolated(adapter, shell_payload(command, "PowerShell"))
+    assert (done.returncode, done.stderr) == (0, "")
+    output = json.loads(done.stdout or "{}").get("hookSpecificOutput", {})
+    assert output.get("permissionDecision") == decision
+    assert bool(done.stdout) == bool(decision)
+    assert ("taste-record cannot be checked" in output.get("permissionDecisionReason", "")) == bool(decision)
+
+
+def test_suite_denial_survives_an_unavailable_auto_allow_check(isolated_gate):
+    adapter, modules = isolated_gate
+    (modules / "git_c_check.py").write_text("raise RuntimeError('broken install')\n", encoding="utf-8")
+    (modules / "suite_check.py").write_text("def reason_for_payload(payload): return 'Use the scoped lane'\n",
+                                            encoding="utf-8")
+    done = run_isolated(adapter, shell_payload("python -m pytest", "PowerShell"))
+    assert (done.returncode, done.stderr) == (0, "")
+    assert json.loads(done.stdout)["hookSpecificOutput"] == {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Use the scoped lane",
+    }

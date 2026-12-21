@@ -221,6 +221,25 @@ def test_a_deletion_that_reached_main_outside_land_is_not_blamed_on_the_branch(r
     assert code == 0, lines
 
 
+def test_an_entry_added_to_the_base_after_the_manifest_requires_disclosure(repo):
+    path = "tests/test_later.py"
+    git(repo, "checkout", "-q", "base")
+    commit(repo, {path: "def test_later():\n    assert 2 + 2 == 4\n"}, "new base test")
+    git(repo, "checkout", "-q", "-b", "feature-later")
+    edit(repo, "2 + 2 == 4", "2 + 2 > 0", path=path)
+    code, lines = check(repo)
+    assert code == 1 and failing(lines) == {f"{path}::test_later"}
+
+
+def test_reverting_a_base_change_to_the_old_manifest_hash_requires_disclosure(repo):
+    git(repo, "checkout", "-q", "base")
+    edit(repo, "assert double(2) == 4", "assert double(3) == 6", "base tightens fixture")
+    git(repo, "checkout", "-q", "-b", "feature-revert")
+    edit(repo, "assert double(3) == 6", "assert double(2) == 4")
+    code, lines = check(repo)
+    assert code == 1 and failing(lines) == {"tests/test_a.py::test_one"}
+
+
 def test_a_renamed_frozen_test_fails(repo):
     edit(repo, "def test_one():", "def test_one_renamed():")
     code, lines = check(repo)

@@ -154,3 +154,10 @@ def test_timeouts_keep_the_original_error_and_partial_output(tmp_path, monkeypat
     with pytest.raises(subprocess.TimeoutExpired, match="fixture.*timed out"):
         invoke({}, log, "fixture")
     assert "fixture output" in log.read_text(encoding="utf-8")
+
+@pytest.mark.parametrize("job_name", ["pr", "platform"])
+def test_checkout_does_not_persist_credentials_and_fetches_history(job_name):
+    steps = _load_workflow()["jobs"][job_name]["steps"]
+    checkout, = (step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["persist-credentials"] is False
+    assert checkout["with"]["fetch-depth"] == 0

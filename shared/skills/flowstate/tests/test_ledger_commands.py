@@ -143,6 +143,21 @@ def test_land_record_removes_checkout_and_returns_only_child_ids(snapshot, ledge
     assert not tree.exists()
 
 
+def test_land_record_keeps_a_dirty_linked_checkout_and_ledger(snapshot, ledger, repo, tmp_path, landed):
+    tree = tmp_path / 'dirty child'
+    subprocess.run(['git', 'worktree', 'add', '--detach', str(tree)], cwd=repo, check=True)
+    scratch = tree / 'scratch.txt'
+    scratch.write_text('unsaved\n', encoding='utf-8')
+    before = snapshot.read_bytes()
+
+    result = ledger('land-record', '1', '--hash', landed, '--note', 'wired', '--worktree', str(tree))
+
+    assert result.returncode == 1 and 'ledger unchanged, re-run is safe' in result.stderr
+    assert (snapshot.read_bytes(), scratch.read_text(encoding='utf-8')) == (before, 'unsaved\n')
+    registered = subprocess.check_output(['git', 'worktree', 'list', '--porcelain'], cwd=repo, text=True)
+    assert f'worktree {tree.resolve().as_posix()}' in registered.splitlines()
+
+
 def test_rerun_after_removal_finishes_the_record(snapshot, ledger, repo, tmp_path, landed):
     tree = tmp_path / 'child checkout'
     subprocess.run(['git', 'worktree', 'add', '--orphan', '-b', 'child', str(tree)], cwd=repo, check=True)

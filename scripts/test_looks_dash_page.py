@@ -97,7 +97,9 @@ def test_new_and_old_links_open_their_view(opened, query, heading):
 def test_answer_opens_that_exact_question_and_back_returns_to_it(opened):
     from playwright.sync_api import expect
     page = opened()
-    page.locator("#answer-3-rank").click()
+    answer = page.locator("#answer-3-rank")
+    expect(answer).to_have_attribute("href", "/flowstate/index.html#3")
+    answer.click()
     expect(page.locator("body")).to_have_attribute("data-view", "questions")
     expect(page.locator(".card h1")).to_have_text("Pick the arena light")
     assert page.url == PAGE + "#3"

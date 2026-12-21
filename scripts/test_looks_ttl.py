@@ -4,7 +4,9 @@ Run: python -m pytest scripts/test_looks_ttl.py
 """
 import json
 import sys
+from io import BytesIO
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -111,3 +113,14 @@ def test_verdict_files_are_parsed_once_across_projects(tmp_path, monkeypatch):
     sources.read_verdicts()
     sources.read_verdicts()
     assert len(parsed) == 3
+
+@pytest.mark.parametrize("setting", ["FLOWSTATE_DIR", "AGENT_CONDUCTOR_DIR", "AGENT_LAND_HOME"])
+def test_live_cache_isolated_when_a_source_changes(tmp_path, monkeypatch, setting):
+    sent = []
+    monkeypatch.setattr(looks_ttl, "build_live", lambda: {"keys": [len(sent)]})
+    for directory in ("first", "second"):
+        monkeypatch.setenv(setting, str(tmp_path / directory))
+        request = Mock(path="/__looks/live", headers={"Host": "localhost"}, command="GET", wfile=BytesIO())
+        looks_api.handle(request, "GET")
+        sent.append((request.send_response.call_args.args[0], json.loads(request.wfile.getvalue())))
+    assert sent == [(200, {"keys": [0]}), (200, {"keys": [1]})]

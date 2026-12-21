@@ -8,9 +8,9 @@
 and folds the file into the landed commit. Feature branches never carry it, so parallel branches
 never conflict on it, and a test new on a branch is free to change until it lands.
 
-The gate (`gate_check`, run by land_gate.py) reads the file as committed at the merge base of the
-base ref and HEAD, hashes HEAD's files the same way, and fails (1) on every frozen entry whose hash
-differs or that is gone (deleted or renamed), unless a commit in base..HEAD carries a line
+The gate (`gate_check`, run by land_gate.py) reads the manifest at the merge base of the base ref and
+HEAD. It hashes the tests on both trees so a stale manifest still protects expectations on the base.
+It fails (1) on a changed or removed frozen entry unless a commit in base..HEAD carries a line
 
     Test-Reapproved: <entry> <reason>
 
@@ -308,13 +308,12 @@ def gate_check(root, base, config):
         head = collect_ref(root, "HEAD", config, missing)
         bodies = reapprovals(root, base)
         tight_bodies = reapprovals(root, base, TIGHTENED)
-        # A test change that reached main outside the land script leaves .frozen.json stale; what the
-        # fork's own tree already holds is not this branch's doing.
-        # The fork is read with the fork's own config: the branch's may name files it adds (a golden split
-        # per area), which are new there, and drop files it deletes, which must still count as frozen.
+        # Use the fork's config and actual hashes to cover landed tests regardless of manifest drift.
+        # Keep manifest hashes for previously frozen entries that the branch reintroduces.
         fork_cfg = read_blobs(root, fork, [".testing.json"]).get(".testing.json")
         at_fork = collect_ref(root, fork, json.loads(fork_cfg.decode("utf-8")) if fork_cfg else {}, [])
-        moved = sorted(k for k, h in frozen.items() if head.get(k) != h and head.get(k) != at_fork.get(k))
+        baseline = frozen | at_fork
+        moved = sorted(k for k, h in baseline.items() if head.get(k) != h and (k in at_fork or k in head))
         approvals = fa.enabled(root, base)
         # Under the opt-in the ratchet list is the fork point's, so a branch cannot add an entry to lower it.
         ratchet_cfg = (json.loads(fork_cfg.decode("utf-8")) if fork_cfg else {}) if approvals else config
@@ -325,7 +324,7 @@ def gate_check(root, base, config):
         return 2, [f"git error: {exc}"]
     except (ValueError, fa.verdict.VerdictError) as exc:
         return 2, [str(exc)]
-    unfrozen = [k for k in missing if k not in frozen]
+    unfrozen = [k for k in missing if k not in baseline]
     if unfrozen:
         return 2, ["freeze config names what is not there: " + ", ".join(unfrozen)]
     fails, approved, tightened, typed = [], [], [], []
@@ -349,7 +348,7 @@ def gate_check(root, base, config):
                 lines.append(f"Test-Tightened: {key} needs a reason; ignored")
             if tight:
                 lines.append(f"Test-Tightened cannot cover a deleted entry: {key}")
-    new = len(set(head) - set(frozen))
+    new = len(head.keys() - baseline.keys())
     if fails:
         lines.insert(0, f"FAIL: {len(fails)} frozen entries changed without a reapproval:")
         lines += [f"  {'changed' if k in head else 'deleted'}  {k}" for k in fails]
@@ -366,7 +365,7 @@ def gate_check(root, base, config):
         if approvals:
             lines.append("With freeze.approvals: true, Owner's typed token is required.")
         return 1, lines
-    token = fa.token_for(typed, frozen, head, url) if typed else None
+    token = fa.token_for(typed, baseline, head, url) if typed else None
     if token and token not in fa.logged_tokens():
         lines.insert(0, f"FAIL: {len(typed)} reapproved entries lack Owner's typed approval:")
         lines += [f"  needs a token  {k}" for k in typed]

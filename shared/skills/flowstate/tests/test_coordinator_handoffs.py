@@ -18,10 +18,16 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setenv("FLOWSTATE_DIR", str(tmp_path))
     monkeypatch.setenv("T3CODE_THREAD_ID", "lead")
     import flowstate
-
     assert flowstate.main(["hello", "--repo", "app", "--session", "Lead t3:lead"]) == 0
     assert flowstate.main(["add", "--repo", "app", "--title", "Assigned change"]) == 0
-    return flowstate.main
+
+    def invoke(argv, *, caller=None):
+        with monkeypatch.context() as identity:
+            if caller is not None:
+                identity.setenv("T3CODE_THREAD_ID", caller)
+            return flowstate.main(argv)
+
+    return invoke
 
 
 @pytest.fixture
@@ -34,7 +40,7 @@ def transport(cli, monkeypatch):
 
 
 def bind(cli, thread):
-    assert cli(["coordinator", "--session", f"Coordinator t3:{thread}", "--repo", "app"]) == 0
+    assert cli(["coordinator", "--session", f"Coordinator t3:{thread}", "--repo", "app"], caller=thread) == 0
 
 
 def report(cli, text=REPORT, *options):

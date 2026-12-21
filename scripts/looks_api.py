@@ -558,8 +558,9 @@ def handle(handler, method):
         send_json(handler, STATUS_OK, looks_snapshot.build_snapshot())
     elif method == "GET" and route == "/__looks/live":
         import looks_snapshot
-        store = (os.environ.get("FLOWSTATE_DIR"), os.environ.get("AGENT_CONDUCTOR_DIR"))  # another ledger is another slot
-        send_json(handler, STATUS_OK, looks_snapshot.cached(("live", *store), lambda: looks_snapshot.build_live()))
+        sources = (os.environ.get("FLOWSTATE_DIR"), os.environ.get("AGENT_CONDUCTOR_DIR"),
+                   os.environ.get("AGENT_LAND_HOME"))
+        send_json(handler, STATUS_OK, looks_snapshot.cached(("live", *sources), looks_snapshot.build_live))
     elif method == "GET" and route == "/__looks/usage":
         import looks_usage
         attempts = ledger().load().get("attempts") or {}

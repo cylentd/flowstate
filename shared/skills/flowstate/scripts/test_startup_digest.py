@@ -12,9 +12,10 @@ LIVE_STAMP = '9999-01-01T00:00:00Z'
 
 
 @pytest.fixture(autouse=True)
-def isolated_routing_config(ledger, monkeypatch):
+def isolated_ledger_env(ledger, monkeypatch):
     for key in ('HOME', 'USERPROFILE'):
         monkeypatch.setitem(ledger.env, key, str(ledger.path))
+    monkeypatch.delitem(ledger.env, 'T3CODE_THREAD_ID', raising=False)
 
 
 def running(item_id, **fields):

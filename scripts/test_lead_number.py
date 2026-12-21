@@ -11,6 +11,7 @@ SCRIPT = Path(__file__).with_name("conductor-ledger.py")
 
 def _ok(tmp_path, *args):
     env = dict(os.environ, AGENT_CONDUCTOR_DIR=str(tmp_path))
+    env.pop("T3CODE_THREAD_ID", None)  # Registrations use fixture sessions.
     r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True,
                        text=True, encoding="utf-8", env=env)
     assert r.returncode == 0, r.stderr

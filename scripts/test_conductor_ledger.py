@@ -119,11 +119,12 @@ def test_add_without_title_exits_2(tmp_path):
 def test_default_store_is_dot_agent_conductor_under_home(tmp_path):
     env = _env(tmp_path)
     del env["AGENT_CONDUCTOR_DIR"]
+    env.pop("T3CODE_THREAD_ID", None)  # Exercise the home default as a standalone CLI caller.
     env["HOME"] = str(tmp_path)
     env["USERPROFILE"] = str(tmp_path)
     r = subprocess.run(
         [sys.executable, str(SCRIPT), "add", "--repo", "r", "--title", "t"],
-        capture_output=True, text=True, env=env,
+        capture_output=True, text=True, env=env, cwd=tmp_path,
     )
     assert r.returncode == 0, r.stderr
     assert (tmp_path / ".agent-conductor" / "ledger.json").exists()

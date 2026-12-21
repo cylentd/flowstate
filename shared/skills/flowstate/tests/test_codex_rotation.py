@@ -56,8 +56,10 @@ def test_transfer_retires_predecessor_and_restores_ticket_once(ledger):
 
 
 @pytest.fixture
-def prepared(ledger):
-    conductor_registry.register_coordinator(ledger, COORDINATOR, STAMP)
+def prepared(ledger, monkeypatch):
+    with monkeypatch.context() as caller:
+        caller.setenv("T3CODE_THREAD_ID", COORDINATOR.removeprefix("t3:"))
+        conductor_registry.register_coordinator(ledger, COORDINATOR, STAMP)
     ledger["coordinator_bindings"] = {SCOPE: COORDINATOR}
     return lead_rotation.prepare(ledger, SCOPE, OLD, NOW, 195_000, lambda _: "wake-1")["id"]
 
@@ -359,8 +361,10 @@ def test_in_place_plan_reuses_request_and_blocks_dispatch(ledger, in_place_plan)
 
 
 @pytest.mark.parametrize("caller", [OLD, COORDINATOR])
-def test_pending_in_place_checkpoint_cannot_transfer(ledger, in_place_plan, caller):
-    conductor_registry.register_coordinator(ledger, COORDINATOR, STAMP)
+def test_pending_in_place_checkpoint_cannot_transfer(ledger, in_place_plan, caller, monkeypatch):
+    with monkeypatch.context() as registration:
+        registration.setenv("T3CODE_THREAD_ID", COORDINATOR.removeprefix("t3:"))
+        conductor_registry.register_coordinator(ledger, COORDINATOR, STAMP)
     ledger["coordinator_bindings"] = {SCOPE: COORDINATOR}
     before = deepcopy(ledger)
     with pytest.raises(Fail, match="in-place rotation cannot transfer"):

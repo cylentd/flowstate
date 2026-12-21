@@ -102,12 +102,20 @@ def test_abandoned_transfer_cannot_move_ownership(prepared, cli, tmp_path, calle
     assert data == before
 
 
-def test_abandoned_refresh_cannot_restore_with_matching_fresh_session(cli, tmp_path):
+@pytest.fixture
+def bound_refresh_checkpoint(cli, tmp_path, monkeypatch):
     plan = cli("old", "prepare")
     data = ledger_io.load(tmp_path / "ledger.json")
-    conductor_registry.register_coordinator(data, COORDINATOR, STAMP)
+    with monkeypatch.context() as caller:
+        caller.setenv("T3CODE_THREAD_ID", COORDINATOR.removeprefix("t3:"))
+        conductor_registry.register_coordinator(data, COORDINATOR, STAMP)
     data["coordinator_bindings"] = {SCOPE: COORDINATOR}
     ledger_io.save(data, tmp_path / "ledger.json")
+    return plan
+
+
+def test_abandoned_refresh_cannot_restore_with_matching_fresh_session(bound_refresh_checkpoint, cli, tmp_path):
+    plan = bound_refresh_checkpoint
     cli("coordinator", "cancel", plan["id"])
     data = ledger_io.load(tmp_path / "ledger.json")
     before = deepcopy(data)

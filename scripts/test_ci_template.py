@@ -65,3 +65,8 @@ def test_impact_maps_the_template_and_its_test(path):
     pick = impact.select([path])
     assert pick["all"] is False, pick["why"]
     assert "scripts/test_ci_template.py" in pick["suites"]
+
+def test_adopter_checkout_does_not_persist_credentials_and_fetches_history():
+    checkout, = (step for step in _job()["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["persist-credentials"] is False
+    assert checkout["with"]["fetch-depth"] == 0

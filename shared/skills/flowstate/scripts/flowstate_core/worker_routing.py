@@ -67,6 +67,10 @@ def routing_policy(mode=BUDGET, home=None):
     return policy
 
 
+def route_values(value):
+    return [entry for entry in value if isinstance(entry, str)] if isinstance(value, list) else []
+
+
 def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     """Stateless check of (providerInstanceId, model, role) against routing.json for `mode`."""
     try:
@@ -81,27 +85,24 @@ def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     if allow == '*':
         return ''
     rule = allow.get(provider) if isinstance(allow, dict) else None
-    if not isinstance(rule, dict):
+    if not provider or not model or not isinstance(rule, dict):
         allowed = ', '.join(sorted(allow)) if isinstance(allow, dict) and allow else 'none'
         return (f'{mode}: provider {provider!r} is not allowed in routing.json. '
                 f'Allowed providers: {allowed}.')
-    models = rule.get('models') or []
-    roles = [str(r).lower() for r in (rule.get('roles') or [])]
-    if models and model not in models:
+    models = rule.get('models', [])
+    roles = rule.get('roles', [])
+    if models != '*' and model not in route_values(models):
         return (f'{mode}: model {model!r} is not allowed for {provider!r} in routing.json '
-                f'(allowed: {", ".join(models)}).')
-    if roles and role not in roles:
+                f'(allowed: {", ".join(route_values(models)) or "none"}).')
+    role_values = [name.lower() for name in route_values(roles)]
+    if roles != '*' and role not in role_values:
         return (f'{mode}: role {role!r} is not allowed for {provider!r} in routing.json '
-                f'(allowed: {", ".join(roles)}).')
+                f'(allowed: {", ".join(role_values) or "none"}).')
     return ''
 
 
 def budget_t3_problem(tool_input, home=None):
     """Stateless check of (providerInstanceId, model, role) against budget mode in routing.json."""
-    target = tool_input.get('target') or {}
-    if not target.get('providerInstanceId') and not target.get('model'):
-        return ("budget: provider '' is not allowed in routing.json. "
-                "Use antigravity (gemini-4-neon/carbon) or queue the stage.")
     return stateless_t3_problem(tool_input, mode=BUDGET, home=home)
 
 

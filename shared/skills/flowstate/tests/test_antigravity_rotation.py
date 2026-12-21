@@ -216,7 +216,9 @@ def coordinator_store(tmp_path, monkeypatch):
     store = tmp_path / "store"
     store.mkdir()
     data = {"conductors": {}, "items": []}
-    conductor_registry.register_coordinator(data, "Coordinator t3:coord", STAMP)
+    with monkeypatch.context() as caller:
+        caller.setenv("T3CODE_THREAD_ID", "coord")
+        conductor_registry.register_coordinator(data, "Coordinator t3:coord", STAMP)
     (store / "ledger.json").write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setenv("FLOWSTATE_DIR", str(store))
     return store
