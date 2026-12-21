@@ -6,6 +6,8 @@ Keep replies concise. Lead with the result and end with one concrete next step: 
 
 ## Writing (docs, UI copy, reports, commit messages, replies)
 
+For human-facing writing only, follow the `writing-hygiene` skill. Agent-to-agent messages and machine-readable handoffs follow the recipient’s requirements for detail and format.
+
 Write for the reader, not the author. The reader is busy, smart, and has ADHD.
 
 - Lead with the result. The first line must stand alone.
