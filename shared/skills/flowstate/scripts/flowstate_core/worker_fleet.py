@@ -73,12 +73,12 @@ def configured_fleet(config: dict[str, Any]) -> list[dict[str, Any]]:
     return entries
 
 
-def _parse_links(payload: Any) -> dict[str, dict[str, Any]]:
+def _parse_links(payload: Any) -> dict[str, dict[str, Any]] | None:
     if payload is None:
-        return {}
+        return None
     rows = payload.get("links") if isinstance(payload, dict) else payload
     if not isinstance(rows, list):
-        return {}
+        raise Fail("links payload must be a list or an object with a 'links' list", 2)
     return {
         str(row["environmentId"]).strip(): row
         for row in rows
@@ -137,13 +137,13 @@ def _pressure_healthy(machine: dict[str, Any]) -> bool:
 
 def _evaluate_host(
     entry: dict[str, Any],
-    links: dict[str, dict[str, Any]],
+    links: dict[str, dict[str, Any]] | None,
     reads: dict[str, dict[str, Any]],
     active_counts: dict[str, int],
     filters: dict[str, Any],
 ) -> dict[str, Any]:
     env_id = entry["id"]
-    link = links.get(env_id)
+    link = links.get(env_id) if links is not None else None
     read = reads.get(env_id) or {}
     platform = read.get("platform") if isinstance(read.get("platform"), dict) else {}
     machine = read.get("machine") if isinstance(read.get("machine"), dict) else {}
@@ -151,7 +151,7 @@ def _evaluate_host(
     host_arch = entry["arch"] or str(platform.get("arch") or "").strip().lower()
     label = entry["label"] if entry["label"] != env_id else str(read.get("label") or (link or {}).get("label") or env_id)
     active = active_counts.get(env_id, 0)
-    reachable = True if not links else (link is not None and str(link.get("status") or "").lower() == "reachable")
+    reachable = True if links is None else (link is not None and str(link.get("status") or "").lower() == "reachable")
     pressure_ok = _pressure_healthy(machine)
     cpu_pct = float(machine.get("cpuUsedPercent") or 0.0)
     mem_gb = float(machine.get("memoryAvailableGb") or 0.0)

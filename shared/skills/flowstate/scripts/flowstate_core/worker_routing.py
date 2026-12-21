@@ -77,13 +77,14 @@ def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     provider = str(target.get('providerInstanceId') or '')
     model = str(target.get('model') or '')
     role = str(tool_input.get('role') or 'general').lower()
-    if not provider and not model:
-        return ''
     allow = policy.get('allow') or {}
-    rule = allow.get(provider)
+    if allow == '*':
+        return ''
+    rule = allow.get(provider) if isinstance(allow, dict) else None
     if not isinstance(rule, dict):
+        allowed = ', '.join(sorted(allow)) if isinstance(allow, dict) and allow else 'none'
         return (f'{mode}: provider {provider!r} is not allowed in routing.json. '
-                f'Allowed providers: {", ".join(sorted(allow)) or "none"}.')
+                f'Allowed providers: {allowed}.')
     models = rule.get('models') or []
     roles = [str(r).lower() for r in (rule.get('roles') or [])]
     if models and model not in models:

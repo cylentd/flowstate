@@ -14,15 +14,35 @@ from .constants import INDEX_MIN_LEDGER_BYTES
 BASELINE_FIELD = "git_metadata"
 BUILDER_KINDS = frozenset({"build", "design"})
 CLOSED_ITEM_STATES = frozenset({"landed", "dropped"})
+LIVE_OUTCOMES = frozenset({"open", "expired"})
 INDEX_FILENAME = "ledger.index.json"
 ARCHIVE_FILENAME = "ledger.archive.jsonl"
 INDEX_KEYS = ("conductors", "coordinators", "coordinator_bindings", "settled", "aliases")
 
 
-def _attempt_tree_exists(row: dict[str, Any]) -> bool:
+def _verified_tree_exists(row: dict[str, Any]) -> bool:
+    if row.get("isolated"):
+        observed = row.get("observed")
+        if not isinstance(observed, dict):
+            return False
+        tree = str(observed.get("tree") or "").strip()
+        return bool(tree) and os.path.exists(tree)
     identity = row.get("observed") or row.get("expected") or {}
     tree = str(identity.get("tree") or "").strip()
     return bool(tree) and os.path.exists(tree)
+
+
+def _closed_item_keys(data: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
+        (canon(data, item.get("repo")), str(item.get("id")))
+        for item in (data.get("items") or [])
+        if isinstance(item, dict) and item.get("state") in CLOSED_ITEM_STATES
+    }
+
+
+def _attempt_item_key(data: dict[str, Any], row: dict[str, Any]) -> tuple[str, str]:
+    scope = canon(data, (row.get("expected") or {}).get("scope"))
+    return scope, str(row.get("item", row.get("task", "")))
 
 
 def _parse_iso(stamp: Any) -> datetime | None:
@@ -36,29 +56,23 @@ def _parse_iso(stamp: Any) -> datetime | None:
 
 
 def prune_dead_baselines(data: dict[str, Any], *, check_trees: bool = False) -> int:
-    """Drop `git_metadata` from closed non-builder, non-accepted, or already-landed attempts."""
+    """Drop `git_metadata` from finalized non-builder, non-accepted, or already-landed attempts."""
     attempts = data.get("attempts")
     if not isinstance(attempts, dict) or not attempts:
         return 0
-    closed_items = {
-        (canon(data, item.get("repo")), str(item.get("id")))
-        for item in (data.get("items") or [])
-        if isinstance(item, dict) and item.get("state") in CLOSED_ITEM_STATES
-    }
+    closed_items = _closed_item_keys(data)
     pruned = 0
     for row in attempts.values():
         if not isinstance(row, dict) or BASELINE_FIELD not in row:
             continue
         outcome = row.get("outcome")
-        if outcome == "open":
+        if outcome in LIVE_OUTCOMES:
             continue
-        scope = canon(data, (row.get("expected") or {}).get("scope"))
-        item_key = str(row.get("item", row.get("task", "")))
         keep = (
             outcome == "accepted"
             and row.get("kind") in BUILDER_KINDS
-            and (scope, item_key) not in closed_items
-            and (not check_trees or _attempt_tree_exists(row))
+            and _attempt_item_key(data, row) not in closed_items
+            and (not check_trees or _verified_tree_exists(row))
         )
         if not keep:
             row.pop(BASELINE_FIELD, None)
@@ -88,37 +102,58 @@ def _existing_archive_keys(target: Path) -> set[tuple[str, str]]:
     return keys
 
 
+def _needs_worktree_retention(data: dict[str, Any], row: dict[str, Any], closed_items: set[tuple[str, str]]) -> bool:
+    if row.get("outcome") not in ("accepted", "expired") or row.get("kind") not in BUILDER_KINDS:
+        return False
+    if _attempt_item_key(data, row) in closed_items:
+        return False
+    return _verified_tree_exists(row)
+
+
+def _rotation_stamp(row: dict[str, Any], settled: dict[str, Any], *, is_coordinator_rot: bool) -> datetime | None:
+    abandoned = row.get("abandoned")
+    abandoned_at = abandoned.get("at") if isinstance(abandoned, dict) else abandoned
+    if is_coordinator_rot:
+        old_settled = (settled.get(row.get("old")) or {}).get("settled") if isinstance(settled, dict) else None
+        return _parse_iso(abandoned_at or old_settled or row.get("created"))
+    return _parse_iso(row.get("restored") or row.get("restored_in_place") or abandoned_at or row.get("created"))
+
+
 def _collect_archivable(data: dict[str, Any], cutoff: datetime) -> list[tuple[str, str, str, dict[str, Any]]]:
     evicted: list[tuple[str, str, str, dict[str, Any]]] = []
     attempts = data.get("attempts") or {}
+    closed_items = _closed_item_keys(data)
     referenced_builders = {
         str(r.get("builder_attempt"))
         for r in attempts.values()
-        if isinstance(r, dict) and r.get("outcome") == "open" and r.get("builder_attempt")
+        if isinstance(r, dict) and r.get("outcome") in LIVE_OUTCOMES and r.get("builder_attempt")
     }
     for key, row in list(attempts.items()):
         if not isinstance(row, dict) or row.get("outcome") == "open" or key in referenced_builders:
             continue
+        if row.get("outcome") == "expired" and _attempt_item_key(data, row) not in closed_items:
+            continue
         stamp = _parse_iso(row.get("closed") or row.get("started"))
-        if stamp is not None and stamp < cutoff and not _attempt_tree_exists(row):
+        if stamp is not None and stamp < cutoff and not _needs_worktree_retention(data, row, closed_items):
             evicted.append(("attempts", "attempt", str(key), row))
     live_tokens = set(data.get("coordinators") or {})
     for entry in (data.get("conductors") or {}).values():
         live_tokens.update(session_tokens(entry))
-    for token, row in list((data.get("settled") or {}).items()):
-        if token in live_tokens or not isinstance(row, dict):
+    settled = data.get("settled") or {}
+    for key, row in list((data.get("lead_rotations") or {}).items()):
+        if not isinstance(row, dict) or row.get("old") in live_tokens or row.get("new") in live_tokens:
             continue
-        stamp = _parse_iso(row.get("at"))
-        if stamp is not None and stamp < cutoff:
-            evicted.append(("settled", "settled", str(token), row))
-    for map_key, kind in (("lead_rotations", "lead_rotation"), ("coordinator_rotations", "coordinator_rotation")):
-        for key, row in list((data.get(map_key) or {}).items()):
-            if not isinstance(row, dict):
-                continue
-            done = any(row.get(f) for f in ("restored", "restored_in_place", "abandoned", "transferred"))
-            stamp = _parse_iso(row.get("restored") or row.get("restored_in_place") or row.get("created"))
-            if done and stamp is not None and stamp < cutoff:
-                evicted.append((map_key, kind, str(key), row))
+        done = bool(row.get("restored") or row.get("restored_in_place") or row.get("abandoned"))
+        stamp = _rotation_stamp(row, settled, is_coordinator_rot=False)
+        if done and stamp is not None and stamp < cutoff:
+            evicted.append(("lead_rotations", "lead_rotation", str(key), row))
+    for key, row in list((data.get("coordinator_rotations") or {}).items()):
+        if not isinstance(row, dict) or row.get("old") in live_tokens or row.get("new") in live_tokens:
+            continue
+        done = row.get("status") == "transferred" or bool(row.get("abandoned"))
+        stamp = _rotation_stamp(row, settled, is_coordinator_rot=True)
+        if done and stamp is not None and stamp < cutoff:
+            evicted.append(("coordinator_rotations", "coordinator_rotation", str(key), row))
     return evicted
 
 
@@ -235,7 +270,7 @@ def _projected_bytes(data: dict[str, Any], archive_days: int | None, ledger_file
     cutoff = datetime.now(timezone.utc) - timedelta(days=archive_days)
     evicted = {(m, k) for m, _, k, _ in _collect_archivable(data, cutoff)}
     clone = dict(data)
-    for map_key in ("attempts", "settled", "lead_rotations", "coordinator_rotations"):
+    for map_key in ("attempts", "lead_rotations", "coordinator_rotations"):
         if isinstance(clone.get(map_key), dict):
             clone[map_key] = {k: v for k, v in clone[map_key].items() if (map_key, str(k)) not in evicted}
     return len(json.dumps(clone, indent=2, ensure_ascii=False).encode("utf-8"))
@@ -277,7 +312,7 @@ def register(sub, locked, load, save, ledger_path_fn) -> None:
         return 0
 
     cmd = sub.add_parser("compact-ledger", help="prune dead git_metadata, archive aged history, and refresh sidecar index")
-    cmd.add_argument("--archive-days", type=int, help="move closed attempts/settled/rotations older than N days to ledger.archive.jsonl")
+    cmd.add_argument("--archive-days", type=int, help="move closed attempts and retired rotations older than N days to ledger.archive.jsonl")
     cmd.add_argument("--dry-run", action="store_true", help="estimate space savings without writing ledger.json")
     cmd.add_argument("--json", action="store_true", help="print machine-readable compaction stats")
     cmd.set_defaults(func=execute)

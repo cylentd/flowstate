@@ -80,6 +80,18 @@ def test_select_worker_host_skips_pressured_offline_or_capped_hosts(multi_fleet_
     assert (picked["target"], picked["selected"]) == ("local", None)
 
 
+def test_empty_links_json_marks_configured_remote_hosts_unreachable(multi_fleet_home: Path, tmp_path: Path):
+    empty_links = tmp_path / "empty-links.json"
+    empty_links.write_text(json.dumps({"links": []}), encoding="utf-8")
+    hosts_res = run_cli(multi_fleet_home, "worker-hosts", "--links-json", str(empty_links), "--json")
+    assert hosts_res.returncode == 0, hosts_res.stderr
+    hosts = json.loads(hosts_res.stdout)
+    assert all(not h["reachable"] and not h["eligible"] and "unreachable" in h["reasons"] for h in hosts)
+    pick_res = run_cli(multi_fleet_home, "select-worker-host", "--links-json", str(empty_links), "--json")
+    assert pick_res.returncode == 0, pick_res.stderr
+    assert json.loads(pick_res.stdout)["target"] == "local"
+
+
 def test_select_worker_host_filters_by_os_role_and_tag(multi_fleet_home: Path):
     ios = run_cli(multi_fleet_home, "select-worker-host", "--os", "darwin", "--tag", "ios-sim", "--json")
     assert ios.returncode == 0, ios.stderr

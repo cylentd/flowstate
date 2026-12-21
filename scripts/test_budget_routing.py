@@ -117,3 +117,15 @@ def test_stateless_routing_json_drives_normal_mode_override(budget_env, tmp_path
     assert _t3_decide(t3_tool_gate, 'implementation', 'codex', 'gpt-6.2-sol')[0] == 'deny'
     assert agent_gate.decide({'subagent_type': 'taste-reviewer', 'model': '', 'description': 'taste'}) is None
     assert agent_gate.decide({'subagent_type': 'builder', 'model': 'sonnet', 'description': 'build'}) is not None
+
+
+def test_stateless_normal_routing_denies_omitted_delegate_target(budget_env, tmp_path):
+    _, t3_tool_gate, worker_routing = budget_env
+    worker_routing.set_mode(worker_routing.NORMAL)
+    override = tmp_path / '.flowstate' / 'routing.json'
+    override.parent.mkdir(parents=True, exist_ok=True)
+    cfg = {'modes': {'normal': {'allow': {'antigravity': {'models': ['gemini-4-neon'], 'roles': ['test']}}}}}
+    override.write_text(json.dumps(cfg), encoding='utf-8')
+    payload = {'tool_name': 'mcp__t3-code__delegate_task', 'tool_input': {'role': 'test', 'task': 'Do work'}}
+    kind, msg = t3_tool_gate.decide(payload, 'mcp:launch:lead-1', lambda: _LEAD_STATE, lambda: '', today=_TODAY, now=_NOW)
+    assert kind == 'deny' and msg.startswith('normal:')
