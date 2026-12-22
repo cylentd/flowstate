@@ -17,7 +17,8 @@ ADD = ("add", "--repo", "alpha", "--title", "Plan")
 @pytest.fixture
 def env(tmp_path):
     result = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path), GIT_CONFIG_NOSYSTEM="1")
-    for key in ("FLOWSTATE_DIR", "AGENT_CONDUCTOR_DIR", "PYTHONPATH", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
+    for key in ("FLOWSTATE_DIR", "AGENT_CONDUCTOR_DIR", "T3CODE_THREAD_ID", "PYTHONPATH",
+                "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
         result.pop(key, None)
     return result
 

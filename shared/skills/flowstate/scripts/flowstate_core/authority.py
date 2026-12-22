@@ -163,6 +163,8 @@ def require_scope_control(data, caller, scope, action):
         require_fresh_lead(data, caller, scope, action)
     elif entry.get("project_binding") or entry.get("coordinator") or scope in (data.get("coordinator_bindings") or {}):
         require_manager(data, caller, scope, action)
+    elif entry and caller.role != LOCAL:
+        refuse(f"{caller.token} may not {action}: only the registered Lead or the user controls {scope}")
 
 
 def authorize_hello(data, scope, session, caller, root):

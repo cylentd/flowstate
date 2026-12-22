@@ -156,6 +156,14 @@ def migrate(data, caller, now):
     return placed
 
 
+def listed_holds(data, args):
+    rows = list((data.get("holds") or {}).values()) if args.all else active(data)
+    if not args.repo:
+        return rows
+    key = scope_key(data, args.repo)
+    return [row for row in rows if scope_key(data, row["scope"]) == key]
+
+
 def register(sub, locked, load, save, now, find_item):
     def run_hold(args):
         with locked():
@@ -177,11 +185,6 @@ def register(sub, locked, load, save, now, find_item):
             if lift(data, args.id, identify(data), args, now()):
                 save(data)
         print(f"{args.id} lifted")
-
-    def run_list(args):
-        data = load()
-        rows = list((data.get("holds") or {}).values()) if args.all else active(data)
-        print(json.dumps([h for h in rows if not args.repo or _key(data, h["scope"]) == _key(data, args.repo)], indent=2))
 
     def run_migrate(args):
         if not args.apply:
@@ -214,7 +217,7 @@ def register(sub, locked, load, save, now, find_item):
     listed = sub.add_parser("holds", help="list active holds as JSON")
     listed.add_argument("--repo")
     listed.add_argument("--all", action="store_true", help="include lifted and expired holds")
-    listed.set_defaults(func=run_list)
+    listed.set_defaults(func=lambda args: print(json.dumps(listed_holds(load(), args), indent=2)))
 
     moved = sub.add_parser("holds-migrate", help="preview, or with --apply record, holds kept as flags or notes")
     moved.add_argument("--apply", action="store_true")

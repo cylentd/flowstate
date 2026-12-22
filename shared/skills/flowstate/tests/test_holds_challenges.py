@@ -21,6 +21,12 @@ def place(world, *args, thread="orch"):
     return json.loads(world.ok("hold", *args, thread=thread))["id"]
 
 
+def test_filtered_holds_use_the_canonical_scope(ready):
+    wanted = place(ready, "--repo", "app", *OWNER)
+    place(ready, "--repo", "other", *OPERATIONAL, thread="rogue")
+    assert [row["id"] for row in json.loads(ready.ok("holds", "--repo", "APP"))] == [wanted]
+
+
 @pytest.mark.parametrize("tier", [OPERATIONAL, OWNER], ids=["operational", "owner"])
 @pytest.mark.parametrize("target", ["item", "scope"])
 def test_a_hold_stops_self_pull_and_starts_until_it_is_lifted(ready, tier, target):

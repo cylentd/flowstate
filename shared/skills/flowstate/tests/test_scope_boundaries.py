@@ -1,7 +1,21 @@
 """Registration and authority at shared ledger scope boundaries."""
 import pytest
 
-from _ea_helpers import STALE, portfolio  # noqa: F401
+from _ea_helpers import STALE, WORKER, portfolio  # noqa: F401
+
+
+@pytest.mark.parametrize(("caller", "command"), [
+    (WORKER, ("handoff", "--from", "t3:mine", "--to", "t3:next", "--note", "Rotate")),
+    ("stray", ("hello", "--repo", "mine", "--session", "t3:stray")),
+    ("rogue", ("move", "1", "--repo", "other")),
+    ("retired", ("rekey", "--from", "mine", "--to", "renamed")),
+])
+@pytest.mark.parametrize("root", [(), ("--david",)])
+def test_unbound_live_lead_keeps_control_of_its_scope(portfolio, caller, command, root):
+    portfolio.ok("hello", "--repo", "mine", "--session", "t3:mine", *root, thread="mine")
+    portfolio.ok("add", "--repo", "mine", "--title", "Work")
+    portfolio.edit(lambda data: data.setdefault("settled", {}).update({"t3:retired": {"scope": "old"}}))
+    assert "may not" in portfolio.refused(*command, thread=caller)
 
 
 @pytest.mark.parametrize(("successor", "error"), [
