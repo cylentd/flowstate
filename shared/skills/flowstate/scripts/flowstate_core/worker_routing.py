@@ -43,26 +43,38 @@ def active_mode():
     return mode
 
 
-def has_stateless_policy(mode, home=None):
-    """True when routing.json (or user ~/.flowstate/routing.json) declares a stateless policy for `mode`."""
+def routing_path(home=None):
     user_path = Path(home or Path.home()) / '.flowstate' / 'routing.json'
-    path = user_path if user_path.is_file() else ROUTING_FILE
+    try:
+        user_path.lstat()
+    except FileNotFoundError:
+        return ROUTING_FILE
+    return user_path
+
+
+def has_stateless_policy(mode, home=None):
+    """Treat an unreadable local override as active so policy validation refuses it."""
+    try:
+        path = routing_path(home)
+    except OSError:
+        return True
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return False
-    return isinstance((data.get('modes') or {}).get(mode), dict)
+        return path != ROUTING_FILE
+    modes = data.get('modes') if isinstance(data, dict) else None
+    return mode in modes if isinstance(modes, dict) else path != ROUTING_FILE
 
 
 def routing_policy(mode=BUDGET, home=None):
     """Load stateless routing policy from ~/.flowstate/routing.json or shared/routing.json."""
-    user_path = Path(home or Path.home()) / '.flowstate' / 'routing.json'
-    path = user_path if user_path.is_file() else ROUTING_FILE
     try:
+        path = routing_path(home)
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as err:
-        raise Fail(f'{mode}: routing policy {path} is unavailable: {err}', 2) from err
-    policy = (data.get('modes') or {}).get(mode)
+        raise Fail(f'{mode}: routing policy is unavailable: {err}', 2) from err
+    modes = data.get('modes') if isinstance(data, dict) else None
+    policy = modes.get(mode) if isinstance(modes, dict) else None
     if not isinstance(policy, dict):
         raise Fail(f'{mode}: routing policy missing mode {mode!r} in {path}.', 2)
     return policy
@@ -79,6 +91,8 @@ def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     except Fail as err:
         return str(err)
     target = tool_input.get('target') or {}
+    if not isinstance(target, dict):
+        return f'{mode}: routing: malformed-request — expected a target object'
     provider = str(target.get('providerInstanceId') or '')
     model = str(target.get('model') or '')
     role = str(tool_input.get('role') or 'general').lower()

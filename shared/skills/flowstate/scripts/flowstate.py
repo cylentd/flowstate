@@ -33,6 +33,7 @@ from flowstate_core.ledger_decision import (
     add_decision_args, add_rank_args, check_ask, given, read_captures, read_options, read_status_summary,
 )
 from flowstate_core.ledger_io import reap_stale
+from flowstate_core import incidents
 from flowstate_core.resume import print_status
 from flowstate_core.resume_state import park_pending
 from flowstate_core.scope_conformance import emit_registration_warnings
@@ -142,10 +143,10 @@ def cmd_ask(args):
     options = read_options(args.options)
     captures, labels = read_captures(args.capture, args.capture_as)
     summary = read_status_summary(args)
-    taste = taste_receipt.gate(captures, args.taste_exempt)
     with locked():
         data = load()
         item = find_item(data, args.id)
+        taste = taste_receipt.gate(captures, args.taste_exempt, item)
         decision = owner_relay.ask_decision(data, item, args)
         landing_authority.bind_release_ask(data, item, decision)
         options = owner_relay.ask_options(decision, options)
@@ -421,6 +422,7 @@ def build_parser(batch_state=None):
     register_launch(sub, locked, load, save, now)
     executive.register(sub, locked, load, save, now)
     ea_events.register(sub, locked, load, save, now)
+    incidents.register(sub, __file__)
     orchestrator_launch.register(sub, locked, load, save, now)
     portfolio.register(sub, load)
     owner_relay.register(sub, locked, load, save, now, find_item, notify_answer)
@@ -460,7 +462,7 @@ def main(argv=None, *, _batch_state=None):
     except Fail as err:
         print(f"conductor-ledger: {err}", file=sys.stderr)
         code = err.code
-    if code == 0 and args.command != landing_authority.COMMAND:
+    if code == 0 and args.command not in (landing_authority.COMMAND, *incidents.COMMANDS):
         post_command.finish(args, child_batch, _batch_state, locked, load, save, now, ledger_path, os.environ, sys.stderr)
     return code
 

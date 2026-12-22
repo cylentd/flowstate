@@ -93,8 +93,9 @@ WRITING = {
     "coordinator", "coordinator-report", "orchestrator", "orchestrator-report",
     "fable-grant",
     "handoff", "hello", "land-record", "launch", "move", "rekey",
+    "incident-record",
     "rotate-coordinator", "rotate-orchestrator", "rotate-lead",
-    "routing-set", "set", "takeover", "thread-settled", "verify",
+    "routing-set", "set", "takeover", "taste-correct", "thread-settled", "verify",
     "ticket ack", "ticket event", "ticket open", "ticket release", "ticket update", "ticket wake",
 }
 

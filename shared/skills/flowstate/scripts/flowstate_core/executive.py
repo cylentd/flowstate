@@ -3,17 +3,37 @@
 The EA lives in its own registry, `executives`, never in `coordinators`: it launches no Leads and lands
 nothing, and Lead checks ask for an Orchestrator above the Lead, not for the chain root. One EA per ledger.
 """
+from .authority import bind_message
 from .conductor_registry import (
     EA, ROOT_MARK, Fail, bound_coordinator, current_t3_thread, is_stale, one_thread_token, registration, t3_tokens)
+from .remote_attempt import launched
 from .store import project_identity
 
 
-def register_ea(data, session, stamp, replace=False):
-    """Register or renew the calling thread as the EA. The user typed `/flowstate ea` in it."""
+def successor_provenance(data, token, replace, sender, message):
+    """Check the ledger half of the successor's host-verified evidence under the write lock."""
+    from .portfolio import find, require_own_store
+
+    if not (replace and sender and (message or "").strip()):
+        raise Fail("verified successor entry requires --replace, --from-ea and --authorized-by", 2)
+    require_own_store(find("."))
+    if sender != live_ea(data) or sender == token:
+        raise Fail("the successor sender must be the live mapped EA", 2)
+    bind_message(data, message, f"replacing the EA with {token}", True, predecessor=sender, successor=token)
+    return {"via": "EA successor", "token": token, "from": sender, "message": message.strip()}
+
+
+def register_ea(data, session, stamp, replace=False, *, sender=None, message=None):
+    """Register or renew the calling thread after the T3 adapter verifies entry."""
     token = current_t3_thread()
     if t3_tokens(session) != {token}:
         raise Fail(f"{token} can only register itself as the Executive Assistant", 2)
     registry = data.setdefault("executives", {})
+    provenance = {"via": "/flowstate ea", "token": token}
+    if sender is not None or message is not None:
+        provenance = successor_provenance(data, token, replace, sender, message)
+    elif token not in registry and launched(token.removeprefix("t3:")):
+        raise Fail("an agent launch requires verified successor entry", 2)
     if token not in registry:
         if registration(data, token):
             raise Fail(f"{token} already holds or held another role; start the Executive Assistant in a fresh thread", 2)
@@ -22,8 +42,7 @@ def register_ea(data, session, stamp, replace=False):
             raise Fail(f"{live} is the live Executive Assistant; pass --replace only when the user retires it", 2)
         for other in list(registry):
             retire(data, other, token, stamp)
-        registry[token] = {"role": EA, "root": ROOT_MARK, "registered": stamp,
-                           "root_provenance": {"via": "/flowstate ea", "token": token}}
+        registry[token] = {"role": EA, "root": ROOT_MARK, "registered": stamp, "root_provenance": provenance}
     registry[token].update(session=session, seen=stamp)
     return token
 
@@ -90,11 +109,14 @@ def register(sub, locked, load, save, now):
     def run_ea(args):
         with locked():
             data = load()
-            token = register_ea(data, args.session, now(), args.replace)
+            token = register_ea(data, args.session, now(), args.replace,
+                                sender=args.from_ea, message=args.authorized_by)
             save(data)
         print(f"ea {token}")
 
-    parser = sub.add_parser("ea", help="register or renew the thread the user typed /flowstate ea in")
+    parser = sub.add_parser("ea", help="register or renew a verified Executive Assistant thread")
     parser.add_argument("--session", required=True, help='"<name> t3:<this thread id>"')
     parser.add_argument("--replace", action="store_true", help="retire a live EA; only when the user asked")
+    parser.add_argument("--from-ea", help="live predecessor token verified in the T3 successor handoff")
+    parser.add_argument("--authorized-by", help="host message ID of the verified direct Owner successor request")
     parser.set_defaults(func=run_ea)
