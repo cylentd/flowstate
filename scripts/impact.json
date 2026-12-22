@@ -30,6 +30,8 @@
                            "suites": ["scripts/test_install*.py"]},
     "project-instructions": {"paths": ["shared/projects/AGENTS.md"], "suites": ["shared/skills/agentic-foundation/*test_*"]},
     "skills": {"paths": ["shared/skills/"], "suites": ["shared/skills/skill-review/scripts/test_skill_frontmatter.py"]},
+    "skill-creator": {"paths": ["shared/skills/skill-creator/"],
+                      "suites": ["shared/skills/skill-creator/scripts/test_aggregate_benchmark.py"]},
     "bug-bounty": {"paths": ["shared/skills/bug-bounty/"], "suites": ["shared/skills/bug-bounty/*test_*"]},
     "build-right": {"paths": ["shared/skills/build-right/"],
                     "suites": ["shared/skills/build-right/*test_*", "shared/skills/agentic-foundation/*test_*"]},

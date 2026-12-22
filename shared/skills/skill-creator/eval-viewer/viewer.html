@@ -1189,6 +1189,25 @@
 
       html += "</tbody></table>";
 
+      const reliability = data.reliability;
+      const reliabilityRows = Object.entries(reliability?.configurations || {});
+      if (reliabilityRows.length) {
+        const { attempts, cases } = reliability;
+        const windowLabel = escapeHtml(String(attempts));
+        const score = count => count == null ? "Incomplete" : escapeHtml(count + "/" + cases);
+        html += "<h3>Repeat-run reliability</h3>";
+        html += '<table class="benchmark-table"><thead><tr><th>Configuration</th><th>Graded receipts</th>';
+        html += "<th>Pass@1</th><th>Pass@" + windowLabel + " (any)</th><th>Pass^" + windowLabel + " (all)</th>";
+        html += "</tr></thead><tbody>";
+        for (const [config, metrics] of reliabilityRows) {
+          html += "<tr><td>" + escapeHtml(config.replace(/_/g, " ")) + "</td>";
+          html += "<td>" + escapeHtml(metrics.graded + "/" + metrics.expected) + "</td>";
+          html += "<td>" + score(metrics.pass_at_1) + "</td><td>" + score(metrics.pass_at_k) + "</td>";
+          html += "<td>" + score(metrics.pass_all_k) + "</td></tr>";
+        }
+        html += "</tbody></table>";
+      }
+
       // Per-eval breakdown (if runs data available)
       const runs = data.runs || [];
       if (runs.length > 0) {
