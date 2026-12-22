@@ -76,11 +76,13 @@ def test_page_sends_to_current_lead_when_the_webhook_still_targets_the_old_lead(
 
 
 @pytest.fixture()
-def rotated_lead(home):
+def rotated_lead(home, monkeypatch):
     led = looks_api.ledger()
     put(home, [item(1, owner="t3:old")], {"demo-app": {"session": "t3:old", "seen": "9999-01-01"}})
     wake_file(home, "demo-app", WAKE_PREFIX + "old", thread="old")
-    led.cmd_handoff(argparse.Namespace(from_="t3:old", to="t3:successor", scope="demo-app", note="rotate"))
+    with monkeypatch.context() as caller:
+        caller.setenv("T3CODE_THREAD_ID", "old")
+        led.cmd_handoff(argparse.Namespace(from_="t3:old", to="t3:successor", scope="demo-app", note="rotate"))
     return led
 
 
