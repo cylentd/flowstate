@@ -66,7 +66,15 @@
         "install": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "allJobs": { "type": "boolean", "default": false } }
+          "properties": {
+            "allJobs": { "type": "boolean", "default": false },
+            "preserveDisabledJobs": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "default": [],
+              "description": "Exact names of Windows tasks that must already be disabled and stay disabled during sync."
+            }
+          }
         }
       }
     },

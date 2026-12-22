@@ -17,6 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PROCESS_TIMEOUT_SECONDS = 15
 
 
+def test_install_schema_accepts_a_list_of_disabled_task_names():
+    path = ROOT / "shared/skills/flowstate/config.schema.json"
+    user = json.loads(path.read_text(encoding="utf-8"))["$defs"]["user"]
+    options = user["properties"]["install"]["properties"]
+    assert "preserveDisabledJobs" in options
+    assert options["preserveDisabledJobs"]["type"] == "array"
+    assert options["preserveDisabledJobs"]["items"]["type"] == "string"
+
+
 class Runner:
     def __init__(self, code=0):
         self.code, self.calls = code, []
