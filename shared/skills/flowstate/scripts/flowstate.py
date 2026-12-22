@@ -14,12 +14,12 @@ import ticket
 from flowstate_core import aged_questions, answer_notify, batch, challenges, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
 from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, owner_relay, post_command, registration_args, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
-from flowstate_core.authority import authorize_handoff, authorize_hello, identify
+from flowstate_core.authority import authorize_hello, identify, require_scope_control
 from flowstate_core.attempt_delivery import register as register_delivery
 from flowstate_core.attempt_receipts import expired_by_item, register as register_receipts
 from flowstate_core.conductor_launch import register as register_launch
 from flowstate_core.conductor_registry import (
-    Fail, caller_lead_scopes, hand_off, hello_entry, require_unretired,
+    Fail, caller_lead_scopes, hand_off, handoff_scope, hello_entry, require_unretired,
     settle_launched, settle_lines, stale_coordinator_lines, t3_tokens, who_rows,
 )
 from flowstate_core.self_pull import answer_lines
@@ -320,9 +320,9 @@ def cmd_who(args):
 def cmd_handoff(args):
     with locked():
         data = load()
-        args.scope = canon(data, args.scope) if args.scope else None
-        authorize_handoff(data, identify(data), args.from_)
-        scope, old = hand_off(data, args.from_, args.to, args.note, now(), args.scope)
+        scope = handoff_scope(data, args.from_, canon(data, args.scope))
+        require_scope_control(data, identify(data), scope, f"hand off {scope}")
+        scope, old = hand_off(data, args.from_, args.to, args.note, now(), scope)
         save(data)
     print(f"scope {scope}")
     print(f"heartbeat {old.get('heartbeat') or 'none'}")

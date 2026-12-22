@@ -12,11 +12,11 @@ from datetime import datetime, timedelta, timezone
 
 from .aliases import canon
 from .authority import LOCAL, audit, bind_message, identify, owner_words, require_manager
-from .conductor_registry import Fail
+from .conductor_registry import LEGACY_HOLD_FLAGS, Fail
 from .constants import EXIT_INVALID_ITEM, OPERATIONAL_HOLD_HOURS
+from .scope_keys import scope_key
 
 OPERATIONAL, OWNER_CONSTRAINT = TIERS = ("operational", "owner-constraint")
-LEGACY_FLAGS = ("held", "paused", "hold")
 CLOSED = ("landed", "dropped")
 HOLD_PROSE = re.compile(r"\bon hold\b|\bhold (?:until|for|off)\b|\bheld (?:until|for|by)\b|\bpaused\b"
                         r"|\bdo not (?:start|land|merge|ship)\b|^\s*hold\b", re.IGNORECASE)
@@ -53,14 +53,11 @@ def active(data, now=None):
     return [hold for hold in (data.get("holds") or {}).values() if is_active(hold, now)]
 
 
-def _key(data, scope):
-    return str(canon(data, scope)).casefold()
-
-
-def scope_hold(data, scope, now=None):
+def scope_hold(data, scope, now=None, *, tier=None):
     """The first active hold on the whole scope, or None."""
-    return next((h for h in active(data, now) if h.get("item") is None and _key(data, h["scope"]) == _key(data, scope)),
-                None)
+    key = scope_key(data, scope)
+    return next((h for h in active(data, now) if h.get("item") is None and (tier is None or h["tier"] == tier)
+                 and scope_key(data, h["scope"]) == key), None)
 
 
 def item_hold(data, item, now=None):
@@ -125,7 +122,7 @@ def prose_tier(text):
 
 def legacy_text(record, source, note):
     """Every flag on a record and its note, so one unclear part makes the whole hold the user's."""
-    flags = [record[name] for name in LEGACY_FLAGS if record.get(name)]
+    flags = [record[name] for name in LEGACY_HOLD_FLAGS if record.get(name)]
     parts = [flag if isinstance(flag, str) else f"{source} was marked held" for flag in flags]
     return " ".join(" ".join([*parts, note]).split())
 
@@ -138,7 +135,7 @@ def legacy_holds(data):
     records += [(f"item:{i['id']}", i["repo"], i["id"], i) for i in data["items"] if i.get("state") not in CLOSED]
     found = []
     for source, scope, item_id, record in records:
-        flagged = any(record.get(name) for name in LEGACY_FLAGS)
+        flagged = any(record.get(name) for name in LEGACY_HOLD_FLAGS)
         note = str(record.get("note") or "") if item_id is not None else ""
         if not flagged and (source in known or not HOLD_PROSE.search(note)):
             continue
@@ -154,7 +151,7 @@ def migrate(data, caller, now):
     for record, fields in legacy_holds(data):
         require_manager(data, caller, canon(data, fields["scope"]), "migrate holds")
         placed.append(place(data, caller, now, **fields))
-        for flag in LEGACY_FLAGS:
+        for flag in LEGACY_HOLD_FLAGS:
             record.pop(flag, None)
     return placed
 

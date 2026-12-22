@@ -45,7 +45,7 @@ def decided_commit(item, old, given):
 
 
 def challenge(data, item, caller, args, stamp):
-    """(row, changed). The same candidate and evidence reference is the same challenge, open or settled.
+    """(row, announce, changed). The same evidence and first known candidate retain the existing challenge.
     An Orchestrator challenges its EA, or the user when it has none; the EA challenges the user."""
     require_manager(data, caller, canon(data, item["repo"]), f"challenge {args.decision_id}", (ORCHESTRATOR, EA))
     decision_id = one_line("decision_id", args.decision_id)
@@ -55,13 +55,15 @@ def challenge(data, item, caller, args, stamp):
     basis = {"candidate": decided_commit(item, old, check_sha(args.candidate)),
              "evidence_ref": one_line("evidence_ref", args.evidence_ref)}
     if old and old["evidence_ref"] == basis["evidence_ref"] and old["candidate"] in (None, basis["candidate"]):
-        return old, False
+        changed = old["candidate"] != basis["candidate"]
+        old["candidate"] = basis["candidate"]
+        return old, False, changed
     history = [*old["history"], {k: v for k, v in old.items() if k != "history"}] if old else []
     row = {"id": decision_id, "item": item["id"], "by": caller.token, "status": OPEN, "opened": stamp,
            "to": EA if caller.role == ORCHESTRATOR and caller.entry.get("reports_to") else OWNER, **basis,
            **{field: one_line(field, getattr(args, field)) for field in FIELDS}, "history": history}
     data.setdefault("challenges", {})[decision_id] = row
-    return row, True
+    return row, True, True
 
 
 def override(data, row, item, caller, args, stamp):
@@ -84,10 +86,10 @@ def register(sub, locked, load, save, now, find_item):
     def run_challenge(args):
         with locked():
             data = load()
-            row, changed = challenge(data, find_item(data, args.item), identify(data), args, now())
+            row, announce, changed = challenge(data, find_item(data, args.item), identify(data), args, now())
             if changed:
                 save(data)
-        print("\n".join(lines(row)) if changed else f"{row['id']} already {row['status']}; continue unaffected work")
+        print("\n".join(lines(row)) if announce else f"{row['id']} already {row['status']}; continue unaffected work")
 
     def run_override(args):
         with locked():

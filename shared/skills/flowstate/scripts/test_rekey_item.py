@@ -97,7 +97,8 @@ def test_item_rejects_key_wide_options(run, legacy, options):
     assert ledger(legacy)["items"][1]["repo"] == LEGACY
 
 
-def test_item_rekey_preserves_conductor_wake_and_inbox(run, legacy):
+def test_item_rekey_preserves_conductor_wake_and_inbox(run, legacy, env):
+    env.pop("T3CODE_THREAD_ID", None)  # The user's terminal registers the fixture Lead.
     assert run("hello", "--repo", "beta", "--session", "lead t3:beta", "--path", "C:/beta").returncode == 0
     conductor = ledger(legacy)["conductors"]
     records = {"wake/beta.task": b"wake task", "inbox/beta/reply.txt": b"inbox reply"}

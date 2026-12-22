@@ -97,6 +97,29 @@ def test_a_hold_follows_its_key_through_a_rekey(ready):
     assert ready("idle-check").code == 0
 
 
+@pytest.mark.parametrize("command", ["move", "rekey-item", "rekey-then-move"])
+def test_uppercase_legacy_item_cannot_leave_its_held_scope(ready, command):
+    place(ready, "--repo", "app", *OWNER)
+    ready.edit(lambda data: data["items"][0].update(repo="APP"))
+    if command == "rekey-then-move":
+        ready.ok("rekey", "--from", "APP", "--to", "renamed")
+        assert ready.item(ready.ready)["repo"] == "renamed"
+    before = ready.path.read_bytes()
+    args = ("rekey", "--from", "app", "--item", ready.ready, "--to", "temp") if command == "rekey-item" else (
+        "move", ready.ready, "--repo", "temp")
+    done = ready(*args)
+    assert (done.code, "the user's hold h1" in done.err, ready.path.read_bytes() == before) == (2, True, True)
+
+
+def test_rekey_cannot_detach_an_alias_from_its_held_scope(ready):
+    place(ready, "--repo", "app", *OWNER)
+    ready.edit(lambda data: data.update(aliases={"old-app": "app"}))
+    ready.edit(lambda data: data["items"][0].update(repo="OLD-APP"))
+    before = ready.path.read_bytes()
+    done = ready("rekey", "--from", "old-app", "--to", "temp", thread="lead")
+    assert (done.code, "alias of app" in done.err, ready.path.read_bytes() == before) == (2, True, True)
+
+
 # ---- migration -----------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -140,6 +163,21 @@ def test_migration_runs_once_and_leaves_one_record_deciding(legacy):
     assert legacy("idle-check").code == 0
 
 
+@pytest.mark.parametrize("command", [
+    ("hello", "--repo", "app", "--session", "t3:lead"),
+    ("hello", "--repo", "app", "--session", "t3:next"),
+    ("launch", "--repo", "app", "--by", "t3:orch", "--to", "t3:next", "--replace", "--note", "Rotate"),
+    ("handoff", "--from", "t3:lead", "--to", "t3:next", "--note", "Rotate"),
+])
+def test_registration_changes_keep_every_legacy_hold_until_migration(ready, command):
+    ready.edit(lambda data: data["conductors"]["app"].update(held="quota", hold="Owner: do not start", paused=True))
+    ready.ok(*command)
+    assert ready("idle-check").code == 0
+    hold, = json.loads(ready.ok("holds-migrate", "--apply"))
+    assert (hold["tier"], hold["reason"]) == (
+        "owner-constraint", "quota scope:app was marked held Owner: do not start")
+
+
 # ---- challenge and override ----------------------------------------------------------------------
 
 def challenge(item, ref="bench.json", candidate=SHA, conflict="Adds 40 ms"):
@@ -176,6 +214,18 @@ def test_leaving_out_the_commit_does_not_reopen_a_settled_challenge(ready):
     ready.ok("override", "d1", "--reason", "Ship date wins", thread="ea")
     without_commit = challenge(ready.ready)[:-2]
     assert "already override-confirmed" in ready.ok(*without_commit, thread="orch")
+
+
+def test_first_candidate_sets_a_silent_baseline_for_a_settled_challenge(ready):
+    ready.ok(*challenge(ready.ready)[:-2], thread="orch")
+    ready.ok("override", "d1", "--reason", "Ship date wins", thread="ea")
+    assert "already override-confirmed" in ready.ok(*challenge(ready.ready), thread="orch")
+    settled = ready.data()["challenges"]["d1"]
+    assert (settled["candidate"], settled["status"]) == (SHA, "override-confirmed")
+    assert "Challenge d1" in ready.ok(*challenge(ready.ready, candidate=OTHER_SHA), thread="orch")
+    reopened = ready.data()["challenges"]["d1"]
+    assert (reopened["candidate"], reopened["status"]) == (OTHER_SHA, "open")
+    assert reopened["history"] == [{key: value for key, value in settled.items() if key != "history"}]
 
 
 def test_a_challenge_is_about_the_commit_the_item_decides(portfolio):  # noqa: F811

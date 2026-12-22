@@ -170,7 +170,9 @@ def test_951_hookless_fresh_process_reads_exact_item_status_without_mutation(def
     installed.disable_claude_hooks()
     installed.env["T3CODE_THREAD_ID"] = SESSION
     primary = installed.start("project", f"t3:{SESSION}", "capture-project")
+    installed.env["T3CODE_THREAD_ID"] = "other"
     other = installed.start("other", "t3:other", "capture-other")
+    installed.env["T3CODE_THREAD_ID"] = SESSION
     for work in (primary, other):
         installed.checkpoint(work)
     other.preview.write_bytes(b"physical preview")

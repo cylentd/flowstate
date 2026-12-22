@@ -12,8 +12,9 @@ from dataclasses import dataclass
 
 from .conductor_registry import (
     EA, LEAD, ORCHESTRATOR, ROOT_MARK, WORKER, WORKER_PREFIX, Fail, bound_coordinator, is_coordinator, is_stale,
-    agent_led, live_scope, session_tokens, t3_tokens)
+    agent_led, lead_role_collision, live_scope, one_thread_token, session_tokens)
 from .constants import EXIT_UNAUTHORIZED
+from .scope_keys import canon
 
 LOCAL, RETIRED, UNREGISTERED = "local", "retired", "unregistered"
 
@@ -88,6 +89,7 @@ def orchestrator_owns(data, token, scope):
 def require_manager(data, caller, scope, action, roles=(LOCAL, ORCHESTRATOR, EA)):
     """The user's own session, the scope's Orchestrator, or the EA that Orchestrator reports to."""
     require_role(caller, roles, action)
+    scope = canon(data, scope)
     if caller.role == ORCHESTRATOR and not orchestrator_owns(data, caller.token, scope):
         refuse(f"{caller.token} may not {action}: {scope} reports to another Orchestrator or project")
     if caller.role == EA and not ea_manages(data, caller.token, scope):
@@ -146,6 +148,7 @@ def authorize_answer(data, item, scope, via, caller):
 
 def authorize_decision(data, item, scope, caller, action):
     """Only the scope's live Lead or its managers may record, replace or move a classified decision."""
+    scope = canon(data, scope)
     if leads(data, caller, scope):
         require_fresh_lead(data, caller, scope, action)
     else:
@@ -153,9 +156,12 @@ def authorize_decision(data, item, scope, caller, action):
 
 
 def require_scope_control(data, caller, scope, action):
-    """A scope that names a project is changed by its own Lead, its managers or the user."""
-    bound = (data["conductors"].get(scope) or {}).get("project_binding")
-    if bound and not leads(data, caller, scope):
+    """The caller's own Lead registration must be fresh. Bound scopes also allow their managers."""
+    scope = canon(data, scope)
+    entry = data["conductors"].get(scope) or {}
+    if leads(data, caller, scope):
+        require_fresh_lead(data, caller, scope, action)
+    elif entry.get("project_binding") or entry.get("coordinator") or scope in (data.get("coordinator_bindings") or {}):
         require_manager(data, caller, scope, action)
 
 
@@ -163,21 +169,23 @@ def authorize_hello(data, scope, session, caller, root):
     """Who may register a scope's Lead. The user may open a fresh thread on a project scope whose Lead is
     gone, but an agent-launched Lead never becomes a root by renewing itself. A thread registers only
     itself: putting another thread in its place is a handoff, which records who it came from."""
-    launched = [key for token in t3_tokens(session) for key in agent_led(data, token)] if root else []
+    tokens = [part for part in session.split() if part.startswith("t3:")]
+    if len(tokens) > 1:
+        refuse("--session must hold exactly one t3:<thread id> token")
+    if caller.role != LOCAL and tokens != [caller.token]:
+        refuse(f"{caller.token} may not register {session} for {scope}; use handoff or launch")
+    token = one_thread_token(tokens[0], "--session token") if tokens else None
+    if role := lead_role_collision(data, token):
+        refuse(f"{token} is already a registered {role}; use a separate Lead thread")
+    launched = agent_led(data, token) if root and token else []
     if launched:
         refuse(f"{session} was launched as the Lead of {', '.join(launched)}; only a thread the user started is a root")
     entry = data["conductors"].get(scope) or {}
-    if entry and caller.role != LOCAL and caller.token not in t3_tokens(session):
-        refuse(f"{caller.token} may not register {session} for {scope}; use handoff or launch")
-    if caller.role != UNREGISTERED or not is_stale(entry.get("seen")):
-        require_scope_control(data, caller, scope, f"register a Lead for {scope}")
-
-
-def authorize_handoff(data, caller, old):
-    """Each project scope this thread holds is handed over by that thread, its managers or the user."""
-    for scope, entry in data["conductors"].items():
-        if old in session_tokens(entry):
-            require_scope_control(data, caller, scope, f"hand off {scope}")
+    if caller.role != LOCAL and token in (data.get("settled") or {}) and token not in session_tokens(entry):
+        refuse(f"{token} is retired and may not register for {scope}")
+    if leads(data, caller, scope) or (caller.role == UNREGISTERED and is_stale(entry.get("seen"))):
+        return  # hello is how a stale Lead renews or a fresh thread takes over a stale registration
+    require_scope_control(data, caller, scope, f"register a Lead for {scope}")
 
 
 def bind_message(data, message, purpose, hard, **details):

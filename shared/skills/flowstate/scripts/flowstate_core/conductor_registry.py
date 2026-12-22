@@ -22,7 +22,8 @@ ROOT_MARK = "--david".removeprefix("--")
 KEPT_ON_HELLO = ("rotate", "heartbeat", "predecessor", "path", "root", "handoff_note", "lead", "coordinator",
                  "project_binding")
 # Keys a successor inherits from the registration it replaces.
-INHERITED_ON_HANDOFF = ("path", "rotate", "project_binding")
+LEGACY_HOLD_FLAGS = ("held", "paused", "hold")
+INHERITED_ON_HANDOFF = ("path", "rotate", "project_binding", *LEGACY_HOLD_FLAGS)
 # What an Orchestrator successor keeps: who it reports to, its project, and which user invocation
 # granted the root. None of these is its place in the predecessor chain.
 KEPT_ON_TRANSFER = ("role", "reports_to", "project_binding", "root_provenance")
@@ -101,24 +102,22 @@ def t3_tokens(session):
 
 
 def live_scope(data, token):
-    """The scope whose live registration holds this t3:<id> token, or None."""
-    for scope, entry in (data.get("conductors") or {}).items():
-        if token in session_tokens(entry):
-            return scope
-
-    return None
+    """Prefer a current inherited registration, and keep stale registrations available for renewal."""
+    held = [(scope, entry) for scope, entry in (data.get("conductors") or {}).items() if token in session_tokens(entry)]
+    best = min(held, key=lambda row: (is_stale(row[1].get("seen")), not row[1].get("predecessor")), default=None)
+    return best[0] if best else None
 
 
 def agent_led(data, token):
     """The scopes this thread leads for an Orchestrator. A Lead the user started, and its successors,
     lead for the user. An unreadable chain counts as launched."""
-    def launched():
+    def launched(entry):
         try:
-            return launched_by_orchestrator(data, token)
+            return launched_by_orchestrator(data, token, entry)
         except Fail:
             return True
     return [scope for scope, entry in (data.get("conductors") or {}).items()
-            if token in session_tokens(entry) and entry.get("predecessor") and launched()]
+            if token in session_tokens(entry) and entry.get("predecessor") and launched(entry)]
 
 
 def registration(data, token):
@@ -135,12 +134,27 @@ def registration(data, token):
 
 def one_thread_token(value, what):
     """value must be exactly one t3:<id> token, and not a worker (delegated-task) thread."""
-    if len(str(value).split()) != 1 or not str(value).startswith("t3:") or str(value) == "t3:":
+    if not isinstance(value, str) or value.split() != [value] or not value.startswith("t3:") or value == "t3:":
         raise Fail(f"{what} must be exactly one t3:<thread id> token, got '{value}'", 2)
     if str(value)[len("t3:"):].startswith(WORKER_PREFIX):
         raise Fail(f"{what} {value} is a worker thread", 2)
 
-    return str(value)
+    return value
+
+
+def lead_role_collision(data, token):
+    if token in (data.get("coordinators") or {}):
+        return ORCHESTRATOR
+    if token in (data.get("executives") or {}):
+        return EA
+    return None
+
+
+def require_available_lead_role(data, token):
+    if role := lead_role_collision(data, token):
+        raise Fail(f"{token} is already a registered {role}; use a separate Lead thread", 2)
+    if token in (data.get("settled") or {}):
+        raise Fail(f"{token} is settled; use a fresh Lead thread", 2)
 
 
 def current_t3_thread():
@@ -316,14 +330,13 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
         raise Fail("--to is the launching orchestrator itself", 2)
     if not is_coordinator(data, by_token):
         raise Fail(f"{by_token} is not a registered orchestrator (conductor-ledger orchestrator)", 2)
-    if to_token in (data.get("coordinators") or {}):
-        raise Fail(f"{to_token} is a registered orchestrator, not a Lead", 2)
-    if to_token in (data.get("executives") or {}):
-        raise Fail(f"{to_token} is the Executive Assistant, not a Lead", 2)
+    require_available_lead_role(data, to_token)
     require_same_project(data, scope, by_token)
-    held = live_scope(data, to_token)
-    if held and not is_stale(data["conductors"][held].get("seen")):  # same liveness rule as lead_for (#1849)
+    held = [entry for entry in data["conductors"].values() if to_token in session_tokens(entry)]
+    if any(not is_stale(entry.get("seen")) for entry in held):
         raise Fail(f"{to_token} is already a live registration", 2)
+    if any(projects_conflict(entry, data["coordinators"][by_token]) for entry in held):
+        raise Fail(f"{to_token} already leads a scope in another project", 2)
     old = data["conductors"].get(scope)
     if old and not replace and not is_stale(old.get("seen")):
         raise Fail(f"{scope} has a live registration ({old.get('session')}); pass --replace only "
@@ -351,11 +364,12 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
 def hello_entry(old, session, stamp, fields):
     """The entry hello stores. fields holds the given path, heartbeat, rotate and owner flags.
     An overlapping registration may keep its chain authority only for previously registered identities."""
+    old = old or {}
     tokens = t3_tokens(session)
-    previous_tokens = t3_tokens(old.get("session")) if old else set()
+    previous_tokens = t3_tokens(old.get("session"))
     if fields.get("owner"):
         check_root_claim(tokens)
-    entry = {"session": session, "seen": stamp}
+    entry = {"session": session, "seen": stamp, **{key: old[key] for key in LEGACY_HOLD_FLAGS if key in old}}
     if previous_tokens & tokens:
         if (old.get("root") == ROOT_MARK or old.get("predecessor")) and tokens - previous_tokens:
             raise Fail("registration renewal cannot add T3 identities", 2)
@@ -393,9 +407,9 @@ def who_rows(conductors):
     return rows
 
 
-def hand_off(data, old_token, new_token, note, stamp, scope=None):
-    """Move one scope of old_token to new_token. Returns (scope, old registration).
-    A thread holding several keys must name the one it moves (each key gets its own successor)."""
+def handoff_scope(data, old_token, scope=None):
+    """Find the one scope being handed off, requiring a choice when several are held."""
+    one_thread_token(old_token, "--from")
     held = [k for k, e in data["conductors"].items() if old_token in session_tokens(e)]
     if scope is not None and scope not in held:
         raise Fail(f"{old_token} does not hold the live registration for {scope}", 2)
@@ -404,6 +418,14 @@ def hand_off(data, old_token, new_token, note, stamp, scope=None):
     scope = scope or (held[0] if held else None)
     if scope is None:
         raise Fail(f"{old_token} is not the live registration for any scope", 2)
+    return scope
+
+
+def hand_off(data, old_token, new_token, note, stamp, scope=None):
+    """Move one scope of old_token to new_token. Returns (scope, old registration)."""
+    scope = handoff_scope(data, old_token, scope)
+    new_token = one_thread_token(new_token, "--to")
+    require_available_lead_role(data, new_token)
     if live_scope(data, new_token):
         raise Fail(f"{new_token} is already a live registration", 2)
     old = data["conductors"][scope]
@@ -418,13 +440,13 @@ def hand_off(data, old_token, new_token, note, stamp, scope=None):
     return scope, old
 
 
-def chain_tokens(data, token):
+def chain_tokens(data, token, entry=None):
     """The predecessor chain from token to the registration nobody handed off to, root last. That
     root must carry the ROOT_MARK: Owner typed the entry command there. Refuses an unknown id, a
     cycle, a chain over MAX_CHAIN and an unmarked root."""
     seen = {}  # a dict keeps the walk order and finds a cycle in constant time
     while True:
-        reg = registration(data, token)
+        reg = entry if not seen and entry is not None else registration(data, token)
         if reg is None:
             raise Fail(f"{token} is not a known registration", 2)
         if token in seen:
@@ -444,10 +466,10 @@ def chain_root(data, token):
     return chain_tokens(data, token)[-1]
 
 
-def launched_by_orchestrator(data, token):
+def launched_by_orchestrator(data, token, entry=None):
     """True when an Orchestrator, live or rotated away, sits above this registration in its chain.
     The root above that Orchestrator may be itself or the Executive Assistant, so asking what the
     root is would miss every Lead under an EA."""
     settled = data.get("settled") or {}
     return any(is_coordinator(data, above) or settled.get(above, {}).get("coordinator_successor")
-               for above in chain_tokens(data, token)[1:])
+               for above in chain_tokens(data, token, entry)[1:])

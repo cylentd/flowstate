@@ -12,6 +12,7 @@ from .constants import (
     SECONDS_PER_MINUTE, SELF_PULL_PRIORITIES)
 from .holds import item_hold, scope_hold
 from .play_gate import DROPPED, LANDED, blocking_gate
+from .scope_keys import scope_key
 
 
 def effective_priority(item: dict):
@@ -139,7 +140,8 @@ def same_scope(key, scope):
 
 
 def scope_items(data: dict, scope: str):
-    return (item for item in data.get("items", []) if same_scope(item.get("repo"), scope))
+    key = scope_key(data, scope)
+    return (item for item in data.get("items", []) if scope_key(data, item.get("repo")) == key)
 
 
 def scope_is_held(data: dict, scope: str) -> bool:
@@ -147,16 +149,17 @@ def scope_is_held(data: dict, scope: str) -> bool:
     on hold (idle by order)."""
     return bool(scope_hold(data, scope)) or any(entry.get("held") or entry.get("paused") or entry.get("hold")
                for key, entry in (data.get("conductors") or {}).items()
-               if same_scope(key, scope) and isinstance(entry, dict))
+               if scope_key(data, key) == scope_key(data, scope) and isinstance(entry, dict))
 
 
 def scope_has_open_attempt(data: dict, scope: str) -> bool:
     current = datetime.now(timezone.utc)
+    key = scope_key(data, scope)
     for row in (data.get("attempts") or {}).values():
         if not isinstance(row, dict) or row.get("outcome") != "open":
             continue
         expected = row.get("expected")
-        if isinstance(expected, dict) and same_scope(expected.get("scope"), scope) and not expiry_due(row, current):
+        if isinstance(expected, dict) and scope_key(data, expected.get("scope")) == key and not expiry_due(row, current):
             return True
     return False
 
