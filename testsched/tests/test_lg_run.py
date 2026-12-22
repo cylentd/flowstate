@@ -75,6 +75,23 @@ def test_run_appends_wall_cpu_and_peak_rss_to_runs_jsonl():
     assert rec["wall_s"] >= 0.3 and 0.4 <= rec["cpu_s"] <= 1.5 and rec["peak_rss_gb"] >= 0.05
 
 
+if sys.platform == "darwin":
+    def test_macos_run_records_cpu_when_child_exits_between_samples():
+        code = run.run("study", [sys.executable, "-c", BUSY], readers=FakeReaders(30.0),
+                       cap=CAP, today=TODAY, sample_s=5.0)
+
+        assert (code, runs()[0]["exit"]) == (0, 0)
+        assert 0.8 <= runs()[0]["cpu_s"] <= 1.5
+
+    def test_macos_run_does_not_count_waited_descendant_twice():
+        launcher = "import subprocess, sys; subprocess.run([sys.executable, '-c', sys.argv[1]], check=True)"
+        code = run.run("study", [sys.executable, "-c", launcher, BUSY], readers=FakeReaders(30.0),
+                       cap=CAP, today=TODAY, sample_s=0.05, max_sample_s=0.1)
+
+        assert code == 0
+        assert 0.8 <= runs()[0]["cpu_s"] <= 1.5
+
+
 @pytest.fixture
 def waiting_descendant():
     """A Python launcher whose worker burns CPU only after the parent test closes stdin."""

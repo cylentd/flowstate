@@ -5,7 +5,9 @@ tests, timeouts. `tests` and `timeouts` are null here; the test runner fills the
 import contextlib
 import json
 import os
+import select
 import subprocess
+import sys
 import time
 
 import psutil
@@ -34,13 +36,14 @@ def log_run(rec, max_bytes=state.ROTATE_BYTES):
 
 
 class Meter:
-    """Peak RSS and CPU seconds over a process tree, with final times for observed Windows processes."""
+    """Peak RSS and CPU seconds over a process tree, with final CPU where available."""
 
     def __init__(self, root):
         self.root, self.peak_rss, self._cpu = root, 0, {}
         self._proc = psutil.Process(root)
         self._handles = {}
         self._exited_cpu = 0.0
+        self.final_tree_cpu_s = 0.0
 
     def sample(self):
         rss = 0
@@ -83,7 +86,7 @@ class Meter:
 
     @property
     def cpu_s(self):
-        return self._exited_cpu + sum(self._cpu.values())
+        return max(self.final_tree_cpu_s, self._exited_cpu + sum(self._cpu.values()))
 
 
 def _windows_cpu_s(handle):
@@ -114,20 +117,50 @@ def _start(argv, level):
     return p
 
 
+def _reap_macos_child(p, meter):
+    _, status, usage = os.wait4(p.pid, 0)
+    p.returncode = os.waitstatus_to_exitcode(status)
+    # wait4 includes descendants the child reaped. Do not add their sampled CPU again.
+    meter.final_tree_cpu_s = usage.ru_utime + usage.ru_stime
+
+
 def _watch(p, meter, readers, base_vram, sample_s, max_sample_s):
-    """Sample until the child exits; the interval doubles from sample_s to max_sample_s. Returns peak VRAM delta."""
+    """Keep sampling until exit, preserving the child's final CPU usage on macOS."""
+    if sys.platform != "darwin":
+        return _sample_until_exit(p, meter, readers, base_vram, sample_s, max_sample_s)
+
+    with contextlib.closing(select.kqueue()) as events:
+        event = select.kevent(p.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                              fflags=select.KQ_NOTE_EXIT)
+        try:
+            events.control([event], 0, 0)
+        except ProcessLookupError:
+            # The child exited before registration, but we have not reaped it yet.
+            _reap_macos_child(p, meter)
+            return 0.0
+        return _sample_until_exit(p, meter, readers, base_vram, sample_s, max_sample_s, events)
+
+
+def _sample_until_exit(p, meter, readers, base_vram, sample_s, max_sample_s, events=None):
     peak, step = 0.0, sample_s
     while True:
         meter.sample()
         if base_vram is not None:
             used = _vram_used(readers)
             peak = max(peak, (used - base_vram) if used is not None else 0.0)
-        try:
-            p.wait(timeout=step)
-            meter.finish(_windows_cpu_s(p._handle) if os.name == "nt" else None)
+        if events is None:
+            try:
+                p.wait(timeout=step)
+            except subprocess.TimeoutExpired:
+                step = min(step * 2, max_sample_s)
+                continue
+            else:
+                meter.finish(_windows_cpu_s(p._handle) if os.name == "nt" else None)
+                return peak
+        elif events.control(None, 1, step):
+            _reap_macos_child(p, meter)
             return peak
-        except subprocess.TimeoutExpired:
-            step = min(step * 2, max_sample_s)
+        step = min(step * 2, max_sample_s)
 
 
 def run(cls, argv, readers=None, cap=None, cfg=None, today=None, sample_s=0.25, max_sample_s=5.0, wait=None,
