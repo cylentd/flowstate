@@ -3,6 +3,24 @@
 A pipeline that turned a Tripo VRM-spec rig into a game-ready VRM 1.0 played in three.js
 (2026-12-18). Blender 5.2 headless (`-b --factory-startup`) with the VRM add-on; three-vrm v3.
 
+## Choosing between Tripo and Direct3D-V3
+
+Keep Tripo for animated characters on systems with 8 GB VRAM and 32 GB RAM. This pipeline
+starts with a rig. [PixelArtistry's Direct3D-V3 1.1 workflows](https://github.com/pixelartistry/PixelArtistry-Direct3D-V3-1.1)
+refine a coarse mesh and leave rigging and skin weights to a separate step.
+
+In the author's single run on a dwarf, workflow 03 Low VRAM peaked at 7.0 GB VRAM and
+33.4 GB system RAM with VecShape, 6 GB mode, Remesh and textures off. Workflow 04 with
+watertight processing and textures peaked at 10.0 GB VRAM and 51.3 GB RAM. The author
+used an RTX 5080 with 16 GB VRAM and 48 GB RAM and reported paging to disk.
+Neither run establishes performance on an 8 GB card with 32 GB RAM.
+
+Revisit when memory use falls or more memory is available. Start with a static prop to
+isolate mesh quality. For a character, use the same reference image and compare facial
+likeness, joint deformation and time to a working VRM at the same face count.
+
+Checked 2026-12-22 against the author's December 16 benchmarks. No local generation test.
+
 ## Build steps (one command, each step cached and logged)
 
 | Step | Does | Lesson |
