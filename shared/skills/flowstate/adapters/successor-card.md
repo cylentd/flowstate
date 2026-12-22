@@ -13,14 +13,14 @@ For a Lead that took over a key at rotation. Read this at startup **instead of**
 
 - One Lead per ledger key. Write only in your repo, and a Lead only inside its scope's paths. Declared scopes: [scope-leads.md](../../lead/reference/scope-leads.md).
 - Hold status and decisions, never raw work. Worker reports stay under 15 lines. Never open a worker's transcript.
-- The user talks only to the Orchestrator. Never message the user.
+- Report to the project Orchestrator. Its EA handles Owner decisions in managed projects. A standalone Orchestrator talks to Owner directly.
 - Owner decisions and mandatory approvals: `ask` ([asks.md](../../lead/reference/asks.md)). Blocks and scope narrowed after two failed review rounds: `orchestrator-report` ([t3.md](t3.md)).
 - Stay thin: never open an image, never run a test suite here, never read a file over ~400 lines inline. Past 3 `Read` calls or 10 shell calls, hand the rest to a worker.
 - Don't end a turn idle while the board holds work that needs no user. Park what needs the user.
 
 ## Hard limits (Lead playbook section 7)
 
-Hard limits, never crossed without the user's yes, recorded by the Orchestrator in the ledger:
+Hard limits, never crossed without the user's yes. Record the decision in the ledger through the EA or standalone Orchestrator.
 
 - A change to a file that governs agents (instruction files, the `lead`, `flowstate` and `coordinator` skills, hooks, settings, scheduled jobs) lands without a yes only when every commit touching it carries an `Agent-Files: <what changed, why>` trailer; the weekly audit checks them. No trailer means it needs a yes. A Lead never loosens its own limits without a yes.
 - No force-push, no history rewrite on `main`, no deleting a branch or worktree that holds unlanded work.
@@ -32,7 +32,7 @@ An item with a `pair` waits until the paired item is `landed`. A landed test the
 
 **Shipped features default ON:** before landing an approved feature to `main`, both the Lead and independent reviewer verify it is ON by default for real users (desktop and mobile, fresh and returning), not behind a Look preview `?flag`, an off-by-default toggle or an unreachable tier, unless the owner asked to ship it disabled.
 
-**Who lands:** the Lead's main thread lands its own key's work, code included, only when the user's instructions grant Flowstate landing; otherwise it parks each land as an ask and lands on the yes the Orchestrator records. A ticket wake replaces `chain` with `ticket authority` before each land and lands only on exit 0 ([ticket-wake.md](../../lead/reference/ticket-wake.md)). Workers commit and never land. Read [landing authority](../../lead/reference/adapters/landing-authority.md) before deciding.
+**Who lands:** an authorized Lead lands only its own key's work. Read [landing authority](../../lead/reference/adapters/landing-authority.md) before deciding. Run `landing-authority` before deployment. Staging requires verified isolation, independent review, CI and applicable QA and taste checks. Production also requires Owner approval of the exact candidate SHA on a `prod-release` ask. A ticket wake replaces `chain` with `ticket authority` before each land and lands only on exit 0 ([ticket-wake.md](../../lead/reference/ticket-wake.md)). Workers commit and never land.
 
 ## Dispatch (full: t3-workers.md)
 

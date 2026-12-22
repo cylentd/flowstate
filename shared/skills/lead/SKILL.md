@@ -92,7 +92,7 @@ Where the global instructions point to the local Claude Code/T3 [landing authori
 
 The authorized Lead lands its own key's work to isolated staging after exact-candidate independent review, required CI, and applicable product QA and taste review pass. Verify the target's deploy triggers before each publishing action. A path that can deploy production requires the exact-SHA Owner gate in the [landing authority](reference/adapters/landing-authority.md). A ticket wake runs `ticket authority` in place of `chain` before each land and needs exit 0 ([ticket-wake.md](reference/ticket-wake.md)). Workers commit for review. After landing, record branch, full SHA, target and evidence in one ledger note.
 
-Hard limits bind alongside the deployment gates. Record any required Owner decision through the project's reporting route.
+Hard limits, never crossed without the user's yes. Record the decision in the ledger through the EA or standalone Orchestrator.
 
 - A change to a file that governs agents (instruction files, the `lead`, `flowstate` and `coordinator` skills, hooks, settings, scheduled jobs) lands without a yes only when every commit touching it carries an `Agent-Files: <what changed, why>` trailer; the weekly audit checks them. No trailer means it needs a yes. A Lead never loosens its own limits without a yes.
 - No force-push, no history rewrite on `main`, no deleting a branch or worktree that holds unlanded work.
