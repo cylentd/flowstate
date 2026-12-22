@@ -26,6 +26,8 @@ An independent project's Orchestrator talks to Owner directly. Under an EA, the 
 
 Before splitting UI work, state the scope in the brief. For a targeted feature or bug, fix the requested task and preserve the surrounding UX. A clipped Save button calls for a working Save button, not a new settings layout. No workshop is needed for a clear fix.
 
+Assign a Visual Direction Lead for multi-area games and substantial visual redesigns. For smaller visual tasks, a single Lead can use the inline method in the [Visual Direction Lead playbook](../visual-direction-lead/SKILL.md).
+
 For an explicit redesign, name what users must accomplish, what must remain true and why (cite the approved decision, contract, data requirement or accessibility standard), and what the designer is free to change. Work backwards from those tasks before assigning rows or components. Main shows what ships today; neither a shipped layout nor a failing layout regression proves it was intended.
 
 For a substantial visual redesign, **look at the target before writing production UI code**. Reuse a supplied design if it shows the task and its important states at the supported viewport sizes. Otherwise, explore alternatives where the direction is open. Check which tools are available: when ImageGen would help, generate actual concept images. If it is unavailable, say so briefly and make an inspectable alternative with an approved tool: a design board, annotated real captures, or a disposable static mockup rendered to images. A prompt or description is not a visual target. No particular plugin or subscription is required.

@@ -121,6 +121,17 @@ def test_install_check_fails_when_the_checkout_is_behind_origin_main(home, repo,
     assert f"git -C {repo.resolve()} merge --ff-only origin/main" in result.stdout
 
 
+def test_installer_syncs_visual_direction_lead_role_and_playbook(home, repo, tmp_path):
+    publish_base(repo, tmp_path / "origin.git")
+    installed(home)
+    agent = home / ".claude/agents/visual-direction-lead.md"
+    playbook = "skills/visual-direction-lead/SKILL.md"
+    assert agent.resolve(strict=True) == repo / "claude/agents/visual-direction-lead.md"
+    assert (home / ".claude" / playbook).resolve(strict=True) == repo / "shared" / playbook
+    assert (home / ".agents" / playbook).resolve(strict=True) == repo / "shared" / playbook
+    assert "0 problem(s)" in installed(home, "--check")
+
+
 def test_settings_render_hooks_and_capture_local_edits(home, repo):
     installed(home)
     settings = home / ".claude/settings.json"
