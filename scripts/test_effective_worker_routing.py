@@ -31,7 +31,8 @@ def reserve(route, *extra, request=..., verified=True):
     policy, proposed, ledger, brief = route
     request_path = ledger.with_name('request.json')
     request_path.write_text(json.dumps(proposed if request is ... else request), encoding='utf-8')
-    env = dict(os.environ, HOME=str(policy.parents[1]), FLOWSTATE_DIR=str(ledger.parent))
+    home = str(policy.parents[1])
+    env = dict(os.environ, HOME=home, USERPROFILE=home, FLOWSTATE_DIR=str(ledger.parent))
     env.pop('T3CODE_THREAD_ID', None)
     verification = ['--worker-host', HOST, '--dispatch-request', str(request_path)] if verified else []
     return subprocess.run([
@@ -112,6 +113,7 @@ def fallback(route):
     ledger = json.loads(route[2].read_bytes())
     repo = subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                                    cwd=CLI.parents[4], text=True).strip()
+    repo = os.path.normcase(os.path.realpath(repo))
     ledger['attempts'] = {'prior': dict(task='1', stage='build', outcome='limit', switched_to=switched,
                                       expected=dict(repo=repo, scope='alpha'))}
     route[2].write_text(json.dumps(ledger), encoding='utf-8')
