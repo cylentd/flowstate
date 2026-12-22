@@ -13,7 +13,7 @@ from .authority import authorize_launch, identify
 from .conductor_registry import (
     Fail, bind_scope, chain_root, coordinator_for, launch, lead_for, register_coordinator, settle_lines,
     thread_settled)
-from .executive import bind_project, report_to, scope_project
+from .executive import bind_project, report_to, require_vacant_project, scope_project
 from .scope_conformance import emit_registration_warnings
 from .self_pull import answer_lines
 from .store import project_identity
@@ -26,10 +26,10 @@ def require_project_path(data, by_token, scope, path=None):
     names a project is checked by that name instead."""
     project = (data.get("coordinators") or {}).get(by_token, {}).get("project_binding")
     entry = data["conductors"].get(scope) or {}
-    if not project or (entry.get("project_binding") and not path):
-        return
-    if (project_identity(path) if path else scope_project(entry)) not in (None, project):
-        raise Fail(f"{path or entry['path']} is not in {by_token}'s project {project}", 2)
+    folders = [entry.get("path") if not entry.get("project_binding") else None, path]
+    for folder in filter(None, folders if project else ()):
+        if (project_identity(path) if folder == path else scope_project(entry)) not in (None, project):
+            raise Fail(f"{folder} is not in {by_token}'s project {project}", 2)
 
 
 def register(sub, locked, load, save, now):
@@ -39,6 +39,7 @@ def register(sub, locked, load, save, now):
             token = register_coordinator(data, args.session, now())
             if args.path:
                 bind_project(data, token, project_identity(args.path))
+            require_vacant_project(data, token, data["coordinators"][token].get("project_binding"))
             if args.reports_to:
                 report_to(data, token, args.reports_to)
             for key in args.repo:

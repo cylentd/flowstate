@@ -16,7 +16,7 @@ New installs will set `"store": "repo"`. In that mode Flowstate puts `.flowstate
 Agents never read `ledger.json` directly into context—they query compact text views (`brief`, `list`, `digest`, `greet`, `questions`). On disk, Python parses the store with CPython's C `json` module across three files:
 
 - **`ledger.json` (hot operational state):** open and recent items, active conductor/Orchestrator registrations, and recent worker attempts. Dead `git_metadata` baselines are pruned automatically whenever an attempt closes non-`accepted`, closes on a non-builder kind, or belongs to a `landed`/`dropped` item.
-- **`ledger.index.json` (fast hook sidecar):** written atomically once `ledger.json` reaches 64 KB (or on `compact-ledger`), keyed to `(ledger_size, ledger_mtime_ns)` with only `conductors`, `coordinators`, `coordinator_bindings`, `settled`, and `aliases` so per-tool hooks parse in ~1 ms instead of scanning attempts/items.
+- **`ledger.index.json` (fast hook sidecar):** written atomically once `ledger.json` reaches 64 KB (or on `compact-ledger`), keyed to `(ledger_size, ledger_mtime_ns)` with only `conductors`, `coordinators`, `executives`, `coordinator_bindings`, `settled`, and `aliases` so per-tool hooks parse in ~1 ms instead of scanning attempts/items.
 - **`ledger.archive.jsonl` (cold append-only history):** `flowstate.py compact-ledger --archive-days 14` (also invoked automatically by `scripts/ops_watchdog.py`) moves closed attempts whose worktrees no longer exist, non-live `settled` thread tombstones, and finished rotation checkpoints older than 14 days into deduplicated JSONL lines. Pass `--include-archive` to `attempt-report` when auditing historical tasks.
 
 ## Orchestrator checkpoints
@@ -36,6 +36,8 @@ python $HOME/.agents/skills/flowstate/scripts/flowstate.py routing-set normal
 ```
 
 The switch saves `worker_routing_mode` in `~/.flowstate/config.json` and preserves the other settings. A missing key means `normal`. An invalid value stops dispatch until the config is fixed. The mode is per user across ledger stores and applies to new attempts, including fixes and retries. Running workers can finish.
+
+The mode is the user's decision. From their own terminal, run the command as shown. A T3 thread the user talks to also passes `--owner-quote "their exact words" --message <host message id>`. Launched Leads, and Orchestrators that report to an Executive Assistant, may not change it.
 
 `install.allJobs` (boolean, default false) makes `install.ps1` register every scheduler job, personal ones included; the base default registers non-personal jobs only.
 

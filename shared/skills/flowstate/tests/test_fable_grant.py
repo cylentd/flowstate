@@ -148,11 +148,13 @@ def test_reserve_keeps_one_per_task_even_with_a_second_grant(sandbox, capsys):
     assert "Fable attempt already recorded" in capsys.readouterr().err
 
 
-def test_legacy_receipt_cannot_be_claimed(sandbox, capsys):
+def test_legacy_receipt_cannot_be_claimed(sandbox, capsys, monkeypatch):
     row = dict(provider="claude", model=MODEL, kind="design", worker_routing_mode="reserve",
                outcome="open", started=STAMP, fable_approved=True)
     write_ledger(sandbox, attempts={ATTEMPT: row})
-    assert flowstate.main(["routing-set", "reserve"]) == 0
+    with monkeypatch.context() as terminal:
+        terminal.delenv("T3CODE_THREAD_ID")
+        assert flowstate.main(["routing-set", "reserve"]) == 0
 
     assert flowstate.main(["attempt-claim-fable", ATTEMPT]) == 2
     assert "Fable grant" in capsys.readouterr().err

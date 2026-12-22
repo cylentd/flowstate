@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import fable_grant
+from .authority import EA, LOCAL, ORCHESTRATOR, UNREGISTERED, bind_message, identify, owner_words, require_role
 from .conductor_registry import Fail
 from .model_fallback import (
     CLAUDE_OPUS_MODEL, FABLE_MODEL, MODELS, PROVIDER_INSTANCES, REVIEW_KINDS, design_model_problem,
@@ -148,13 +149,29 @@ def set_mode(mode):
             temporary.unlink(missing_ok=True)
 
 
-def register(sub):
+def authorize_mode(data, mode, args):
+    """The mode is the user's limit on models and spending. An agent thread passes on their words."""
+    caller = identify(data)
+    require_role(caller, (LOCAL, EA, ORCHESTRATOR, UNREGISTERED), "change the worker routing mode")
+    words = owner_words(caller, args.owner_quote, args.message, "change the worker routing mode")
+    bind_message(data, words.get("message"), f"routing mode {mode}", True, quote=words.get("quote"))
+    return bool(words)
+
+
+def register(sub, locked, load, save):
     status = sub.add_parser('routing-status', help='print the active worker routing mode')
     status.set_defaults(func=lambda _: print(active_mode()))
     setter = sub.add_parser('routing-set', help='set the per-user worker routing mode')
     setter.add_argument('mode', choices=MODES)
 
+    setter.add_argument('--owner-quote', help="the user's exact words, from an agent thread")
+    setter.add_argument('--message', help='host id of the message that holds those words')
+
     def execute(args):
+        with locked():
+            data = load()
+            if authorize_mode(data, args.mode, args):
+                save(data)
         set_mode(args.mode)
         print(args.mode)
 

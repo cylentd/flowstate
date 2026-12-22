@@ -6,6 +6,7 @@ Pure rules on the ledger dict, plus the store-file moves `rekey` needs.
 """
 import shutil
 
+from .authority import authorize_decision, identify, require_scope_control
 from .conductor_registry import Fail, is_stale
 from .constants import EXIT_INVALID_ITEM, PATH_MARKS
 
@@ -159,6 +160,9 @@ def register(sub, locked, load, save, store_dir):
             else:
                 with locked():
                     data = load()
+                    item = next((row for row in data["items"] if row["id"] == args.item), {})
+                    if item.get("decision"):
+                        authorize_decision(data, item, canon(data, item["repo"]), identify(data), "move the decision")
                     counts = move_item(data, args.item, args.from_, args.to)
                     save(data)
         elif args.dry_run:  # read-only: no lock file, no store directory
@@ -167,6 +171,8 @@ def register(sub, locked, load, save, store_dir):
             with locked():
                 data = load()
                 store = store_dir()
+                for key in (args.from_, args.to):
+                    require_scope_control(data, identify(data), canon(data, key), f"rename {key}")
                 counts = _counts(data, args.from_, store) if args.skip_empty else None
                 if counts is None or _has_source(data, args.from_, counts):
                     counts = rekey(data, args.from_, args.to, store, args.path)

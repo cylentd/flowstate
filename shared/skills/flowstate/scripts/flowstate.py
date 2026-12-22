@@ -14,6 +14,7 @@ import ticket
 from flowstate_core import aged_questions, answer_notify, batch, challenges, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
 from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, owner_relay, post_command, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
+from flowstate_core.authority import authorize_handoff, authorize_hello, identify
 from flowstate_core.attempt_delivery import register as register_delivery
 from flowstate_core.attempt_receipts import expired_by_item, register as register_receipts
 from flowstate_core.conductor_launch import register as register_launch
@@ -286,9 +287,12 @@ def cmd_hello(args):
             require_unretired(data, args.repo, token)
         fields = {"path": args.path, "heartbeat": args.heartbeat, "rotate": args.rotate, "owner": args.owner}
         old = data["conductors"].get(args.repo) or {}
+        authorize_hello(data, args.repo, args.session, identify(data), args.owner)
         entry = hello_entry(old, args.session, now(), fields)
         if not t3_tokens(old.get("session")) & t3_tokens(args.session):
             data.get("coordinator_bindings", {}).pop(args.repo, None)
+            if old.get("project_binding"):
+                entry["project_binding"] = old["project_binding"]  # The scope keeps its project, not its Orchestrator.
         data["conductors"][args.repo] = entry
         save(data)
     emit_registration_warnings(args.path, sys.stderr)
@@ -316,6 +320,7 @@ def cmd_handoff(args):
     with locked():
         data = load()
         args.scope = canon(data, args.scope) if args.scope else None
+        authorize_handoff(data, identify(data), args.from_)
         scope, old = hand_off(data, args.from_, args.to, args.note, now(), args.scope)
         save(data)
     print(f"scope {scope}")
@@ -419,7 +424,7 @@ def build_parser(batch_state=None):
     register_digest(sub, load)
     lead_rotation.register(sub, locked, load, save)
     coordinator_rotation.register(sub, locked, load, save)
-    worker_routing.register(sub)
+    worker_routing.register(sub, locked, load, save)
     worker_fleet.register(sub)
     fable_grant.register(sub, locked, load, save, now, find_item)
     register_receipts(sub, locked, load, save)

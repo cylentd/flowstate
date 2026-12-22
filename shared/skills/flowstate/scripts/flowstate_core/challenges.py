@@ -8,7 +8,7 @@ lifts no hold, so every gate still applies.
 import json
 
 from .aliases import canon
-from .authority import EA, LOCAL, ORCHESTRATOR, audit, identify, owner_words, refuse, require_manager
+from .authority import EA, LOCAL, ORCHESTRATOR, audit, bind_message, identify, owner_words, refuse, require_manager
 from .conductor_registry import Fail
 from .constants import CHALLENGE_FIELD_CHARS, EXIT_INVALID_ITEM
 from .owner_relay import check_sha
@@ -65,6 +65,7 @@ def override(data, row, item, caller, args, stamp):
     if row["to"] == EA and caller.role == ORCHESTRATOR:
         refuse(f"{caller.token} may not {action}: its Executive Assistant or the user decides")
     words = owner_words(caller, args.owner_quote, args.message, action) if row["to"] == OWNER else {}
+    bind_message(data, words.get("message"), action, False)
     row.update(status=OVERRIDDEN,
                resolved={"at": stamp, "by": caller.token or LOCAL, "reason": args.reason, **words})
     audit(data, caller, f"overrode challenge {row['id']}", row["item"], args.reason, stamp)

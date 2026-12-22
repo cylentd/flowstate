@@ -109,6 +109,18 @@ def live_scope(data, token):
     return None
 
 
+def agent_led(data, token):
+    """The scopes this thread leads for an Orchestrator. A Lead the user started, and its successors,
+    lead for the user. An unreadable chain counts as launched."""
+    def launched():
+        try:
+            return launched_by_orchestrator(data, token)
+        except Fail:
+            return True
+    return [scope for scope, entry in (data.get("conductors") or {}).items()
+            if token in session_tokens(entry) and entry.get("predecessor") and launched()]
+
+
 def registration(data, token):
     """The live or settled registration record for a t3:<id> token, or None."""
     scope = live_scope(data, token)
@@ -166,9 +178,8 @@ def register_coordinator(data, session, stamp):
     if token in (data.get("executives") or {}):
         raise Fail(f"{token} is the Executive Assistant; an Orchestrator needs its own thread", 2)
     registry = data.setdefault("coordinators", {})
-    scope = live_scope(data, token)
-    if scope and token not in registry and data["conductors"][scope].get("root") != ROOT_MARK:
-        raise Fail(f"{token} is the Lead of {scope}; an Orchestrator needs its own thread", 2)
+    if token not in registry and (scopes := agent_led(data, token)):
+        raise Fail(f"{token} is the Lead of {', '.join(scopes)}; an Orchestrator needs its own thread", 2)
     registry.setdefault(token, {
         "root": ROOT_MARK, "registered": stamp, "role": ORCHESTRATOR,
         "root_provenance": {"via": "/flowstate", "token": token},

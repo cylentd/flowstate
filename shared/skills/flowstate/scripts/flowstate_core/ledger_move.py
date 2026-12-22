@@ -1,5 +1,6 @@
 """Move one ledger item to another repo key, leaving the key's other items alone."""
 from flowstate_core.aliases import canon, reject_path_key
+from flowstate_core.authority import authorize_decision, identify
 from flowstate_core.conductor_registry import Fail
 from flowstate_core.constants import EXIT_INVALID_ITEM
 
@@ -16,6 +17,8 @@ def register(sub, locked, load, save, find_item):
             target = canon(data, repo)
             reject_path_key(target)
             if item["repo"] != target:
+                if item.get("decision"):
+                    authorize_decision(data, item, canon(data, item["repo"]), identify(data), "move the decision")
                 item["repo"] = target
                 save(data, expire_attempts=False)
 

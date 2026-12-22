@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from .aliases import canon
-from .authority import LOCAL, audit, identify, owner_words, require_manager
+from .authority import LOCAL, audit, bind_message, identify, owner_words, require_manager
 from .conductor_registry import Fail
 from .constants import EXIT_INVALID_ITEM, OPERATIONAL_HOLD_HOURS
 
@@ -21,7 +21,11 @@ CLOSED = ("landed", "dropped")
 HOLD_PROSE = re.compile(r"\bon hold\b|\bhold (?:until|for|off)\b|\bheld (?:until|for|by)\b|\bpaused\b"
                         r"|\bdo not (?:start|land|merge|ship)\b|^\s*hold\b", re.IGNORECASE)
 OPERATIONAL_PROSE = re.compile(r"\b(?:quota|rate[- ]limit|capacity|machine load)\b", re.IGNORECASE)
-OWNER_PROSE = re.compile(r"\b(?:owner|user)\b|\bdo not\b", re.IGNORECASE)
+# A note is operational only when it is made of these words, times and numbers. Any other word may name
+# a person or a condition the user set.
+CAPACITY_WORDS = frozenset("""a after again am at busy capacity claude codex daily exhausted for free full h held hit hold
+    hour hours in is limit limits load low machine min minutes monthly no on paused pm quota rate reached reset resets slot
+    slots the until utc wall weekly window worker workers""".split())
 
 
 def parse_utc(text):
@@ -107,25 +111,23 @@ def lift(data, hold_id, caller, args, stamp):
         return False
     words = {} if hold["tier"] == OPERATIONAL else owner_words(
         caller, args.owner_quote, args.message, f"lift owner constraint {hold_id}")
+    bind_message(data, words.get("message"), f"lifting hold {hold_id}", False)
     hold["lifted"] = {"at": stamp, "by": caller.token or LOCAL, "reason": args.reason, **words}
     audit(data, caller, f"lifted hold {hold_id}", hold["item"], args.reason, stamp)
     return True
 
 
 def prose_tier(text):
-    """Only text about capacity that names no person is operational. Anything unclear stays the user's."""
-    return OPERATIONAL if OPERATIONAL_PROSE.search(text) and not OWNER_PROSE.search(text) else OWNER_CONSTRAINT
+    """Only text that speaks of capacity and nothing else is operational. Anything unclear stays the user's."""
+    known = CAPACITY_WORDS.issuperset(re.findall(r"[^\W\d_]+", text.lower()))
+    return OPERATIONAL if known and OPERATIONAL_PROSE.search(text) else OWNER_CONSTRAINT
 
 
-def legacy_parts(record, source, note):
-    """(tier, reason) from every flag on a record and its note. One part that is not plainly about
-    capacity makes the whole hold the user's."""
+def legacy_text(record, source, note):
+    """Every flag on a record and its note, so one unclear part makes the whole hold the user's."""
     flags = [record[name] for name in LEGACY_FLAGS if record.get(name)]
     parts = [flag if isinstance(flag, str) else f"{source} was marked held" for flag in flags]
-    parts += [note] if HOLD_PROSE.search(note) else []
-    text = " ".join(" ".join([*parts, "" if note in parts else note]).split())
-    operational = all(prose_tier(part) == OPERATIONAL for part in [*parts, text])
-    return OPERATIONAL if operational else OWNER_CONSTRAINT, text
+    return " ".join(" ".join([*parts, note]).split())
 
 
 def legacy_holds(data):
@@ -140,8 +142,8 @@ def legacy_holds(data):
         note = str(record.get("note") or "") if item_id is not None else ""
         if not flagged and (source in known or not HOLD_PROSE.search(note)):
             continue
-        tier, text = legacy_parts(record, source, note)
-        found.append((record, dict(source=source, scope=scope, item=item_id, tier=tier, reason=text,
+        text = legacy_text(record, source, note)
+        found.append((record, dict(source=source, scope=scope, item=item_id, tier=prose_tier(text), reason=text,
                                    evidence=f"migrated from {source}")))
     return found
 

@@ -63,11 +63,16 @@ def live_orchestrator(data, project, but=None):
                  if token != but and entry.get("project_binding") == project and not is_stale(entry.get("seen"))), None)
 
 
+def require_vacant_project(data, orchestrator, project):
+    """A project has one live Orchestrator, also when an earlier one comes back and renews."""
+    if project and (other := live_orchestrator(data, project, orchestrator)):
+        raise Fail(f"{other} is the live Orchestrator of project {project}; rotate it or let it go stale first", 2)
+
+
 def bind_project(data, orchestrator, project):
     """Fix an Orchestrator to one project, along with the scopes already bound to it."""
     entry = data["coordinators"][orchestrator]
-    if other := live_orchestrator(data, project, orchestrator):
-        raise Fail(f"{other} is the live Orchestrator of project {project}; rotate it or let it go stale first", 2)
+    require_vacant_project(data, orchestrator, project)
     held = [key for key in data["conductors"] if bound_coordinator(data, key, allow_unbound=False) == orchestrator]
     for scope in held:
         found = scope_project(data["conductors"][scope])

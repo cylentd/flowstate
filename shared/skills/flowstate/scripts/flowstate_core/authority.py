@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from .conductor_registry import (
     EA, LEAD, ORCHESTRATOR, ROOT_MARK, WORKER, WORKER_PREFIX, Fail, bound_coordinator, is_coordinator, is_stale,
-    live_scope, session_tokens)
+    agent_led, live_scope, session_tokens, t3_tokens)
 from .constants import EXIT_UNAUTHORIZED
 
 LOCAL, RETIRED, UNREGISTERED = "local", "retired", "unregistered"
@@ -133,21 +133,52 @@ def authorize_answer(data, item, scope, via, caller):
         require_manager(data, caller, scope, action, (LOCAL, ORCHESTRATOR))
 
 
-def authorize_ask(data, item, scope, caller):
-    """Only the item's own Lead or its managers may replace a decision already recorded on it."""
-    owner = caller.role == LEAD and caller.token in session_tokens(data["conductors"].get(scope))
-    if item.get("decision") and not owner:
-        require_manager(data, caller, scope, f"change the decision on #{item['id']}")
+def leads(data, caller, scope):
+    return caller.role == LEAD and caller.token in session_tokens(data["conductors"].get(scope))
 
 
-def bind_message(data, message, item, decision, hard):
-    """One message from the user settles one hard gate: the same item, kind and commit every time."""
-    use = {"item": item["id"], "kind": decision.get("kind"), "candidate": decision.get("candidate"), "hard": hard}
+def authorize_decision(data, item, scope, caller, action):
+    """Only the scope's live Lead or its managers may record, replace or move a classified decision."""
+    if leads(data, caller, scope):
+        require_role(caller, (LEAD,), action)
+    else:
+        require_manager(data, caller, scope, f"{action} on #{item['id']}")
+
+
+def require_scope_control(data, caller, scope, action):
+    """A scope that names a project is changed by its own Lead, its managers or the user."""
+    bound = (data["conductors"].get(scope) or {}).get("project_binding")
+    if bound and not leads(data, caller, scope):
+        require_manager(data, caller, scope, action)
+
+
+def authorize_hello(data, scope, session, caller, root):
+    """Who may register a scope's Lead. The user may open a fresh thread on a project scope whose Lead is
+    gone, but an agent-launched Lead never becomes a root by renewing itself."""
+    launched = [key for token in t3_tokens(session) for key in agent_led(data, token)] if root else []
+    if launched:
+        refuse(f"{session} was launched as the Lead of {', '.join(launched)}; only a thread the user started is a root")
+    entry = data["conductors"].get(scope) or {}
+    if caller.role != UNREGISTERED or not is_stale(entry.get("seen")):
+        require_scope_control(data, caller, scope, f"register a Lead for {scope}")
+
+
+def authorize_handoff(data, caller, old):
+    """Each project scope this thread holds is handed over by that thread, its managers or the user."""
+    for scope, entry in data["conductors"].items():
+        if old in session_tokens(entry):
+            require_scope_control(data, caller, scope, f"hand off {scope}")
+
+
+def bind_message(data, message, purpose, hard, **details):
+    """One message from the user settles one hard gate, once: a repeat for anything else, a changed
+    verdict or a second round of the same ask needs a new message."""
+    if not message:
+        return
+    use = {"for": purpose, "hard": hard, **details}
     uses = data.setdefault("owner_messages", {}).setdefault(message.strip(), [])
-    other = next((old for old in uses if old != use and (hard or old["hard"])), None)
-    if other:
-        refuse(f"message {message.strip()} already answered #{other['item']} ({other['kind'] or 'unclassified'}, "
-               f"{other['candidate'] or 'no commit'}); ask the user again for #{item['id']}")
+    if other := next((old for old in uses if old != use and (hard or old["hard"])), None):
+        refuse(f"message {message.strip()} was already used for {other['for']}; ask the user again for {purpose}")
     if use not in uses:
         uses.append(use)
 

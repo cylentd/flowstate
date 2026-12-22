@@ -116,7 +116,8 @@ def test_migration_previews_without_writing_then_keeps_every_owner_constraint(le
                          "item:2": "owner-constraint", "item:3": "operational"}
 
 
-@pytest.mark.parametrize("flags", [{"held": "quota", "hold": "Owner: do not start"}, {"held": "quota", "paused": True}])
+@pytest.mark.parametrize("flags", [{"held": "quota", "hold": "Owner: do not start"}, {"held": "quota", "paused": True},
+                                   {"held": "quota; hold until Sam approves"}, {"held": "quota, waiting for the demo"}])
 def test_migration_keeps_an_owner_constraint_beside_a_capacity_flag(portfolio, flags):  # noqa: F811
     portfolio.edit(lambda data: data["conductors"]["app"].update(flags))
     placed, = json.loads(portfolio.ok("holds-migrate", "--apply", thread="orch"))
