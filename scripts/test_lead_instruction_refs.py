@@ -64,3 +64,13 @@ def test_default_on_standing_rule_in_lead_and_reviewer_instructions(rel_path, se
     missing = [phrase for phrase in DEFAULT_ON_PHRASES if phrase not in body]
     assert missing == [], f"{rel_path} {section} missing: {missing}"
 
+
+def test_reviewer_reconciles_file_coverage_with_the_reviewed_diff():
+    text = (ROOT / "claude/agents/reviewer.md").read_text(encoding="utf-8")
+    method, report = text.split("## Report", 1)
+
+    assert "git -C <worktree> diff --name-status origin/main...HEAD" in method
+    assert "one checklist entry per changed file" in method
+    assert "`Skipped` with a reason" in method
+    assert "reviewed, skipped, and total file counts" in report.split("## Rules", 1)[0]
+

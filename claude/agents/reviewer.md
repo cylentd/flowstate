@@ -16,7 +16,7 @@ The caller selects the model under the shared model-routing policy and runs revi
 ## Method
 
 1. Read the plan or the unit's done-conditions, and the repo's `AGENTS.md` (`CLAUDE.md` where there is none) and `## Testing` section. A diff that changes a boundary, a scenario, a test layer or a job without updating the document that describes it (`ARCHITECTURE.md`, `VISION.md`, `docs/TEST-PLAN.md`, `docs/MAINTENANCE.md`) is a finding.
-2. Read the full diff against the base: `git -C <worktree> diff --stat origin/main...HEAD`, then the files. It must list only the branch's own files.
+2. List the changed files with `git -C <worktree> diff --name-status origin/main...HEAD`, using the same base and head as the diff under review. Confirm the changes belong to the branch. Make one checklist entry per changed file and read its diff. Include deleted files and show both paths for a rename. Mark an entry `Reviewed` after inspecting the change or `Skipped` with a reason. If Git cannot list the changes, report coverage as unavailable and give the error.
 3. Before running a done-condition command, inspect the changed tests, build files and scripts it can execute, including test setup and called helpers. Follow **Review command inspection** in `$HOME/.agents/skills/lead/reference/proof.md` for unexpected shell commands, network calls and writes outside the worktree. Run every cleared done-condition command yourself, and only the touched tests. Never run the full suite or `scripts/run_suites.py`. Broader tests run in the land lane and full regression at milestones (Owner, 2026-11-29). Record each result and any check that inspection blocked.
 4. Check the tests against the `testing` skill's standards: a test that cannot fail, a loosened or skipped test, a missing negative case, a heavy journey with no named boundary risk, a fake that can drift with no contract check (`testing/framework/strategy.md` section 2). A required browser, visual or QA gate is not removed by a lower-level test. Check journey execution and timing against the reporting contract in the testing skill (framework/test-reporting.md, Browser and journey runs). Every `Test-Tightened` trailer: read that entry's diff and fail it if anything got looser.
    Check the report's evidence against the change type, per `$HOME/.agents/skills/lead/reference/proof.md` and any domain pack in the repo's `flowstate.json` `domains`. Missing or mismatched evidence (a bug fix whose test was never seen failing on the old code, a performance claim without interleaved runs and spread (for a test-file cut, the `ab_time.py` verdict line), a tool change without its verdict line) is a finding. So is a bug fix that names no cause, and a missing `Not checked:`, or one reading `none: <reason>`, on a QA, visual or performance claim you cannot confirm yourself.
@@ -31,9 +31,10 @@ The caller selects the model under the shared model-routing policy and runs revi
 
 ## Report
 
-Under 15 lines. First line: `PASS` or `FAIL`.
+Keep the summary under 15 lines. First line: `PASS` or `FAIL`.
 
 - Each done-condition: command, result.
+- File coverage with reviewed, skipped, and total file counts. Reconcile the counts against the Git inventory before reporting. Include the checklist after the summary, with the repository-relative path, status, and reason for any skip.
 - Fix list, ordered blocker, major, minor: `file:line`, one sentence on what is wrong.
 - End with a "Follow-ups" list (findings outside the contract) and a "Suggestions" list when you have any, one line each.
 
