@@ -60,3 +60,67 @@ def test_unrelated_file_is_not_overwritten(tmp_path):
     with pytest.raises(ValueError, match="exists and is not the stub"):
         run_stub_sections(tmp_path, "Projects\x2fflowstate")
     assert stub.read_text(encoding="utf-8") == text
+
+
+LOCAL_PROJECT_STUBS = [
+    ("Projects/CLAUDE.md", "The folder rules are local.\r\n\r\n@~/.flowstate/project-instructions.md\r\n"),
+    ("Projects/AGENTS.md", "Read `~/.flowstate/project-instructions.md` before working here.\r\n"),
+]
+
+
+@pytest.mark.parametrize("name,line", [
+    ("CLAUDE.md", "@~/Projects\x2fflowstate/shared/projects/AGENTS.md"),
+    ("AGENTS.md", "Read `~/Projects\x2fflowstate/shared/projects/AGENTS.md` before working here."),
+])
+def test_missing_project_stub_still_uses_checkout(stub_home, name, line):
+    target = stub_home / ".flowstate/project-instructions.md"
+    target.parent.mkdir()
+    target.write_text("# Local rules\n", encoding="utf-8")
+
+    run_stub_sections(stub_home, "Projects\x2fflowstate")
+
+    assert (stub_home / "Projects" / name).read_bytes() == f"# Projects instructions\n\n{line}\n".encode("utf-8")
+
+
+@pytest.mark.parametrize("relative,body", LOCAL_PROJECT_STUBS)
+def test_local_project_stub_is_preserved(stub_home, relative, body):
+    target = stub_home / ".flowstate/project-instructions.md"
+    target.parent.mkdir()
+    target.write_text("# Local rules\n", encoding="utf-8")
+    stub = stub_home / relative
+    original = f"# Projects\r\n\r\n{body}".encode("utf-8-sig")
+    stub.write_bytes(original)
+
+    plan = run_stub_sections(stub_home, "Projects\x2fflowstate", check=True)
+    assert all(change.name != str(stub) for change in plan.changes)
+    run_stub_sections(stub_home, "Projects\x2fflowstate")
+    assert stub.read_bytes() == original
+
+
+@pytest.mark.parametrize("relative,body", LOCAL_PROJECT_STUBS)
+def test_local_project_stub_requires_target(stub_home, relative, body):
+    stub = stub_home / relative
+    original = body.encode("utf-8")
+    stub.write_bytes(original)
+
+    with pytest.raises(ValueError, match="project instruction target missing"):
+        run_stub_sections(stub_home, "Projects\x2fflowstate")
+    assert stub.read_bytes() == original
+
+
+@pytest.mark.parametrize("relative,body", [
+    (".claude/CLAUDE.md", "@~/.flowstate/project-instructions.md\n"),
+    ("Projects/CLAUDE.md", "See `~/.flowstate/project-instructions.md` for background.\n"),
+    ("Projects/AGENTS.md", "See `~/.flowstate/project-instructions.md` for background.\n"),
+])
+def test_local_target_does_not_authorize_unrelated_stubs(stub_home, relative, body):
+    target = stub_home / ".flowstate/project-instructions.md"
+    target.parent.mkdir()
+    target.write_text("# Local rules\n", encoding="utf-8")
+    stub = stub_home / relative
+    original = body.encode("utf-8")
+    stub.write_bytes(original)
+
+    with pytest.raises(ValueError, match="exists and is not the stub"):
+        run_stub_sections(stub_home, "Projects\x2fflowstate")
+    assert stub.read_bytes() == original

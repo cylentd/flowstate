@@ -31,6 +31,7 @@ STUBS = {
     "Projects/CLAUDE.md": "shared/projects/AGENTS.md",
     "Projects/AGENTS.md": "shared/projects/AGENTS.md",
 }
+LOCAL_PROJECT_INSTRUCTIONS = ".flowstate/project-instructions.md"
 UPGRADE_BUNDLE = "personal-jobs"
 
 
@@ -104,10 +105,18 @@ def home_reference(path, home):
     return "~/" + path.relative_to(home).as_posix() if path.is_relative_to(home) else path.as_posix()
 
 
+def references_local_project_instructions(path, text):
+    reference = f"~/{LOCAL_PROJECT_INSTRUCTIONS}"
+    if path.name == "CLAUDE.md":
+        return any(line.rstrip() == f"@{reference}" for line in text.splitlines())
+    return re.search(rf"^Read `{re.escape(reference)}`(?=\s|[.!?]|$)", text, re.MULTILINE) is not None
+
+
 def plan_stubs(plan, home, repo, previous):
     roots = (repo, home / OLD_RELATIVE, home / NEW_RELATIVE, previous)
     for relative, target in STUBS.items():
-        if relative.startswith("Projects/") and not (home / "Projects").is_dir():
+        project_stub = relative.startswith("Projects/")
+        if project_stub and not (home / "Projects").is_dir():
             continue
         path, reference = home / relative, home_reference(repo / target, home)
         old = read_file(path)
@@ -116,6 +125,12 @@ def plan_stubs(plan, home, repo, previous):
             data = f"# {path.parent.name} instructions\n\n{line}\n".encode("utf-8")
         else:
             text = old.decode("utf-8-sig")
+            if project_stub and references_local_project_instructions(path, text):
+                local_target = home / LOCAL_PROJECT_INSTRUCTIONS
+                if not local_target.is_file():
+                    raise ValueError(f"{path}: project instruction target missing: {local_target}")
+                plan.report("stub", True, path)
+                continue
             alternatives = "|".join(re.escape(home_reference(root / target, home)) for root in roots if root)
             updated, count = re.subn(rf"(?:{alternatives})(?=[\r\n`]|$)", lambda _: reference, text)
             if not count:
