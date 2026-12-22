@@ -3,13 +3,16 @@ import json
 import subprocess
 import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from _fresh_helpers import FLOWSTATE, sandbox_env
 
 sys.path.insert(0, str(FLOWSTATE / "scripts"))
 import flowstate  # noqa: E402
+from flowstate_core import ea_events  # noqa: E402
 
+HOST = {"app": ("env-1", "proj-app"), "other": ("env-1", "proj-other")}
 STALE = "2000-01-01T00:00:00Z"
 SHA = "a" * 40
 OTHER_SHA = "b" * 40
@@ -104,3 +107,36 @@ def rooted_under_ea(portfolio):
         entry["predecessor"] = "t3:ea"
     portfolio.edit(descend)
     return portfolio
+
+
+def host_ids(name):
+    environment, project = HOST[name]
+    return "--environment-id", environment, "--project-id", project
+
+
+@pytest.fixture
+def mapped(portfolio, monkeypatch):  # noqa: F811
+    """The portfolio with both projects in portfolio.json and T3 sends captured in `mapped.sent`."""
+    portfolio.sent = Mock(return_value=("sent", None))
+    monkeypatch.setattr(ea_events, "send_handoff", portfolio.sent)
+    for name, root in portfolio.roots.items():
+        portfolio.ok("portfolio-add", "--path", root, *host_ids(name), thread="ea")
+    return portfolio
+
+
+@pytest.fixture
+def vacant(mapped):
+    """`app` has a Lead and a ticket, but its Orchestrator has gone stale."""
+    mapped.ticket = mapped.ok("ticket", "open", "--repo", "app", "--title", "T", "--root", "t3:orch", thread="orch")
+    mapped.ok("ticket", "wake", mapped.ticket, "--session", "t3:lead", thread="lead")
+    mapped.edit(lambda data: data["coordinators"]["t3:orch"].update(seen=STALE))
+    return mapped
+
+
+def prepare(world, name="app", message="msg-9", thread="ea"):
+    return ("launch-orchestrator", "prepare", "--path", world.roots[name], "--authorized-by", message)
+
+
+def launched(world, token="t3:fresh"):
+    row = json.loads(world.ok(*prepare(world), thread="ea"))
+    return row, ("launch-orchestrator", "register", row["id"], "--to", token)

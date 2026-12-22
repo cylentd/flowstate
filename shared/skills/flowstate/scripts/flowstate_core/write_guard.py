@@ -24,13 +24,14 @@ WORKER_ALLOWED_COMMANDS = frozenset({
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger
     "ticket authority", "ticket stale",
     "taste-record",  # writes taste.json beside captures and records the ledger round with --item (#1535)
-    "challenges", "holds", "owner-approval",
+    "challenges", "holds", "owner-approval", "portfolio", "owner-vision",
     "batch",  # each line is guarded on its own by main()
 })
 
-# Refused to a worker even with a private store: they grant authority or speak for the user.
+# Refused to a worker even with a private store: authority checks, grants and Owner-only operations.
 PRIVILEGED_COMMANDS = frozenset({
-    "challenge", "ea", "hold", "hold-lift", "holds-migrate", "override", "relay-owner",
+    "challenge", "ea", "ea-ack", "ea-brief", "ea-inbox", "ea-report", "hold", "hold-lift", "holds-migrate", "launch-orchestrator", "override",
+    "landing-authority", "portfolio-add", "relay-owner",
 })
 
 

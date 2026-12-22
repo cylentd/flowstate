@@ -25,6 +25,9 @@ UNSETTLED_GRACE_MINUTES = 10  # #1508: how long a retiring Lead's thread gets to
 UNSETTLED_WINDOW_HOURS = 48  # #1508: older unsettled retirements are debris, not a live miss.
 ANSWER_GRACE_MINUTES = 10  # #1505: how long a Lead gets to act on a fresh answer before `idle-check` reports it.
 OPERATIONAL_HOLD_HOURS = 24  # A hold with no --until ends in a day, so a forgotten one never stops work for good.
+ROTATE_CONTEXT_TOKENS = 150_000  # The approved EA plan: checkpoint an Orchestrator here, without stopping its work.
+ROTATE_HOST_RUNS = 100  # ...or at this many runs, counted by the host.
+EA_INBOX_ROWS = 20  # One inbox read stays short; the rest is counted under `more`.
 CHALLENGE_FIELD_CHARS = 240  # One readable line per challenge field, the same width as a ledger note line.
 MAX_REPORTED_ITEMS = 5  # Cap on queued item IDs a block message or idle-check lists per Lead.
 STUCK_ASK_MINUTES = 30  # #1841: a Lead idle this long behind an unanswered ask or stated block is flagged stuck.
@@ -60,7 +63,7 @@ REMOTE_MAX_REPORT_CHARS = 4000  # #1734: 15 report lines; keeps the escaped rece
 REMOTE_CORRELATION_BYTES = 16  # #1734: 128 random bits bind one assignment to one receipt.
 DEFAULT_WORKER_ENVIRONMENT_CAP = 8  # Default parallel remote worker slots per linked host when cap is omitted.
 LEDGER_FREE_COMMANDS = (  # Commands that do not touch ledger.json and skip post-command lease renewal.
-    "store-path", "routing-status", "routing-set", "worker-hosts", "select-worker-host",
+    "store-path", "routing-status", "owner-vision", "routing-set", "worker-hosts", "select-worker-host",
 )
 INDEX_MIN_LEDGER_BYTES = 65_536  # Below 64 KB ledger.json parses in <0.2 ms; skip extra sidecar file in tiny stores.
 DEFAULT_LEDGER_ARCHIVE_DAYS = 14  # Retain two weeks of closed attempts/settled tombstones in hot ledger.json.

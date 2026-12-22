@@ -432,7 +432,10 @@ def rotated(portfolio):  # noqa: F811
                  "Decide", thread="lead")
     portfolio.before = portfolio.data()
     row = json.loads(portfolio.ok("rotate-orchestrator", "prepare", "--summary", "s", thread="orch"))
-    portfolio.ok("rotate-orchestrator", "transfer", row["id"], "--to", "t3:orch2", thread="orch")
+    host = ("--path", portfolio.roots["app"], "--environment-id", "env-1", "--project-id", "proj-app")
+    portfolio.ok("portfolio-add", *host, thread="ea")
+    portfolio.ok("rotate-orchestrator", "transfer", row["id"], "--to", "t3:orch2", *host,
+                 "--authorized-by", "msg-rotation", thread="ea")
     return portfolio
 
 

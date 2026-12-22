@@ -11,8 +11,8 @@ from pathlib import Path  # Legacy by-path callers patch pathlib file reads.
 import ledger_commands
 import preflight
 import ticket
-from flowstate_core import aged_questions, answer_notify, batch, challenges, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
-from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, owner_relay, post_command, registration_args, taste_receipt, worker_routing
+from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
+from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, owner_relay, portfolio, post_command, registration_args, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.authority import authorize_hello, identify, require_scope_control
 from flowstate_core.attempt_delivery import register as register_delivery
@@ -147,6 +147,7 @@ def cmd_ask(args):
         data = load()
         item = find_item(data, args.id)
         decision = owner_relay.ask_decision(data, item, args)
+        landing_authority.bind_release_ask(data, item, decision)
         options = owner_relay.ask_options(decision, options)
         check_ask(item["title"], options, labels.values())
         stamp = now()
@@ -417,7 +418,11 @@ def build_parser(batch_state=None):
     register_remote_worker(sub)
     register_launch(sub, locked, load, save, now)
     executive.register(sub, locked, load, save, now)
+    ea_events.register(sub, locked, load, save, now)
+    orchestrator_launch.register(sub, locked, load, save, now)
+    portfolio.register(sub, load)
     owner_relay.register(sub, locked, load, save, now, find_item, notify_answer)
+    landing_authority.register(sub, load, find_item)
     holds.register(sub, locked, load, save, now, find_item)
     challenges.register(sub, locked, load, save, now, find_item)
     register_coordinator_reports(sub, locked, load, save, now, find_item)
@@ -453,7 +458,7 @@ def main(argv=None, *, _batch_state=None):
     except Fail as err:
         print(f"conductor-ledger: {err}", file=sys.stderr)
         code = err.code
-    if code == 0:
+    if code == 0 and args.command != landing_authority.COMMAND:
         post_command.finish(args, child_batch, _batch_state, locked, load, save, now, ledger_path, os.environ, sys.stderr)
     return code
 

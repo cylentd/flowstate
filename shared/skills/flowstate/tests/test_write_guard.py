@@ -46,6 +46,13 @@ def test_ticket_write_is_refused_but_ticket_read_is_allowed():
     assert write_guard.refusal("ticket stale", WORKER) is None
 
 
+def test_worker_cannot_check_landing_authority_even_with_private_store():
+    err = io.StringIO()
+    assert write_guard.guard("landing-authority", {**WORKER, "FLOWSTATE_DIR": "/tmp/ledger"}, BEFORE, err) == \
+        write_guard.EXIT_REFUSED
+    assert "may never run 'landing-authority'" in err.getvalue()
+
+
 def test_before_enforce_date_a_refused_write_warns_and_proceeds():
     err = io.StringIO()
     assert write_guard.guard("set", WORKER, BEFORE, err) is None
@@ -74,13 +81,14 @@ def test_dispatch_warns_a_worker_write_in_a_temp_home(tmp_path):
     assert done.returncode == write_guard.EXIT_REFUSED
 
 
-# Every subcommand build_parser offers, classified by hand. A new one fails the test until it is
-# added to WORKER_ALLOWED_COMMANDS (in write_guard) or to WRITING here, so the guard cannot miss it.
+# Classify every parser command as worker-allowed, writing, or a privileged read-only check.
+RESTRICTED_CHECKS = {"landing-authority"}
 WRITING = {
     "add", "answer", "ask", "attempt-claim-fable", "attempt-close", "attempt-fallback",
     "attempt-review-miss", "attempt-start", "attempt-reviewed", "attempt-usage",
     "attempt-remote-assign", "attempt-remote-import",
-    "challenge", "ea", "hold", "hold-lift", "holds-migrate", "override", "relay-owner",
+    "challenge", "ea", "ea-ack", "ea-brief", "ea-inbox", "ea-report", "hold", "hold-lift", "holds-migrate",
+    "launch-orchestrator", "override", "portfolio-add", "relay-owner",
     "compact-ledger",
     "coordinator", "coordinator-report", "orchestrator", "orchestrator-report",
     "fable-grant",
@@ -101,8 +109,9 @@ def test_every_parser_subcommand_is_classified_exactly_once():
     families = {"ticket"}
     commands = set(top) - families
     commands.update(f"{group} {n}" for group in families for n in choices(top[group]))
-    both_or_neither = {c for c in commands if (c in write_guard.WORKER_ALLOWED_COMMANDS) == (c in WRITING)}
-    assert both_or_neither == set(), "classify as allowed (write_guard) or writing (WRITING)"
+    groups = (write_guard.WORKER_ALLOWED_COMMANDS, WRITING, RESTRICTED_CHECKS)
+    unclassified = {c for c in commands if sum(c in group for group in groups) != 1}
+    assert unclassified == set(), "classify as worker-allowed, writing, or a privileged check"
 
 
 @pytest.mark.parametrize("command", sorted(WRITING))

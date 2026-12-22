@@ -35,6 +35,34 @@
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         },
+        "landing": {
+          "type": "object",
+          "description": "Deployment policies keyed by canonical Git project identity.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "staging": {
+                "type": "object",
+                "required": ["target", "evidence_dir", "isolated", "auto_promotes"],
+                "properties": {
+                  "target": { "type": "string", "minLength": 1 },
+                  "evidence_dir": { "type": "string", "minLength": 1 },
+                  "isolated": { "const": true },
+                  "auto_promotes": { "const": false }
+                }
+              },
+              "production": {
+                "type": "object",
+                "required": ["target", "evidence_dir"],
+                "properties": {
+                  "target": { "type": "string", "minLength": 1 },
+                  "evidence_dir": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
         "install": {
           "type": "object",
           "additionalProperties": false,

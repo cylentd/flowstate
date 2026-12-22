@@ -11,6 +11,16 @@ Run `python <skill-dir>/scripts/flowstate.py store-path` from the repository you
 
 New installs will set `"store": "repo"`. In that mode Flowstate puts `.flowstate/` next to the Git common directory, usually at the main checkout root. Every linked worktree uses the same ledger. The first write adds a `.gitignore` containing `*` if none exists. If the current directory is outside a Git repository, the command exits with an error instead of choosing a different ledger.
 
+## Staging and production
+
+Before enabling autonomous staging, verify that no workflow can promote staging to production without Owner approval for the exact commit. If isolation is unknown, leave staging unconfigured. A missing policy blocks deployment.
+
+In `~/.flowstate/config.json`, key the `landing` object by the project's resolved Git common directory (use the platform's normalized case). Each project can have `staging` and `production` objects. Give each a distinct `target` and an absolute `evidence_dir` outside the repository and all candidate checkouts. Set `isolated` to true and `auto_promotes` to false on staging only after verifying the workflows. Keep the policy and evidence under trusted operator and gate control.
+
+The project's gate runner writes `<evidence_dir>/<action>/<candidate>.json` with the project identity in `project`, the canonical scope in `repo`, and the exact `action`, `target` and full commit SHA in `candidate`. Set `review`, `ci` and `qa` to `"pass"` only when their checks pass. Include applicable taste review in QA.
+
+The deployment adapter runs `flowstate.py landing-authority --repo SCOPE --action staging --target TARGET --candidate SHA` from the project with its configured store immediately before deploying. For production, use `--action production --item ID` with an approved `prod-release` ask for that scope, project and SHA. Stop on any failure. Deploy only the target and commit returned by the check. The command reads evidence and grants no permission to skip the project's gates. It cannot stop a separate workflow from pushing to production.
+
 ## Ledger lifecycle and ongoing maintenance
 
 Agents never read `ledger.json` directly into context—they query compact text views (`brief`, `list`, `digest`, `greet`, `questions`). On disk, Python parses the store with CPython's C `json` module across three files:
