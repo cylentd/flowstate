@@ -12,11 +12,15 @@
 
 .PARAMETER Only
   Comma-separated job names. Default: every job this repo owns.
+
+.PARAMETER PreserveDisabledJobs
+  Comma-separated task names to verify as already disabled, including tasks outside Only.
 #>
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [string]$Only
+    [string]$Only,
+    [string]$PreserveDisabledJobs
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,10 +30,26 @@ $OwnedHere = @("agent-config", "flowstate")
 . "$PSScriptRoot\job-log.ps1"
 
 $selected = if ($Only) { @($Only -split ",") } else { @() }
+$preserved = if ($PreserveDisabledJobs) { @($PreserveDisabledJobs -split "," | Select-Object -Unique) } else { @() }
 $problems = 0
 
 function Write-JobStatus($ok, $text) {
     Write-Host ("{0} job      {1}" -f $(if ($ok) { "OK " } else { "FIX" }), $text)
+}
+
+foreach ($name in $preserved) {
+    $tasks = @(Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue |
+        Where-Object { $_.TaskName -eq $name })
+    $disabled = $tasks.Count -gt 0 -and @($tasks | Where-Object { $_.State -ne "Disabled" }).Count -eq 0
+    $detail = if ($disabled) { "DISABLED (preserved)" }
+        elseif ($tasks.Count -eq 0) { "NOT REGISTERED" }
+        else { "EXPECTED DISABLED" }
+    Write-JobStatus $disabled "$name  $detail"
+    if (-not $disabled) { $problems++ }
+}
+if ($problems -gt 0 -and -not $Check) {
+    Write-Host "$problems job problem(s)"
+    exit 1
 }
 
 # Every registered job runs out of $JobsRepo (~/.agent-config-code), so it must exist before any task fires.
@@ -44,6 +64,7 @@ Write-JobStatus $codeOk "$JobsRepo  (detached origin/main; the code every job ru
 if (-not $codeOk) { $problems++ }
 
 foreach ($job in $Jobs) {
+    if ($job.Name -in $preserved) { continue }
     if ($selected.Count -gt 0 -and $job.Name -notin $selected) { continue }
     $owned = $job.Owner -in $OwnedHere
     $task = Get-ScheduledTask -TaskName $job.Name -ErrorAction SilentlyContinue

@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from install_entrypoints import git_config, launch_environment
 from install_gitignore import apply_template, plan_gitignore
-from install_jobs import configured_all_jobs, sync_jobs
+from install_jobs import configured_jobs, sync_jobs
 from install_layout import archive, plan_codex, plan_links, plan_profiles, plan_stubs, report_capabilities, select_repo
 from install_settings import capture, sync_settings
 from install_transaction import Plan, apply, installer_lock, json_bytes, read_file, rollback
@@ -115,10 +115,12 @@ def run_install(args, home, isolated):
         rollback(journal, home=home, isolated=isolated)
         print("Rolled back installer changes. Personal archive retained.")
         return 0
+    all_jobs, preserve_disabled_jobs = (False, ()) if args.capture else configured_jobs(home)
+    job_options = dict(all_jobs=args.all_jobs or all_jobs, isolated=isolated,
+                       preserve_disabled_jobs=preserve_disabled_jobs)
     previous = args.upgrade_from.absolute() if args.upgrade_from else None
     repo, git_dir = select_repo(home, previous, args.repo)
     plan = Plan()
-    args.all_jobs = args.all_jobs or configured_all_jobs(home)
     recorded = read_file(journal)
     record = json.loads(recorded) if recorded else None
     if record and not record.get("complete"):
@@ -129,7 +131,7 @@ def run_install(args, home, isolated):
         plan_install(plan, home, repo, git_dir, previous, isolated)
     if args.check:
         report_live_checkout(plan, repo)
-        sync_jobs(plan, ROOT, check=True, all_jobs=args.all_jobs, isolated=isolated)
+        sync_jobs(plan, ROOT, check=True, **job_options)
         if plan.problems == 0 and not verify_strategy(home):
             plan.problems += 1
         print(f"{plan.problems} problem(s)")
@@ -146,7 +148,7 @@ def run_install(args, home, isolated):
             return 1
     else:
         apply(plan, verify=verify)
-    if not args.capture and not sync_jobs(plan, ROOT, check=False, all_jobs=args.all_jobs, isolated=isolated):
+    if not args.capture and not sync_jobs(plan, ROOT, check=False, **job_options):
         return 1
     return 0
 
