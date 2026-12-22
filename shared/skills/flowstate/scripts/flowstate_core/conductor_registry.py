@@ -19,9 +19,14 @@ WORKER_PREFIX = "thread:delegated-task:"
 ROOT_MARK = "--david".removeprefix("--")
 # Keys a re-sent hello keeps from the entry it replaces (the SessionStart hook re-sends hello on
 # every compact or clear, and must not erase a rotation's state).
-KEPT_ON_HELLO = ("rotate", "heartbeat", "predecessor", "path", "root", "handoff_note", "lead", "coordinator")
+KEPT_ON_HELLO = ("rotate", "heartbeat", "predecessor", "path", "root", "handoff_note", "lead", "coordinator",
+                 "project_binding")
 # Keys a successor inherits from the registration it replaces.
-INHERITED_ON_HANDOFF = ("path", "rotate")
+INHERITED_ON_HANDOFF = ("path", "rotate", "project_binding")
+# What an Orchestrator successor keeps: who it reports to, its project, and which user invocation
+# granted the root. None of these is its place in the predecessor chain.
+KEPT_ON_TRANSFER = ("role", "reports_to", "project_binding", "root_provenance")
+EA, ORCHESTRATOR, LEAD, WORKER = "ea", "orchestrator", "lead", "worker"
 # The number of a scope's first Lead. Each handoff or launch onto the scope adds one, so a
 # restart thread gets a unique title, "Lead · <scope> #<n>" (Owner, 2026-11-25). A registration
 # written before numbering has no "lead" key and counts as the first.
@@ -110,7 +115,10 @@ def registration(data, token):
     if scope:
         return data["conductors"][scope]
 
-    return (data.get("coordinators") or {}).get(token) or (data.get("settled") or {}).get(token)
+    for registry in ("coordinators", "executives", "settled"):
+        if entry := (data.get(registry) or {}).get(token):
+            return entry
+    return None
 
 
 def one_thread_token(value, what):
@@ -155,8 +163,13 @@ def register_coordinator(data, session, stamp):
     token, = tokens
     if token in (data.get("settled") or {}):
         raise Fail(f"{token} is settled in the ledger; use a non-retired Orchestrator thread", 2)
+    if token in (data.get("executives") or {}):
+        raise Fail(f"{token} is the Executive Assistant; an Orchestrator needs its own thread", 2)
     registry = data.setdefault("coordinators", {})
-    registry.setdefault(token, {"root": ROOT_MARK, "registered": stamp}).update(session=session, seen=stamp)
+    registry.setdefault(token, {
+        "root": ROOT_MARK, "registered": stamp, "role": ORCHESTRATOR,
+        "root_provenance": {"via": "/flowstate", "token": token},
+    }).update(session=session, seen=stamp)
 
     return token
 
@@ -188,11 +201,38 @@ def bound_coordinator(data, scope, *, allow_unbound=True):
         return None
     registry = data.get('coordinators') or {}
     token = (data.get('coordinator_bindings') or {}).get(scope, entry.get('coordinator'))
-    if allow_unbound and not token and len(registry) == 1:
+    if allow_unbound and not token and len(registry) == 1 and not portfolio_managed(data):
         token = next(iter(registry))
     if not is_coordinator(data, token) or token in (data.get('settled') or {}):
         return None
-    return token
+    return None if projects_conflict(entry, registry[token]) else token
+
+
+def portfolio_managed(data):
+    """True once an EA or a project-bound Orchestrator is registered. The only Orchestrator in the
+    ledger may then belong to another project, so an unbound scope must not fall back to it."""
+    return bool(data.get("executives")) or any(
+        entry.get("project_binding") or entry.get("reports_to") for entry in (data.get("coordinators") or {}).values())
+
+
+def projects_conflict(left, right):
+    """True when both registrations name a project and the names differ."""
+    mine, theirs = (left or {}).get("project_binding"), (right or {}).get("project_binding")
+    return bool(mine and theirs and mine != theirs)
+
+
+def require_same_project(data, scope, token):
+    entry, owner = data["conductors"].get(scope), data["coordinators"][token]
+    if projects_conflict(entry, owner):
+        raise Fail(f"{scope} belongs to project {entry['project_binding']}, not {owner['project_binding']}", 2)
+
+
+def bind_scope(data, scope, token):
+    """Route a registered scope's reports to an Orchestrator of the same project."""
+    require_same_project(data, scope, token)
+    if project := data["coordinators"][token].get("project_binding"):
+        data["conductors"][scope]["project_binding"] = project
+    data.setdefault("coordinator_bindings", {})[scope] = token
 
 
 def coordinator_for(data, scope, *, allow_unbound=True, now=None):
@@ -262,6 +302,9 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
         raise Fail(f"{by_token} is not a registered orchestrator (conductor-ledger orchestrator)", 2)
     if to_token in (data.get("coordinators") or {}):
         raise Fail(f"{to_token} is a registered orchestrator, not a Lead", 2)
+    if to_token in (data.get("executives") or {}):
+        raise Fail(f"{to_token} is the Executive Assistant, not a Lead", 2)
+    require_same_project(data, scope, by_token)
     held = live_scope(data, to_token)
     if held and not is_stale(data["conductors"][held].get("seen")):  # same liveness rule as lead_for (#1849)
         raise Fail(f"{to_token} is already a live registration", 2)
@@ -284,7 +327,7 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
     if path:
         entry["path"] = path
     data["conductors"][scope] = entry
-    data.setdefault("coordinator_bindings", {})[scope] = by_token
+    bind_scope(data, scope, by_token)
 
     return scope
 
@@ -350,22 +393,36 @@ def hand_off(data, old_token, new_token, note, stamp, scope=None):
     return scope, old
 
 
-def chain_root(data, token):
-    """Walk predecessor links from token to the registration nobody handed off to. That root
-    must carry the ROOT_MARK: Owner typed /lead there. Refuses an unknown id, a cycle, a
-    chain over MAX_CHAIN and an unmarked root."""
-    seen = set()
+def chain_tokens(data, token):
+    """The predecessor chain from token to the registration nobody handed off to, root last. That
+    root must carry the ROOT_MARK: Owner typed the entry command there. Refuses an unknown id, a
+    cycle, a chain over MAX_CHAIN and an unmarked root."""
+    seen = {}  # a dict keeps the walk order and finds a cycle in constant time
     while True:
         reg = registration(data, token)
         if reg is None:
             raise Fail(f"{token} is not a known registration", 2)
         if token in seen:
             raise Fail(f"cycle in the predecessor chain at {token}", 2)
-        seen.add(token)
+        seen[token] = True
         if len(seen) > MAX_CHAIN:
             raise Fail(f"predecessor chain is longer than {MAX_CHAIN}", 2)
         if not reg.get("predecessor"):
             if reg.get("root") != ROOT_MARK:
                 raise Fail(f"{token} is a chain root the user did not mark (hello --david)", 2)
-            return one_thread_token(token, "chain root")
+            one_thread_token(token, "chain root")
+            return list(seen)
         token = reg["predecessor"]
+
+
+def chain_root(data, token):
+    return chain_tokens(data, token)[-1]
+
+
+def launched_by_orchestrator(data, token):
+    """True when an Orchestrator, live or rotated away, sits above this registration in its chain.
+    The root above that Orchestrator may be itself or the Executive Assistant, so asking what the
+    root is would miss every Lead under an EA."""
+    settled = data.get("settled") or {}
+    return any(is_coordinator(data, above) or settled.get(above, {}).get("coordinator_successor")
+               for above in chain_tokens(data, token)[1:])

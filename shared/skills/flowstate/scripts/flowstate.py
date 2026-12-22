@@ -11,8 +11,8 @@ from pathlib import Path  # Legacy by-path callers patch pathlib file reads.
 import ledger_commands
 import preflight
 import ticket
-from flowstate_core import aged_questions, answer_notify, batch, greet, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
-from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, post_command, taste_receipt, worker_routing
+from flowstate_core import aged_questions, answer_notify, batch, challenges, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
+from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, owner_relay, post_command, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.attempt_delivery import register as register_delivery
 from flowstate_core.attempt_receipts import expired_by_item, register as register_receipts
@@ -39,7 +39,7 @@ from flowstate_core.startup_digest import register as register_digest
 from flowstate_core.store import store_dir
 
 STATES = ("queued", "running", "blocked", "needs-david", "landed", "dropped")
-VIA = ("terminal", "discord", "page", "orchestrator", "coordinator")
+VIA = ("terminal", "discord", "page", "orchestrator", "coordinator", "ea")
 LOCK_WAIT = LEDGER_LOCK_WAIT
 
 
@@ -145,9 +145,14 @@ def cmd_ask(args):
     with locked():
         data = load()
         item = find_item(data, args.id)
+        decision = owner_relay.ask_decision(item, args)
+        options = owner_relay.ask_options(decision, options)
         check_ask(item["title"], options, labels.values())
         stamp = now()
         park_pending(item)
+        item.pop("decision", None)
+        if decision:
+            item["decision"] = decision
         if taste:
             item["taste"] = taste
         else:
@@ -171,23 +176,17 @@ def cmd_answer(args):
     with locked():
         data = load()
         item = find_item(data, args.id)
-        if not item.get("question") and item["state"] != "needs-david":
-            raise Fail(f"item {args.id} has no open question", 2)
-        if item.get("answer"):
+        if owner_relay.already_answered(item):
             print(f"already answered via {item.get('answered_via', '')} "
                   f"at {item.get('answered_at', '')}: {item['answer']}")
             return EXIT_ALREADY_ANSWERED
-        if item["state"] != "needs-david":
-            raise Fail(f"item {args.id} has no open question", 2)
-        stamp = now()
-        item["question"] = item.get("question") or item["title"]
-        item.update({
-            "answer": args.text, "answered_via": args.via, "answered_at": stamp,
-            "state": "queued", "updated": stamp,
-        })
-        item.pop("acted_at", None)
+        owner_relay.answer(data, item, args, now(), getattr(args, "env", None))
         save(data)
     print("answered")
+    notify_answer(data, item)
+
+
+def notify_answer(data, item):
     warning = answer_notify.notify_coordinator(data, item)  # outside the lock: the send may take seconds
     if warning:
         print(warning, file=sys.stderr)
@@ -366,6 +365,7 @@ def register_items(sub):
     ask.add_argument("--question", required=True)
     ask.add_argument("--capture", action="append", help="absolute path of a capture file or folder; repeatable")
     add_decision_args(ask)
+    owner_relay.add_ask_args(ask)
     ask.add_argument("--taste-exempt", metavar="REASON",
                      help="skip the taste receipt for non-visual captures; the reason is stored on the item")
     ask.set_defaults(func=cmd_ask)
@@ -427,6 +427,10 @@ def build_parser(batch_state=None):
     register_remote_ledger(sub, locked, load, save)
     register_remote_worker(sub)
     register_launch(sub, locked, load, save, now)
+    executive.register(sub, locked, load, save, now)
+    owner_relay.register(sub, locked, load, save, now, find_item, notify_answer)
+    holds.register(sub, locked, load, save, now, find_item)
+    challenges.register(sub, locked, load, save, now, find_item)
     register_coordinator_reports(sub, locked, load, save, now, find_item)
     register_rekey(sub, locked, load, save, store_dir)
     ledger_commands.register(sub, locked, load, save, now, find_item)

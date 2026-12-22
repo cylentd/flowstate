@@ -1,4 +1,4 @@
-"""Keep a Coordinator's registration live while its own thread calls the ledger (#1531)."""
+"""Keep a Coordinator's or Executive Assistant's registration live while its own thread calls the ledger (#1531)."""
 import sys
 from datetime import datetime, timezone
 
@@ -33,7 +33,7 @@ def renewable(data, token, stamp):
     recent or already-stale one (a stale Coordinator must register again, never revive itself)."""
     if not isinstance(data, dict):
         return None
-    entry = (data.get("coordinators") or {}).get(token)
+    entry = (data.get("coordinators") or {}).get(token) or (data.get("executives") or {}).get(token)
     if entry is None or token in (data.get("settled") or {}):
         return None
     age = age_seconds(stamp, entry.get("seen"))

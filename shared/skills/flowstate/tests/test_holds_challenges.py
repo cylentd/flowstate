@@ -1,0 +1,168 @@
+"""Structured holds in the shared eligibility check, and the one-round challenge protocol."""
+import json
+
+import pytest
+from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, portfolio  # noqa: F401
+
+OPERATIONAL = ("--tier", "operational", "--reason", "Quota wall", "--evidence", "HTTP 429 at 10:02")
+OWNER = ("--tier", "owner-constraint", "--reason", "Wait for the demo", "--evidence", "msg-7")
+IDLE = 6  # idle-check's exit code when a live Lead has work it could pull.
+
+
+@pytest.fixture
+def ready(portfolio):  # noqa: F811
+    """The portfolio with one queued item the Lead of `app` should pull."""
+    portfolio.ready = portfolio.ok("add", "--repo", "app", "--title", "Ready work")
+    assert portfolio("idle-check").code == IDLE
+    return portfolio
+
+
+def place(world, *args, thread="orch"):
+    return json.loads(world.ok("hold", *args, thread=thread))["id"]
+
+
+@pytest.mark.parametrize("tier", [OPERATIONAL, OWNER], ids=["operational", "owner"])
+@pytest.mark.parametrize("target", ["item", "scope"])
+def test_a_hold_stops_self_pull_and_starts_until_it_is_lifted(ready, tier, target):
+    where = ("--item", ready.ready) if target == "item" else ("--repo", "app")
+    hold = place(ready, *where, *tier)
+    assert ready("idle-check").code == 0
+    started = ready("set", ready.ready, "--state", "running", thread="lead")
+    assert started.code == 2 and hold in started.err
+    ready.ok("hold-lift", hold, "--reason", "Released")
+    assert ready("idle-check").code == IDLE
+
+
+def test_an_operational_hold_always_expires(ready):
+    hold = place(ready, "--repo", "app", *OPERATIONAL)
+    assert ready.data()["holds"][hold]["until"]
+    ready.edit(lambda data: data["holds"][hold].update(until=STALE))
+    assert ready("idle-check").code == IDLE
+
+
+def test_an_owner_constraint_ignores_expiry_and_refuses_one(ready):
+    assert ready("hold", "--repo", "app", *OWNER, "--until", "2099-01-01T00:00:00Z", thread="orch").code == 2
+    hold = place(ready, "--repo", "app", *OWNER)
+    ready.edit(lambda data: data["holds"][hold].update(until=STALE))
+    assert ready("idle-check").code == 0
+
+
+@pytest.mark.parametrize("thread", ["orch", "ea"])
+def test_an_agent_cannot_release_an_owner_constraint_by_itself(ready, thread):
+    hold = place(ready, "--repo", "app", *OWNER, thread="ea")
+    ready.refused("hold-lift", hold, "--reason", "Looks fine", thread=thread)
+
+
+def test_the_ea_releases_an_owner_constraint_with_the_users_words(ready):
+    hold = place(ready, "--repo", "app", *OWNER)
+    ready.ok("hold-lift", hold, "--reason", "Demo done", "--owner-quote", "Go ahead", *WORDS, thread="ea")
+    lifted = ready.data()["holds"][hold]["lifted"]
+    assert (lifted["by"], lifted["quote"], lifted["message"]) == ("t3:ea", "Go ahead", "msg-1")
+
+
+def test_lifting_a_hold_waives_no_other_gate(portfolio):  # noqa: F811
+    gate = portfolio.ok("add", "--repo", "app", "--title", "Play it", "--gate", "play")
+    item = portfolio.ok("add", "--repo", "app", "--title", "After", "--after", gate)
+    hold = place(portfolio, "--item", item, *OPERATIONAL)
+    portfolio.ok("hold-lift", hold, "--reason", "Done", thread="orch")
+    assert "play gate" in portfolio("set", item, "--state", "running", thread="lead").err
+
+
+def test_a_held_scope_is_not_reported_stuck(portfolio):  # noqa: F811
+    item = portfolio.ask()
+    portfolio.edit(lambda data: (data["conductors"]["app"].update(last_activity="2026-12-01T00:00:00Z"),
+                                 next(i for i in data["items"] if i["id"] == int(item)).update(updated="2026-12-01T00:00:00Z")))
+    assert "stuck" in portfolio("idle-check").out
+    place(portfolio, "--repo", "app", *OWNER)
+    assert portfolio("idle-check").code == 0
+
+
+def test_a_hold_follows_its_key_through_a_rekey(ready):
+    place(ready, "--repo", "app", *OWNER)
+    ready.ok("rekey", "--from", "app", "--to", "renamed")
+    ready.ok("rekey", "--from", "renamed", "--to", "app")
+    assert ready("idle-check").code == 0
+
+
+# ---- migration -----------------------------------------------------------------------------------
+
+@pytest.fixture
+def legacy(portfolio):  # noqa: F811
+    """Holds as they were kept before: a scope flag, an item flag and prose in two notes."""
+    for title in ("Flagged", "Owner prose", "Quota prose", "Plain"):
+        portfolio.ok("add", "--repo", "app", "--title", title)
+
+    def mark(data):
+        data["conductors"]["app"]["paused"] = True
+        flagged, prose, quota, _ = data["items"]
+        flagged["hold"] = "until the demo"
+        prose["note"] = "Owner: do not start before Friday"
+        quota["note"] = "Paused, Codex quota resets at 9"
+    portfolio.edit(mark)
+    return portfolio
+
+
+def test_migration_previews_without_writing_then_keeps_every_owner_constraint(legacy):
+    before = legacy.path.read_bytes()
+    previewed = {row["source"]: row["tier"] for row in json.loads(legacy.ok("holds-migrate", thread="orch"))}
+    assert legacy.path.read_bytes() == before
+    assert previewed == {"scope:app": "owner-constraint", "item:1": "owner-constraint",
+                         "item:2": "owner-constraint", "item:3": "operational"}
+
+
+def test_migration_runs_once_and_leaves_one_record_deciding(legacy):
+    assert len(json.loads(legacy.ok("holds-migrate", "--apply", thread="orch"))) == 4
+    assert json.loads(legacy.ok("holds-migrate", "--apply", thread="orch")) == []
+    data = legacy.data()
+    assert "paused" not in data["conductors"]["app"] and "hold" not in data["items"][0]
+    assert legacy("idle-check").code == 0
+
+
+# ---- challenge and override ----------------------------------------------------------------------
+
+def challenge(item, ref="bench.json", candidate=SHA, conflict="Adds 40 ms"):
+    return ("challenge", item, "--decision-id", "d1", "--conflict", conflict, "--evidence", "p95 140 ms",
+            "--alternative", "Cache it", "--override-cost", "Slower start", "--evidence-ref", ref, "--candidate", candidate)
+
+
+def test_an_open_challenge_fits_six_lines_and_stops_no_work(ready):
+    sent = ready.ok(*challenge(ready.ready), thread="orch")
+    assert len(sent.splitlines()) <= 6 and "Measured evidence: p95 140 ms [bench.json]" in sent
+    assert ready("idle-check").code == IDLE
+    ready.ok("set", ready.ready, "--state", "running", thread="lead")
+
+
+def test_repeating_a_challenge_writes_and_sends_nothing(ready):
+    ready.ok(*challenge(ready.ready), thread="orch")
+    before = ready.path.read_bytes()
+    assert "already open" in ready.ok(*challenge(ready.ready, conflict="Reworded"), thread="orch")
+    assert ready.path.read_bytes() == before
+
+
+def test_an_override_settles_in_one_round_and_only_new_evidence_or_commit_reopens(ready):
+    ready.ok(*challenge(ready.ready), thread="orch")
+    ready.refused("override", "d1", "--reason", "I agree with me", thread="orch")
+    ready.ok("override", "d1", "--reason", "Ship date wins", thread="ea")
+    assert "already override-confirmed" in ready.ok(*challenge(ready.ready), thread="orch")
+    ready.ok(*challenge(ready.ready, candidate=OTHER_SHA), thread="orch")
+    row = ready.data()["challenges"]["d1"]
+    assert (row["status"], len(row["history"])) == ("open", 1)
+
+
+def test_a_challenge_to_the_user_needs_the_users_words(ready):
+    ready.ok(*challenge(ready.ready), thread="ea")
+    ready.refused("override", "d1", "--reason", "Decided", thread="ea")
+    ready.ok("override", "d1", "--reason", "Decided", "--owner-quote", "Do it anyway", *WORDS, thread="ea")
+
+
+def test_an_override_never_approves_a_hard_gate(portfolio):  # noqa: F811
+    item = portfolio.ask("--decision", "prod-release", "--candidate", SHA)
+    portfolio.ok(*challenge(item), thread="orch")
+    portfolio.ok("override", "d1", "--reason", "Go", thread="ea")
+    assert portfolio("owner-approval", item, "--candidate", SHA).code == UNAUTHORIZED
+    assert portfolio.item(item)["state"] == "needs-david"
+
+
+def test_a_challenge_field_is_one_line(ready):
+    done = ready(*challenge(ready.ready, conflict="one\ntwo"), thread="orch")
+    assert done.code == 2 and "--conflict must be one line" in done.err

@@ -158,6 +158,7 @@ def test_add_once_matches_missing_goal(tmp_path, env):
 
 
 def test_answer_via_coordinator_is_persisted(tmp_path, env):
+    env.pop("T3CODE_THREAD_ID", None)  # The user's own terminal, not the thread running the tests.
     output(tmp_path, env, *ADD)
     output(tmp_path, env, "ask", "1", "--question", "Proceed?")
     output(tmp_path, env, "answer", "1", "--text", "Yes", "--via", "coordinator")

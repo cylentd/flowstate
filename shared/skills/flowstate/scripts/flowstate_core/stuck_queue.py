@@ -13,7 +13,9 @@ from .conductor_registry import bound_coordinator, is_coordinator, is_stale, t3_
 from .constants import (
     ORCHESTRATOR_ROTATE_ITEMS, ORCHESTRATOR_ROTATE_RUNS, STUCK_ASK_MINUTES, STUCK_ASK_WIDTH, STUCK_INPUT_MARKERS)
 from .ledger_brief import clip, is_open_question, one_line
-from .self_pull import _minutes_since, _parse_utc, is_live_lead_token, same_scope, scope_has_running_work, scope_items
+from .self_pull import (
+    _minutes_since, _parse_utc, item_is_held, is_live_lead_token, same_scope, scope_has_running_work, scope_is_held,
+    scope_items)
 
 SOURCE_PHRASES = {"ask": "on open ask", "blocked": "after stating it is blocked",
                   "thread": "with its last message unanswered"}
@@ -35,6 +37,8 @@ def ledger_asks(data, scope):
     """(source, text, stamp) per open ask, or blocked item whose note states an input is needed, in the scope."""
     asks = []
     for item in scope_items(data, scope):
+        if item_is_held(data, item):
+            continue
         stamp = item.get("updated") or item.get("started")
         note = str(item.get("note") or "")
         if is_open_question(item):
@@ -67,13 +71,13 @@ def lead_evidence(data, scope, entry, token, now, reader):
 
 def stuck_leads(data, now, reader=None, scopes=None):
     """One row per live Lead idle for STUCK_ASK_MINUTES behind an unanswered ask. A Lead with running
-    work is not stuck. Row: scope, session, thread id, minutes, source and the ask text."""
+    work, or whose scope is on hold, is not stuck. Row: scope, session, thread id, minutes, source and the ask text."""
     rows = []
     for scope, entry in sorted((data.get("conductors") or {}).items()):
         if scopes is not None and scope not in scopes:
             continue
         token = next((t for t in sorted(t3_tokens(entry.get("session", ""))) if is_live_lead_token(data, t)), None)
-        if token is None or scope_has_running_work(data, scope):
+        if token is None or scope_is_held(data, scope) or scope_has_running_work(data, scope):
             continue
         found = lead_evidence(data, scope, entry, token, now, reader)
         if found and found[2] is not None and found[2] >= STUCK_ASK_MINUTES:

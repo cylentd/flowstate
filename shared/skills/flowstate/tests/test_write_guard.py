@@ -30,6 +30,12 @@ def test_worker_with_store_override_is_allowed(override):
     assert write_guard.refusal("set", {**WORKER, override: "/tmp/ledger"}) is None
 
 
+@pytest.mark.parametrize("command", sorted(write_guard.PRIVILEGED_COMMANDS))
+def test_worker_with_store_override_is_still_refused_a_privileged_command(command):
+    assert write_guard.guard(command, {**WORKER, "FLOWSTATE_DIR": "/tmp/ledger"}, BEFORE, io.StringIO()) == \
+        write_guard.EXIT_REFUSED
+
+
 @pytest.mark.parametrize("env", [LEAD, {}])
 def test_non_worker_write_is_allowed(env):
     assert write_guard.refusal("set", env) is None
@@ -74,6 +80,7 @@ WRITING = {
     "add", "answer", "ask", "attempt-claim-fable", "attempt-close", "attempt-fallback",
     "attempt-review-miss", "attempt-start", "attempt-reviewed", "attempt-usage",
     "attempt-remote-assign", "attempt-remote-import",
+    "challenge", "ea", "hold", "hold-lift", "holds-migrate", "override", "relay-owner",
     "compact-ledger",
     "coordinator", "coordinator-report", "orchestrator", "orchestrator-report",
     "fable-grant",

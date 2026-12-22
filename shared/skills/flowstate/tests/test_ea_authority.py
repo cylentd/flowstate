@@ -1,0 +1,253 @@
+"""Who may run privileged commands once an Executive Assistant sits above the Orchestrators."""
+import json
+import subprocess
+import sys
+
+import pytest
+from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, WORKER, portfolio, rooted_under_ea  # noqa: F401
+from _fresh_helpers import FLOWSTATE, sandbox_env
+from flowstate_core.self_pull import is_live_lead_token
+from flowstate_core.write_guard import EXIT_REFUSED
+
+RELEASE = ("--decision", "prod-release", "--candidate", SHA)
+STEER = ("--decision", "priority")
+HOLD = ("--tier", "operational", "--reason", "Mac is full", "--evidence", "load 9.1")
+CHALLENGE = ("--decision-id", "d1", "--conflict", "c", "--evidence", "e", "--alternative", "a", "--override-cost", "o",
+             "--evidence-ref", "bench.json")
+
+
+def relay(item, quote="Yes, ship it", verdict="approve", candidate=SHA):
+    return ("relay-owner", item, "--quote", quote, *WORDS, "--verdict", verdict, "--candidate", candidate)
+
+
+# ---- roles are separate from the chain root ------------------------------------------------------
+
+def test_a_lead_under_an_ea_is_still_a_checked_lead(rooted_under_ea):
+    assert rooted_under_ea.ok("chain", "t3:lead") == "t3:ea"
+    assert is_live_lead_token(rooted_under_ea.data(), "t3:lead")
+
+
+def test_the_reply_guard_still_blocks_an_idle_lead_under_an_ea(rooted_under_ea):
+    rooted_under_ea.ok("add", "--repo", "app", "--title", "Ready work")
+    env = dict(sandbox_env(rooted_under_ea.store), FLOWSTATE_DIR=str(rooted_under_ea.store), T3CODE_THREAD_ID="lead")
+    done = subprocess.run([sys.executable, str(FLOWSTATE / "hooks" / "lead_reply.py")], env=env, text=True, encoding="utf-8",
+                          capture_output=True, input=json.dumps({"last_assistant_message": "All done for now."}))
+    blocked = json.loads(done.stdout)
+    assert blocked["decision"] == "block" and "Ready work" in blocked["reason"]
+
+
+def test_an_owner_started_lead_is_still_not_checked(portfolio):
+    portfolio.ok("hello", "--repo", "mine", "--session", "t3:mine", "--david", thread="mine")
+    assert not is_live_lead_token(portfolio.data(), "t3:mine")
+
+
+def test_reporting_to_an_ea_keeps_the_orchestrators_own_root_and_ticket_grant(portfolio):
+    ticket = portfolio.ok("ticket", "open", "--repo", "app", "--title", "T", "--root", "t3:rogue", thread="rogue")
+    portfolio.ok("ticket", "wake", ticket, "--session", "t3:lead", thread="lead")
+    portfolio.ok("orchestrator", "--session", "Other t3:rogue", "--reports-to", "t3:ea", thread="rogue")
+    entry = portfolio.data()["coordinators"]["t3:rogue"]
+    assert (entry["reports_to"], entry["root_provenance"]["token"]) == ("t3:ea", "t3:rogue")
+    assert portfolio.ok("ticket", "authority", ticket, "--session", "t3:lead", thread="lead") == "authority ok root=t3:rogue"
+
+
+@pytest.mark.parametrize("thread", ["lead", "orch", WORKER])
+def test_a_thread_with_another_role_cannot_become_the_ea(portfolio, thread):
+    before = portfolio.path.read_bytes()
+    assert portfolio("ea", "--session", f"EA t3:{thread}", "--replace", thread=thread).code != 0
+    assert portfolio.path.read_bytes() == before
+
+
+def test_a_second_ea_needs_an_explicit_replace_and_then_inherits_the_orchestrators(portfolio):
+    assert portfolio("ea", "--session", "EA t3:ea2", thread="ea2").code == 2
+    portfolio.ok("ea", "--session", "EA t3:ea2", "--replace", thread="ea2")
+    assert portfolio.data()["coordinators"]["t3:orch"]["reports_to"] == "t3:ea2"
+    portfolio.refused("hold", "--repo", "app", *HOLD, thread="ea")
+
+
+# ---- project binding -----------------------------------------------------------------------------
+
+def test_an_unbound_scope_never_routes_to_the_only_orchestrator_of_a_portfolio(portfolio):
+    def leave_one(data):
+        data["coordinators"].pop("t3:orch")
+        data["conductors"]["loose"] = dict(data["conductors"]["other"], session="t3:loose")
+        data["conductors"]["loose"].pop("project_binding")
+    portfolio.edit(leave_one)
+    assert portfolio.ok("orchestrator-for", "--repo", "loose") == "orchestrator: none"
+
+
+def test_an_orchestrator_cannot_take_or_launch_into_another_project(portfolio):
+    taken = portfolio("orchestrator", "--session", "App t3:orch", "--repo", "other", thread="orch")
+    launched = portfolio("launch", "--by", "t3:orch", "--to", "t3:new", "--repo", "extra", "--path",
+                         portfolio.roots["other"], "--note", "n", thread="orch")
+    assert (taken.code, launched.code) == (2, 2)
+    assert "belongs to project" in taken.err and "is not in t3:orch's project" in launched.err
+
+
+# ---- privileged commands -------------------------------------------------------------------------
+
+PRIVILEGED = {
+    "answer": lambda item: ("answer", item, "--text", "x", "--via", "orchestrator"),
+    "hold": lambda item: ("hold", "--item", item, *HOLD),
+    "challenge": lambda item: ("challenge", item, *CHALLENGE),
+}
+
+
+@pytest.mark.parametrize("command", sorted(PRIVILEGED))
+@pytest.mark.parametrize("thread", ["rogue", "lead", "nobody", "retired"])
+def test_unrelated_and_retired_threads_are_denied(portfolio, command, thread):
+    item = portfolio.ask(*STEER)
+    portfolio.edit(lambda data: data.update(settled={"t3:retired": {"scope": "app"}}))
+    portfolio.refused(*PRIVILEGED[command](item), thread=thread)
+
+
+def test_a_stale_ea_is_denied_until_it_registers_again(portfolio):
+    item = portfolio.ask(*STEER)
+    portfolio.edit(lambda data: data["executives"]["t3:ea"].update(seen=STALE))
+    assert "stale" in portfolio.refused("answer", item, "--text", "app first", "--via", "ea", thread="ea")
+
+
+@pytest.mark.parametrize("line", [
+    "ea --session t3:x", "hold --repo app --tier operational --reason r --evidence e", "hold-lift h1 --reason r",
+    "relay-owner 1 --quote yes --message m --verdict approve", "override d1 --reason r", "holds-migrate --apply",
+])
+def test_a_worker_is_denied_privileged_commands_even_inside_batch_and_with_a_private_store(portfolio, line):
+    portfolio.ask()
+    before = portfolio.path.read_bytes()
+    assert portfolio("batch", line, thread=WORKER).code == EXIT_REFUSED
+    assert portfolio.path.read_bytes() == before
+
+
+
+def test_a_worker_with_a_private_store_still_cannot_answer_or_launch(portfolio):
+    item = portfolio.ask()
+    portfolio.refused("batch", f"answer {item} --text yes --via orchestrator", thread=WORKER)
+    portfolio.refused("launch", "--by", "t3:orch", "--to", "t3:new", "--repo", "extra", "--note", "n", thread=WORKER)
+
+
+def test_a_launch_is_refused_under_another_threads_name(portfolio):
+    portfolio.refused("launch", "--by", "t3:orch", "--to", "t3:new", "--repo", "extra", "--note", "n", thread="rogue")
+
+
+# ---- decision classes ----------------------------------------------------------------------------
+
+def test_the_ea_answers_a_steerable_ask_and_leaves_one_audit_line(portfolio):
+    item = portfolio.ask(*STEER)
+    portfolio.ok("answer", item, "--text", "App\nfirst", "--via", "ea", thread="ea")
+    row, = portfolio.data()["ea_audit"]
+    assert (row["by"], row["item"], row["text"]) == ("t3:ea", int(item), "App first")
+    assert portfolio.item(item)["answered_via"] == "ea"
+
+
+@pytest.mark.parametrize("kind", ["prod-release", "look-direction", "limit-change", "destructive-action",
+                                  "external-message", "spend-increase", "routing-mode"])
+@pytest.mark.parametrize(("via", "thread"), [("ea", "ea"), ("orchestrator", "orch"), ("ea", None), ("page", "ea")])
+def test_no_agent_answers_an_owner_hard_gate(portfolio, kind, via, thread):
+    item = portfolio.ask("--decision", kind, "--candidate", SHA)
+    assert "relay-owner" in portfolio.refused("answer", item, "--text", "Yes", "--via", via, thread=thread)
+
+
+@pytest.mark.parametrize("repo", ["app", "other"])
+def test_the_ea_cannot_answer_an_unclassified_or_unmanaged_ask(portfolio, repo):
+    item = portfolio.ask(*(STEER if repo == "other" else ()), repo=repo)
+    portfolio.refused("answer", item, "--text", "Yes", "--via", "ea", thread="ea")
+
+
+@pytest.mark.parametrize("weaker", [STEER, ()])
+@pytest.mark.parametrize("thread", ["ea", "orch", "lead"])
+def test_an_open_hard_gate_cannot_be_asked_again_as_a_weaker_kind(portfolio, weaker, thread):
+    item = portfolio.ask(*RELEASE)
+    portfolio.refused("ask", item, "--question", "Which one?", *weaker, thread=thread)
+
+
+def test_an_operational_decision_is_never_parked(portfolio):
+    item = portfolio.ok("add", "--repo", "app", "--title", "Pick a parser")
+    done = portfolio("ask", item, "--question", "Which?", "--decision", "engineering", thread="lead")
+    assert done.code == 2 and "--note" in done.err
+    assert portfolio.item(item)["state"] == "queued"
+
+
+def test_a_lead_cannot_answer_its_own_ask_but_an_owner_started_lead_can(portfolio):
+    portfolio.refused("answer", portfolio.ask(), "--text", "Yes", "--via", "orchestrator", thread="lead")
+    portfolio.ok("hello", "--repo", "mine", "--session", "t3:mine", "--david", thread="mine")
+    item = portfolio.ok("add", "--repo", "mine", "--title", "Choose")
+    portfolio.ok("ask", item, "--question", "Which?", thread="mine")
+    portfolio.ok("answer", item, "--text", "Red", "--via", "orchestrator", thread="mine")
+
+
+# ---- the user's decision, relayed ----------------------------------------------------------------
+
+def approval(portfolio, item, candidate=SHA):  # noqa: F811
+    return portfolio("owner-approval", item, "--candidate", candidate, "--decision", "prod-release", thread="lead").code
+
+
+def test_a_relayed_approval_satisfies_the_gate_for_that_commit_only(portfolio):
+    item = portfolio.ask(*RELEASE)
+    portfolio.ok(*relay(item), thread="ea")
+    assert (approval(portfolio, item), approval(portfolio, item, OTHER_SHA)) == (0, UNAUTHORIZED)
+    receipt = portfolio.item(item)["owner_relay"]
+    assert (receipt["quote"], receipt["message"], receipt["candidate"]) == ("Yes, ship it", "msg-1", SHA)
+
+
+def test_a_new_candidate_invalidates_an_earlier_approval(portfolio):
+    item = portfolio.ask(*RELEASE)
+    portfolio.ok(*relay(item), thread="ea")
+    portfolio.ok("ask", item, "--question", "Now this one?", "--decision", "prod-release", "--candidate", OTHER_SHA,
+                 thread="lead")
+    assert (approval(portfolio, item), approval(portfolio, item, OTHER_SHA)) == (UNAUTHORIZED, UNAUTHORIZED)
+    assert portfolio(*relay(item), thread="ea").code == 2
+
+
+def test_a_relayed_rejection_is_not_an_approval(portfolio):
+    item = portfolio.ask(*RELEASE)
+    portfolio.ok(*relay(item, "Not yet", "reject"), thread="ea")
+    assert approval(portfolio, item) == UNAUTHORIZED
+
+
+@pytest.mark.parametrize("thread", ["orch", "lead", "rogue", None])
+def test_only_the_thread_the_user_talks_to_relays(portfolio, thread):
+    portfolio.refused(*relay(portfolio.ask(*RELEASE)), thread=thread)
+
+
+def test_an_orchestrator_with_no_ea_relays_for_its_own_project(portfolio):
+    item = portfolio.ask(*RELEASE, repo="other")
+    portfolio.ok(*relay(item), thread="rogue")
+    assert approval(portfolio, item) == 0
+
+
+@pytest.mark.parametrize(("text", "code"), [("approve: Release this commit", 0), ("Yes.", 0),
+                                            ("reject: Do not release it", UNAUTHORIZED),
+                                            ("Yes, but not this build", UNAUTHORIZED)])
+def test_a_direct_answer_approves_only_when_it_is_a_plain_yes(portfolio, text, code):
+    item = portfolio.ask(*RELEASE)
+    portfolio.ok("answer", item, "--text", text, "--via", "page")
+    assert approval(portfolio, item) == code
+
+
+# ---- rotation ------------------------------------------------------------------------------------
+
+@pytest.fixture
+def rotated(portfolio):  # noqa: F811
+    """`orch` handed over to `orch2` while it held a ticket grant, a hold and an undelivered report."""
+    portfolio.ticket = portfolio.ok("ticket", "open", "--repo", "app", "--title", "T", "--root", "t3:orch", thread="orch")
+    portfolio.ok("ticket", "wake", portfolio.ticket, "--session", "t3:lead", thread="lead")
+    portfolio.ok("hold", "--repo", "app", *HOLD, thread="orch")
+    portfolio.ok("orchestrator-report", portfolio.ticket, "--text", "Blocked", "--handoff", "run-1", "--next-action",
+                 "Decide", thread="lead")
+    portfolio.before = portfolio.data()
+    row = json.loads(portfolio.ok("rotate-orchestrator", "prepare", "--summary", "s", thread="orch"))
+    portfolio.ok("rotate-orchestrator", "transfer", row["id"], "--to", "t3:orch2", thread="orch")
+    return portfolio
+
+
+def test_rotation_keeps_project_manager_and_provenance(rotated):
+    kept = ("role", "reports_to", "project_binding", "root_provenance")
+    old, new = rotated.before["coordinators"]["t3:orch"], rotated.data()["coordinators"]["t3:orch2"]
+    assert {key: new[key] for key in kept} == {key: old[key] for key in kept}
+
+
+def test_rotation_keeps_holds_deliveries_and_the_ticket_grant(rotated):
+    after = rotated.data()
+    assert (after["holds"], after["items"]) == (rotated.before["holds"], rotated.before["items"])
+    assert rotated.ok("ticket", "authority", rotated.ticket, "--session", "t3:lead", thread="lead")
+    rotated.refused("hold", "--repo", "app", *HOLD, thread="orch")
+    rotated.ok("hold-lift", "h1", "--reason", "Room again", thread="orch2")

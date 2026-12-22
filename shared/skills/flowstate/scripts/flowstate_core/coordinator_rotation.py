@@ -1,15 +1,15 @@
 """Checkpoint a Coordinator and transfer its live role and report routes."""
 import json
-import os
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
 from .aliases import canon
 from .conductor_registry import (
-    Fail, coordinator_for, current_t3_thread, is_coordinator, is_stale, one_thread_token, registration,
+    KEPT_ON_TRANSFER, Fail, coordinator_for, current_t3_thread, is_coordinator, is_stale, one_thread_token,
+    registration,
 )
 from .ledger_brief import open_questions
-from .store import git_common_dir
+from .store import project_identity
 
 HANDOFF_RULES = (
     "Auto-dispatch idle Leads immediately for unblocked/approved work; never ask the Owner to nudge.",
@@ -76,10 +76,10 @@ def transfer(data, row, caller, successor, now):
 
     registry = data["coordinators"]
     stamp = now.isoformat()
-    data.setdefault("settled", {})[caller] = dict(
-        registry.pop(caller), settled=stamp, coordinator_successor=successor,
-    )
-    registry[successor] = {"session": successor, "seen": stamp, "registered": stamp, "predecessor": caller}
+    old = registry.pop(caller)
+    data.setdefault("settled", {})[caller] = dict(old, settled=stamp, coordinator_successor=successor)
+    registry[successor] = {"session": successor, "seen": stamp, "registered": stamp, "predecessor": caller,
+                           **{key: old[key] for key in KEPT_ON_TRANSFER if key in old}}
     row.update(status="transferred", new=successor, send_request_id=f"coordinator-resume-{row['id']}")
     row.setdefault("handoff_rules", list(HANDOFF_RULES))
     return row, True
@@ -121,7 +121,7 @@ def transition(data, args, project, caller, now, observed=None):
 
 def command(args, locked, load, save):
     caller = current_t3_thread()
-    project = os.path.normcase(str(git_common_dir().resolve()))
+    project = project_identity()
     observed = None
     if args.action == "claim":
         pending = pending_claims(load(), project, caller)

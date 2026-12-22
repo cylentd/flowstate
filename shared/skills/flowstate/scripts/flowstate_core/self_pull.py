@@ -1,15 +1,16 @@
 """Which queued items a live Lead must pull, shared by the Lead reply guard and `idle-check` (#1498).
 
-Pure functions on the ledger dict. A hold comes only from the ledger (a held, paused or hold flag on
-the conductor entry or the item, or an item in state blocked), never from a Lead's reply text.
+Pure functions on the ledger dict. A hold comes only from the ledger (a structured hold, a held, paused
+or hold flag on the conductor entry or the item, or an item in state blocked), never from a Lead's reply text.
 """
 from datetime import datetime, timezone
 
 from .attempt_receipts import expiry_due
-from .conductor_registry import Fail, chain_root, is_coordinator, is_stale, live_scope
+from .conductor_registry import Fail, is_coordinator, is_stale, launched_by_orchestrator, live_scope
 from .constants import (
     ANSWER_GRACE_MINUTES, ATTEMPT_EXPIRY_HOURS, DEFAULT_PRIORITY, DELIVERED_GRACE_MINUTES, MINUTES_PER_HOUR,
     SECONDS_PER_MINUTE, SELF_PULL_PRIORITIES)
+from .holds import item_hold, scope_hold
 from .play_gate import DROPPED, LANDED, blocking_gate
 
 
@@ -20,8 +21,9 @@ def effective_priority(item: dict):
 
 
 def is_runnable(data: dict, item: dict) -> bool:
-    """A queued item whose prerequisites (its and its parent's depends_on, play gates) are met."""
-    if item.get("state") != "queued":
+    """A queued item with no structured hold whose prerequisites (its and its parent's depends_on,
+    play gates) are met."""
+    if item.get("state") != "queued" or item_hold(data, item):
         return False
     by_id = {row.get("id"): row for row in data.get("items", [])}
     parent = by_id.get(item.get("parent"), {})
@@ -36,9 +38,12 @@ def is_eligible_self_pull(data: dict, item: dict) -> bool:
     """An unblocked queued P1/P2 item not explicitly held or paused."""
     if effective_priority(item) not in SELF_PULL_PRIORITIES:
         return False
-    if item.get("held") or item.get("paused") or item.get("hold"):
-        return False
-    return is_runnable(data, item)
+    return not item_is_held(data, item) and is_runnable(data, item)
+
+
+def item_is_held(data: dict, item: dict) -> bool:
+    """A legacy flag on the item, or an active structured hold on it or its scope."""
+    return bool(item.get("held") or item.get("paused") or item.get("hold") or item_hold(data, item))
 
 
 def _parse_utc(stamp) -> datetime | None:
@@ -104,7 +109,7 @@ def unacted_answers(data: dict, now: datetime, grace: int = ANSWER_GRACE_MINUTES
     for item in data.get("items", []):
         if item.get("state") != "queued" or not item.get("answer") or not item.get("answered_at"):
             continue
-        if item.get("held") or item.get("paused") or item.get("hold") or is_handled_answer(data, item):
+        if item_is_held(data, item) or is_handled_answer(data, item):
             continue
         waited = _minutes_since(item["answered_at"], now)
         if waited is not None and waited >= grace:
@@ -138,8 +143,9 @@ def scope_items(data: dict, scope: str):
 
 
 def scope_is_held(data: dict, scope: str) -> bool:
-    """True when the scope's conductors entry is held, paused or on hold (idle by order)."""
-    return any(entry.get("held") or entry.get("paused") or entry.get("hold")
+    """True when the scope has an active structured hold, or its conductors entry is held, paused or
+    on hold (idle by order)."""
+    return bool(scope_hold(data, scope)) or any(entry.get("held") or entry.get("paused") or entry.get("hold")
                for key, entry in (data.get("conductors") or {}).items()
                if same_scope(key, scope) and isinstance(entry, dict))
 
@@ -168,9 +174,10 @@ def eligible_queue(data: dict, scope: str) -> list[dict]:
 
 
 def is_live_lead_token(data: dict, token: str) -> bool:
-    """A live, non-stale Lead a Coordinator launched: its predecessor chain ends at a
-    Coordinator. Owner's own `hello --david` thread and its rotation successors end at a
-    conductor root instead, so they are never checked; a broken chain is not checked either."""
+    """A live, non-stale Lead an Orchestrator launched: an Orchestrator sits above it in its
+    predecessor chain, whether the chain ends there or at an Executive Assistant. Owner's own
+    `hello --david` thread and its rotation successors have none, so they are never checked; a
+    broken chain is not checked either."""
     scope = live_scope(data, token)
     if scope is None or is_coordinator(data, token):
         return False
@@ -178,8 +185,6 @@ def is_live_lead_token(data: dict, token: str) -> bool:
     if is_stale(entry.get("seen")) or not entry.get("predecessor"):
         return False
     try:
-        root = chain_root(data, token)
-        retired = (data.get("settled") or {}).get(root, {})
-        return is_coordinator(data, root) or bool(retired.get("coordinator_successor"))
+        return launched_by_orchestrator(data, token)
     except Fail:
         return False

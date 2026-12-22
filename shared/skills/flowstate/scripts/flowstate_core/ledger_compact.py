@@ -17,7 +17,7 @@ CLOSED_ITEM_STATES = frozenset({"landed", "dropped"})
 LIVE_OUTCOMES = frozenset({"open", "expired"})
 INDEX_FILENAME = "ledger.index.json"
 ARCHIVE_FILENAME = "ledger.archive.jsonl"
-INDEX_KEYS = ("conductors", "coordinators", "coordinator_bindings", "settled", "aliases")
+INDEX_KEYS = ("conductors", "coordinators", "executives", "coordinator_bindings", "settled", "aliases")
 
 
 def _verified_tree_exists(row: dict[str, Any]) -> bool:

@@ -4,6 +4,7 @@ Dependents (items that name the gate in --after, or whose parent does) may not s
 """
 from .conductor_registry import Fail
 from .constants import EXIT_INVALID_ITEM
+from .holds import check_start as check_hold
 
 PLAY = "play"
 NO_GATE = "none"
@@ -38,6 +39,7 @@ def check_start(data, item, edits, state):
     """Refuse a working state against the item as it will be after `edits` (new --after or --parent links)."""
     if state not in WORKING_STATES:
         return
+    check_hold(data, {**item, **edits}, state)
     gate = blocking_gate(data, {**item, **edits})
     if gate is not None:
         hint = f" (dropped; clear it with set {gate['id']} --gate none)" if gate["state"] == DROPPED else ""

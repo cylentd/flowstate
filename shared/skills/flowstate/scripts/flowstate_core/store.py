@@ -60,6 +60,11 @@ def repo_root(cwd=None):
     return git_common_dir(cwd).parent
 
 
+def project_identity(path=None):
+    """One name per project: its Git common directory, so every linked worktree gives the same one."""
+    return os.path.normcase(str(git_common_dir(path).resolve()))
+
+
 def shared_store_dir():
     """The one store every repo shares, or None when store 'repo' gives each repo its own.
 

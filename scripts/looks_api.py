@@ -340,7 +340,7 @@ def answer(item_id, text):
     if type(item_id) is not int or not isinstance(text, str) or not text.strip():
         return STATUS_BAD, {"ok": False, "error": "need an integer id and non-empty text"}
     led = ledger()
-    args = argparse.Namespace(id=item_id, text=text, via=VIA)
+    args = argparse.Namespace(id=item_id, text=text, via=VIA, env={})  # The page is the user, not the thread that started it.
     with _answer_lock, contextlib.redirect_stdout(io.StringIO()):
         try:
             code = led.cmd_answer(args) or 0

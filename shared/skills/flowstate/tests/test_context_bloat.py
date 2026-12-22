@@ -187,12 +187,11 @@ def test_flowstate_launch_emits_non_blocking_context_bloat_warning(isolated_flow
     with monkeypatch.context() as registration:
         registration.setenv("T3CODE_THREAD_ID", "coord-1")
         assert flowstate.main(["coordinator", "--session", "Coord t3:coord-1"]) == 0
-    capsys.readouterr()
-
-    rc = flowstate.main([
-        "launch", "--by", "t3:coord-1", "--to", "t3:lead-1",
-        "--repo", "bloated-scope", "--path", str(repo), "--note", "start work",
-    ])
+        capsys.readouterr()
+        rc = flowstate.main([
+            "launch", "--by", "t3:coord-1", "--to", "t3:lead-1",
+            "--repo", "bloated-scope", "--path", str(repo), "--note", "start work",
+        ])
     captured = capsys.readouterr()
     assert rc == 0 and captured.out.strip() == "scope bloated-scope"
     assert "context-bloat warning" in captured.err and "AGENTS.md" in captured.err

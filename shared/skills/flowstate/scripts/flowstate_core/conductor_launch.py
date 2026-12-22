@@ -9,12 +9,23 @@ import sys
 import preflight
 
 from .aliases import canon
+from .authority import authorize_launch, identify
 from .conductor_registry import (
-    Fail, chain_root, coordinator_for, launch, lead_for, register_coordinator, settle_lines, thread_settled)
+    Fail, bind_scope, chain_root, coordinator_for, launch, lead_for, register_coordinator, settle_lines,
+    thread_settled)
+from .executive import bind_project, report_to
 from .scope_conformance import emit_registration_warnings
 from .self_pull import answer_lines
+from .store import project_identity
 
 NO_LEAD_HINT = 'send the report to the thread that dispatched you, or have the Orchestrator launch a Lead'
+
+
+def require_project_path(data, by_token, path):
+    """A project-bound Orchestrator launches Leads only in its own repository."""
+    project = (data.get("coordinators") or {}).get(by_token, {}).get("project_binding")
+    if project and path and project_identity(path) != project:
+        raise Fail(f"{path} is not in {by_token}'s project {project}", 2)
 
 
 def register(sub, locked, load, save, now):
@@ -22,16 +33,22 @@ def register(sub, locked, load, save, now):
         with locked():
             data = load()
             token = register_coordinator(data, args.session, now())
+            if args.path:
+                bind_project(data, token, project_identity(args.path))
+            if args.reports_to:
+                report_to(data, token, args.reports_to)
             for key in args.repo:
                 scope = canon(data, key)
                 if scope not in data['conductors']:
                     raise Fail(f'{scope} has no Lead registration', 2)
-                data.setdefault('coordinator_bindings', {})[scope] = token
+                bind_scope(data, scope, token)
             save(data)
 
     def run_launch(args):
         with locked():
             data = load()
+            authorize_launch(identify(data), args.by)
+            require_project_path(data, args.by, args.path)
             old_session = (data["conductors"].get(canon(data, args.repo)) or {}).get("session")
             scope = launch(data, args.by, args.to, canon(data, args.repo), args.note, now(),
                            args.path, args.replace, args.rotate)
@@ -67,6 +84,8 @@ def register(sub, locked, load, save, now):
                            help="register an Orchestrator root or renew an existing registration")
     coord.add_argument("--session", required=True, help='"<name> t3:<thread id>"')
     coord.add_argument('--repo', action='append', default=[], help='bind an existing Lead key to this Orchestrator')
+    coord.add_argument('--path', help='bind this Orchestrator to the project that holds this folder')
+    coord.add_argument('--reports-to', metavar='t3:ID', help='the Executive Assistant this Orchestrator reports to')
     coord.set_defaults(func=run_coordinator)
 
     def address(args):

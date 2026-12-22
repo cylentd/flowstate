@@ -96,6 +96,9 @@ def rekey(data, old, new, store, path=None, dry_run=False):
     for entry in (data.get("settled") or {}).values():
         if entry.get("scope") == old:
             entry["scope"] = new
+    for hold in (data.get("holds") or {}).values():
+        if hold["scope"] == old:
+            hold["scope"] = new
     for rotation in (data.get("lead_rotations") or {}).values():
         if rotation["scope"] == old:
             rotation["scope"] = new

@@ -24,7 +24,13 @@ WORKER_ALLOWED_COMMANDS = frozenset({
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger
     "ticket authority", "ticket stale",
     "taste-record",  # writes taste.json beside captures and records the ledger round with --item (#1535)
+    "challenges", "holds", "owner-approval",
     "batch",  # each line is guarded on its own by main()
+})
+
+# Refused to a worker even with a private store: they grant authority or speak for the user.
+PRIVILEGED_COMMANDS = frozenset({
+    "challenge", "ea", "hold", "hold-lift", "holds-migrate", "override", "relay-owner",
 })
 
 
@@ -40,6 +46,8 @@ def refusal(command, env):
         return None
     if command == "routing-set":
         return "flowstate: only the Lead or user may change the per-user worker routing mode."
+    if command in PRIVILEGED_COMMANDS:
+        return f"flowstate: a delegated worker may never run '{command}'. Report the need to the Lead."
     if command in WORKER_ALLOWED_COMMANDS or any(env.get(name) for name in STORE_OVERRIDES):
         return None
     return (f"flowstate: a delegated worker may not run '{command}' on the real ledger. "
@@ -51,7 +59,7 @@ def guard(command, env, today, err):
     message = refusal(command, env)
     if message is None:
         return None
-    if today < ENFORCE_FROM and command != "routing-set":
+    if today < ENFORCE_FROM and command != "routing-set" and command not in PRIVILEGED_COMMANDS:
         print(f"{message} (warning only; this write is blocked from {ENFORCE_FROM.isoformat()})", file=err)
         return None
     print(message, file=err)
