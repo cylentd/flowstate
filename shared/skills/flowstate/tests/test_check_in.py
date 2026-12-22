@@ -1,7 +1,9 @@
-"""A refused check-in names what differs or what to add."""
+"""attempt-start prints the check-in command, and a refused check-in names what differs or what to add."""
 import json
+import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from _fresh_helpers import FLOWSTATE, run, sandbox_env, write_brief
@@ -9,10 +11,22 @@ from test_live_lead_delivery import make_repo
 
 sys.path.insert(0, str(FLOWSTATE / "scripts"))
 
+from flowstate_core import check_in  # noqa: E402
 from flowstate_core.git_metadata import canonical  # noqa: E402
 
 SCRIPT = FLOWSTATE / "scripts" / "flowstate.py"
 ATTEMPT = "a1"
+PLAIN_SCRIPT = "C:/plain/flowstate.py"
+# Runs the real CLI as if installed at PLAIN_SCRIPT, so no test depends on where this checkout lives.
+PLAIN_INSTALL = f"""
+import sys
+from pathlib import Path
+sys.path.insert(0, {str(SCRIPT.parent)!r})
+from flowstate_core import check_in
+check_in.SCRIPT = Path({PLAIN_SCRIPT!r})
+import flowstate
+sys.exit(flowstate.main())
+"""
 
 
 @pytest.fixture
@@ -28,11 +42,11 @@ def call(tmp_path, repo):
 
 
 @pytest.fixture
-def start(call, tmp_path):
-    def compact_start(*flags):
-        done = call("attempt-start", ATTEMPT, "--task", ATTEMPT, "--stage", "build", "--provider", "claude",
-                    "--model", "m", "--checkout", ".", "--scope", "app", "--brief", write_brief(tmp_path, ATTEMPT),
-                    "--compact", *flags)
+def start(repo, tmp_path):
+    def compact_start(*flags, scope="app"):
+        done = run(["-c", PLAIN_INSTALL, "attempt-start", ATTEMPT, "--task", ATTEMPT, "--stage", "build",
+                    "--provider", "claude", "--model", "m", "--checkout", ".", "--scope", scope,
+                    "--brief", write_brief(tmp_path, ATTEMPT), "--compact", *flags], sandbox_env(tmp_path), repo)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
     return compact_start
@@ -44,6 +58,57 @@ def worktree(tmp_path, repo):
     subprocess.run(["git", "worktree", "add", "-q", "--detach", str(folder)], cwd=repo, env=sandbox_env(tmp_path),
                    check=True)
     return folder
+
+
+@pytest.fixture
+def plain_install(monkeypatch):
+    monkeypatch.setattr(check_in, "SCRIPT", Path(PLAIN_SCRIPT))
+
+
+def test_printed_command_checks_in_a_shared_checkout(start, call):
+    python, script, *arguments = shlex.split(start()["worker_check"])
+
+    done = call(*arguments)
+
+    assert (python, script, done.returncode) == ("python", PLAIN_SCRIPT, 0), done.stderr
+
+
+def test_printed_command_checks_in_an_isolated_worker_once_its_path_is_filled_in(start, call, worktree):
+    printed = start("--isolated")["worker_check"].replace("WORKTREE_PATH", worktree.as_posix())
+    python, script, *arguments = shlex.split(printed)
+
+    done = call(*arguments, cwd=worktree)
+
+    assert (python, script, done.returncode) == ("python", PLAIN_SCRIPT, 0), done.stderr
+
+
+def test_remote_start_prints_no_local_check_in_command(start):
+    assert "worker_check" not in start("--remote-environment", "env-1")
+
+
+@pytest.mark.parametrize("value", ["flowstate", "138-u1.b_2", "team/app"])
+def test_plain_scope_and_attempt_are_printed_as_they_are(plain_install, value):
+    printed = check_in.command(value, {"expected": {"scope": value}, "isolated": False})
+
+    assert printed == f"python {PLAIN_SCRIPT} attempt-check {value} --checkout . --scope {value}"
+
+
+@pytest.mark.parametrize("value", ["", "two words", "$HOME", "it's", "a;b", "a\\b", "-app", "/app", "app\n", "caf\u00e9"])
+@pytest.mark.parametrize("attempt, scope", [("a1", None), (None, "app")], ids=["scope", "attempt"])
+def test_no_command_is_printed_for_a_value_a_shell_could_change(plain_install, attempt, scope, value):
+    row = {"expected": {"scope": value if scope is None else scope}, "isolated": False}
+
+    assert check_in.command(value if attempt is None else attempt, row) is None
+
+
+def test_no_command_is_printed_when_the_script_path_has_a_space(monkeypatch):
+    monkeypatch.setattr(check_in, "SCRIPT", Path("C:/two words/flowstate.py"))
+
+    assert check_in.command("a1", {"expected": {"scope": "app"}, "isolated": False}) is None
+
+
+def test_compact_start_still_succeeds_without_a_command(start):
+    assert "worker_check" not in start(scope="two words")
 
 
 def test_wrong_scope_refusal_names_both_scopes(start, call):

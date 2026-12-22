@@ -405,6 +405,8 @@ def register(sub, locked, load, save):
                 receipt.update(scope=result['expected']['scope'], revision=result['expected']['revision'])
                 if result.get('remote'):
                     receipt['assignment'] = result['remote']['assignment']
+                elif worker_check := check_in.command(args.attempt, result):
+                    receipt['worker_check'] = worker_check
             print(json.dumps(receipt))
         else:
             print(json.dumps(public(result) if args.action in ROW_ACTIONS else result))
