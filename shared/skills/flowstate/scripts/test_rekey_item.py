@@ -97,9 +97,14 @@ def test_item_rejects_key_wide_options(run, legacy, options):
     assert ledger(legacy)["items"][1]["repo"] == LEGACY
 
 
-def test_item_rekey_preserves_conductor_wake_and_inbox(run, legacy, env):
+@pytest.fixture
+def terminal_run(run, env):
     env.pop("T3CODE_THREAD_ID", None)  # The user's terminal registers the fixture Lead.
-    assert run("hello", "--repo", "beta", "--session", "lead t3:beta", "--path", "C:/beta").returncode == 0
+    return run
+
+
+def test_item_rekey_preserves_conductor_wake_and_inbox(terminal_run, legacy):
+    assert terminal_run("hello", "--repo", "beta", "--session", "lead t3:beta", "--path", "C:/beta").returncode == 0
     conductor = ledger(legacy)["conductors"]
     records = {"wake/beta.task": b"wake task", "inbox/beta/reply.txt": b"inbox reply"}
     for name, payload in records.items():
@@ -107,7 +112,7 @@ def test_item_rekey_preserves_conductor_wake_and_inbox(run, legacy, env):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
 
-    result = run("rekey", "--from", "beta", "--to", "alpha", "--item", "3")
+    result = terminal_run("rekey", "--from", "beta", "--to", "alpha", "--item", "3")
 
     assert result.returncode == 0, result.stderr
     assert ledger(legacy)["items"][2]["repo"] == "alpha"
