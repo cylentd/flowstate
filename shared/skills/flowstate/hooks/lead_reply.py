@@ -360,9 +360,7 @@ def waiting_untracked(reply: str, data: dict, scope: str, token: str, transcript
 
 
 def is_live_lead(data: dict, thread: str) -> bool:
-    """A live, non-stale Lead a Coordinator launched: its predecessor chain ends at a
-    Coordinator. Owner's own `hello --david` thread and its rotation successors end at a
-    conductor root instead, so they are never checked; a broken chain is not checked either."""
+    """Check live Leads with an Orchestrator in their ancestry, including EA-rooted chains."""
     if not thread or thread.startswith(T3_WORKER_PREFIX):
         return False
     return is_live_lead_token(data, f"t3:{thread}")

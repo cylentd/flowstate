@@ -6,7 +6,7 @@ Read when env `T3CODE_THREAD_ID` is set and you are the Orchestrator ([playbook]
 
 Use Medium effort in the Orchestrator thread.
 
-For a fresh thread entering the role, first verify the direct invocation and thread:
+For a fresh thread entering directly from Owner, first verify the invocation and thread:
 
 1. Confirm the host marks the current turn as from the user and the user directly invoked `/flowstate`, `/orchestrator`, or legacy `/coordinator` here to enter the role. Use the trusted current `T3CODE_THREAD_ID` and project ID. A queued rotation resume follows the successor steps below.
 2. Call `t3_thread_read` with the current raw thread ID. Verify the returned ID matches, `createdBy` is `"user"`, the project ID matches, and `parentThreadId`, `relationshipToParent` and `delegatedFrom` are null. If the read fails or any evidence is missing or mismatched, report what failed and stop before changing the ledger.
@@ -20,13 +20,21 @@ python <flowstate>/scripts/flowstate.py orchestrator --session "<name> t3:<T3COD
 
 The Orchestrator registers outside `who`. Its registration lets launched Leads chain to the user. Use `orchestrator` (legacy alias: `coordinator`) to renew a confirmed live Orchestrator, including a successor.
 
+### Entry from the Executive Assistant
+
+For an EA startup message naming a launch ID, run `launch-orchestrator receipt` from this project's checkout before changing anything. Require a registered receipt with that ID, this thread as `new`, and the current project's Git identity. Use `portfolio` to verify this thread is the live Orchestrator in the mapped store. Read the current thread in T3 and match the raw ID, environment and project IDs to the receipt. Require a top-level thread with no parent or delegation. Its creator can be an agent on this route. On missing or mismatched evidence, stop with the failed check. Use the inherited registration and skip direct-root registration and checkpoint claim. Declare the role and handle the approved project brief through the same project ownership checks as other work. A retry of the startup send uses the existing receipt and running or completed assignments.
+
+### Reports to the Executive Assistant
+
+With a recorded EA reporting line, record a stable event with `ea-report --event PROJECT-EVENT-ID --kind KIND --text "One line with the item and effect"`. Use decision, terminal, priority, blocked or challenge for a material change. Keep the same ID on retries. Routine progress stays in the ledger. A missing or stale EA leaves events in the inbox while eligible delivery continues. The EA routes the user's words back through the ledger.
+
 ## Rotating to a fresh thread
 
-When a checkpoint is needed, reuse the pending one if present. Otherwise, in the live predecessor, run `rotate-orchestrator prepare --summary "Handoff summary"` in the project checkout. Capture the next action, pending decisions, pending terminal handoff references and unresolved brief deliveries in the summary. Keep the returned checkpoint ID and `launch_request_id`. If parking for later claim, include any known paused Orchestrator wake task ID in the summary.
+On an active work turn, check the host's `runCount` and current billed context from `po_observe.py` for this session. Run `rotate-orchestrator check --context-tokens TOKENS --run-count RUNS --summary "Handoff summary"` with the observed counts. It prepares or refreshes one checkpoint at 100 runs or 150k context and queues one event when the Orchestrator reports to an EA. Include next action, pending decisions, terminal handoffs, unresolved briefs and any known paused wake task ID. Keep working under the current registration until transfer. For an explicit checkpoint request, use `rotate-orchestrator prepare --summary "Handoff summary"` and return its ID.
 
 Launch a top-level successor only on a turn where the user directly asks for a new thread. A scheduled wake, Lead handoff or checkpoint request never authorizes a launch.
 
-On a scheduled wake or Lead handoff, check `runCount` from `t3_thread_read` and context usage from `po_observe.py`. At or above 100 runs or 150k context, prepare the checkpoint as above. Report its ID to the Owner with this one-line prompt, then stop before launch.
+The [EA adapter](t3-ea.md#run-on-events) owns launches for managed project rotations. In standalone mode surface the pending checkpoint ID to Owner once.
 
 > To approve rotation, reply “Launch a new Orchestrator thread from checkpoint ID.”
 

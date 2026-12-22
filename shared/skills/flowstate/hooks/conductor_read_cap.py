@@ -17,7 +17,7 @@ if not __package__:
     __package__ = "flowstate.hooks"
 
 from ..scripts.flowstate_core.store import store_dir  # noqa: E402
-from .conductor_id import can_be_conductor_env, conductor_repo, read_index  # noqa: E402
+from .conductor_id import can_be_conductor_env, conductor_repo, is_t3_ea, read_index  # noqa: E402
 
 GLOB_TOOL = "Glob"
 GLOB_WILDCARDS = frozenset("*?[{")
@@ -40,9 +40,12 @@ def glob_root(info, cwd):
     return Path(os.path.abspath(base.joinpath(*fixed)))  # abspath folds any ".."
 
 
-def decide_glob(info, cwd, repo):
+def decide_glob(info, cwd, repo, *, ea=False):
     if not info.get("pattern") or not glob_root(info, cwd).is_relative_to(os.path.abspath(store_dir())):
         return None
+    if ea:
+        return ("Executive Assistant ledger-store Glob denied. Use `flowstate.py portfolio` and "
+                "`flowstate.py ea-inbox` for the project summary.")
     return (f"Lead ledger-store Glob denied. Ask the ledger instead: `flowstate.py list --repo {repo} "
             f"--running` for running work, `flowstate.py brief --repo {repo}` for queued work.")
 
@@ -55,11 +58,15 @@ def decide(payload):
     if payload.get("agent_id") or not can_be_conductor_env():
         return None  # a subagent or non-conductor session needs no ledger check
         # agent_type alone is not enough: a Lead started with --agent carries it on the main thread
-    repo = conductor_repo(read_index())
-    if not repo:
+    index = read_index()
+    ea = is_t3_ea(index)
+    repo = conductor_repo(index)
+    if not (repo or ea):
         return None
     if payload.get("tool_name") == GLOB_TOOL:
-        return decide_glob(info, payload.get("cwd"), repo)
+        return decide_glob(info, payload.get("cwd"), repo, ea=ea)
+    if ea:
+        return ea_read_problem(path, limit)
     if Path(path).suffix.lower() in IMAGE_SUFFIXES:
         return (f"Lead image read denied: {path}. A capture is ~13k tokens and every later "
                 f"turn re-reads it (2026-12-11 audit: 8 reads of 38 KB .jpg files in one Lead). "
@@ -78,6 +85,20 @@ def decide(payload):
         return (f"Lead read capped: limit {limit} is over {READ_CAP_LINES} lines. "
                 f"Read a smaller range, or send a researcher (haiku) agent.")
     return None
+
+
+def ea_read_problem(path, limit):
+    hint = ("Use `flowstate.py portfolio` or `flowstate.py ea-inbox`, or read a range of up to "
+            f"{READ_CAP_LINES} lines.")
+    if Path(path).suffix.lower() in IMAGE_SUFFIXES:
+        return "Executive Assistant image read denied. Ask the project Orchestrator for its evidence summary."
+    if limit is not None:
+        return f"Executive Assistant read capped. {hint}" if isinstance(limit, int) and limit > READ_CAP_LINES else None
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return None
+    return f"Executive Assistant read capped. {hint}" if size > READ_CAP_BYTES else None
 
 
 def main():

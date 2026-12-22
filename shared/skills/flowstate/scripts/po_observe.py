@@ -9,8 +9,8 @@ Lead alarms are computed from the current snapshot when requested. JSON
 returns the sorted alarm records for other status surfaces.
 
 Context: one row per transcript touched in the window, tagged with the ledger key
-it works for (the `--repo` it passes most to conductor-ledger.py), `po` for a
-Product Owner thread, or `worker`. ctx = the last main-thread turn, the measure
+it works for (the `--repo` it passes most to the ledger CLI), `ea` for the
+Executive Assistant, `po` for an Orchestrator, or `worker`. ctx = the last main-thread turn, the measure
 fresh-start-guard.py uses. cacheRd = total cached input re-read; the cost driver.
 
 Work: per key, items landed in the window and their median start-to-land hours,
@@ -48,6 +48,8 @@ TOP_SESSIONS = 10  # rows in the context table; more is noise for a status line
 REPO_FLAG = re.compile(r"(?:flowstate|conductor-ledger)\.py\b[^\n]*?--repo[ =]([\w.-]+)")
 PO_MARKS = ("/orchestrator", "/coordinator")
 PO_MARK = "/orchestrator"
+DECLARED_ROLES = {"Flowstate role: Executive Assistant": "ea", "Flowstate role: Orchestrator": "po",
+                  "Flowstate role: Coordinator": "po", "Flowstate role: Lead": "lead"}
 MINUTE = 60  # seconds per minute
 THOUSAND = 1000  # decimal k unit
 MILLION = 1_000_000  # decimal M unit
@@ -85,7 +87,8 @@ def summarise_session(lines, keys):
     s = dict(ctx=0, peak=0, turns=0, cache_read=0, agents=0, model="", role="worker")
     repos = Counter()
     seen_messages, seen_tools = set(), set()
-    po = False
+    declared = None
+    legacy_po = False
     for line in lines:
         try:
             r = json.loads(line)
@@ -99,10 +102,10 @@ def summarise_session(lines, keys):
             for block in content:
                 if isinstance(block, dict) and block.get('type') == 'text':
                     marker = block.get('text')
-                    if marker in ('Flowstate role: Orchestrator', 'Flowstate role: Coordinator', 'Flowstate role: Lead'):
-                        po = marker in ('Flowstate role: Orchestrator', 'Flowstate role: Coordinator')
+                    if isinstance(marker, str) and marker in DECLARED_ROLES:
+                        declared = DECLARED_ROLES[marker]
         if r.get("type") == "user" and isinstance(content, str) and any(m in content for m in PO_MARKS):
-            po = True
+            legacy_po = True
         u = msg.get("usage")
         if r.get("type") != "assistant" or not u:
             continue
@@ -130,7 +133,9 @@ def summarise_session(lines, keys):
                 s["agents"] += 1
             cmd = str((p.get("input") or {}).get("command", ""))
             repos.update(m for m in REPO_FLAG.findall(cmd) if m in keys)
-    if po:
+    if declared in ("ea", "po"):
+        s["role"] = declared
+    elif declared is None and legacy_po:
         s["role"] = "po"
     elif repos:
         s["role"] = repos.most_common(1)[0][0]

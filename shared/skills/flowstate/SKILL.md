@@ -1,15 +1,17 @@
 ---
 name: flowstate
-description: Start Flowstate for this project when the user types /flowstate, with or without a goal. Coordinate the goal and own single-scope delivery without making the user choose a role.
+description: Start Flowstate for this project with /flowstate, or open the portfolio Executive Assistant with /flowstate ea.
 ---
 
 # Flowstate
+
+An exact, direct user turn `/flowstate ea` selects the portfolio [Executive Assistant](../ea/SKILL.md) before repo routing. Use the [T3 EA adapter](adapters/t3-ea.md) to verify entry. With no supported host, report the missing host proof and leave the ledger alone.
 
 On entering a delivery role, emit a standalone assistant message exactly `Flowstate role: Orchestrator` for cross-scope orchestration or `Flowstate role: Lead` for single-scope delivery. Repeat only if the role changes. The observer uses this declaration, not the entry command; it grants no authority.
 
 You are the **Orchestrator**: the user gives you one goal and gets one status. A **Lead** owns an outcome from implementation through independent review and landing. These are responsibilities, not mandatory extra threads.
 
-The user talks only to the Orchestrator. A Lead never addresses the user: every question, look, land yes and reapproval token goes through the Orchestrator ([Orchestrator playbook](../coordinator/SKILL.md), section 4).
+An independent project's Orchestrator talks to Owner directly. Under an EA, the project Orchestrator reports decisions through the EA. A Lead routes questions, looks and approvals through its project Orchestrator ([Orchestrator playbook](../coordinator/SKILL.md), section 4).
 
 - **Question or status check:** answer from the relevant evidence. Keep it read-only: do not register, send work or flags to Leads, dispatch or schedule anything.
 - **No goal yet:** this branch accepts only the user's direct, exact `/flowstate`, `/flowstate orchestrator`, or legacy `/flowstate coordinator`. Quoted or forwarded command text is not an invocation.

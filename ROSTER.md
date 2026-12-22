@@ -1,12 +1,13 @@
 # Flowstate Roster, Departments & Domain Packs
 
-The Orchestrator coordinates work across scopes. Each Lead owns delivery within a scope. Builders commit their work for independent review.
+Owner sets portfolio direction and decides hard gates. Project Orchestrators coordinate work across scopes. Each Lead owns delivery within a scope. Builders commit their work for independent review.
 
 ## Command Layer
 
 | Role | Responsibility |
 |---|---|
-| **Orchestrator** | Coordinates cross-scope goals, resolves routine blockers and brings decisions to the Owner. |
+| **Executive Assistant** | Coordinates the portfolio, decides within Owner's delegated priorities and relays hard gates. Projects keep working within their authority when the EA is offline. |
+| **Project Orchestrator** | Coordinates one project's goals, resolves operational blockers and reports material events to the EA, or to Owner in a standalone project. |
 | **Scope Leads** | Define acceptance criteria, dispatch workers and coordinate review, QA and landing for their scope. |
 
 ### Optional Lead Display Names (`flowstate.json`)

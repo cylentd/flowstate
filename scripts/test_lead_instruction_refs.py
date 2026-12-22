@@ -10,7 +10,7 @@ ADAPTERS = LEAD.parent / "reference/adapters"
 
 
 @pytest.mark.parametrize("name,section,next_section,rule", [
-    ("landing-authority", "## 7. Landing", "## 8.", "A conductor lands its own repo's work without asking"),
+    ("landing-authority", "## 7. Landing", "## 8.", "The authorized Lead may advance isolated staging"),
     ("context-rotation", "## 8. Context discipline", "## 9.",
      "the hook prompts a clear or points a T3 Lead registered with `hello --rotate` to the rotation procedure"),
     ("lead-reply-guard", "## 10. Asks", "## 11.", "flags a launched Lead's reply"),

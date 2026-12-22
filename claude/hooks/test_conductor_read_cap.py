@@ -84,3 +84,19 @@ def test_missing_file_and_bad_stdin_pass(tmp_path):
                          text=True, encoding="utf-8", timeout=30)
     assert bad.returncode == 0
     assert bad.stdout.strip() == ""
+
+
+def test_registered_ea_reads_large_files_in_ranges(tmp_path):
+    d = tmp_path / "conductor"
+    d.mkdir()
+    (d / "ledger.json").write_text(json.dumps(
+        {"items": [], "executives": {"t3:ea": {"role": "ea"}}}), encoding="utf-8")
+    env = {"T3CODE_THREAD_ID": "ea", "FLOWSTATE_DIR": str(d)}
+    path = make_file(tmp_path, BIG_BYTES)
+
+    result = run_hook(tmp_path, {"file_path": path}, env)
+
+    assert denied(result)
+    reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Executive Assistant" in reason and "researcher" not in reason
+    assert not denied(run_hook(tmp_path, {"file_path": path, "limit": 100}, env))

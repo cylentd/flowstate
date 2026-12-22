@@ -69,6 +69,15 @@ def test_flowstate_classifies_selected_role_not_entry_command():
         assert po.summarise_session([prompt, selection, turn(1, 'conductor-ledger.py brief --repo demo-app')], KEYS)['role'] == expected
 
 
+def test_ea_context_is_separate_from_the_project_it_reads():
+    marker = json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "text", "text": "Flowstate role: Executive Assistant"}]}})
+    prompt = json.dumps({"type": "user", "message": {"content": "Ask /orchestrator about progress"}})
+    sampled = turn(123, "flowstate.py brief --repo demo-app")
+
+    assert po.summarise_session([marker, prompt, sampled], KEYS)["role"] == "ea"
+
+
 def item(id_, repo, state, started, updated, branch="", note=""):
     return dict(id=id_, repo=repo, state=state, started=started, updated=updated, branch=branch, note=note)
 

@@ -1,11 +1,9 @@
 """T3 tool gate for PreToolUse on the t3-code MCP tools (plan 852, unit U4; rules d-T3 and f).
 
-1. A worker (T3 delegated task or native subagent, see worker_role) may not call delegate_task,
-   t3_thread_launch or create_threads: only the parent delegates. A thread the ledger registers as a
-   Lead or Coordinator is never a worker, whatever its first message says.
-2. Any caller's t3_thread_send to a thread the ledger shows as retired (settled, so it has a
-   successor) or stale is denied, and the denial names the live thread from the registry. A target
-   the ledger does not know, or a live one, passes: the hook never blocks what it cannot verify.
+1. Workers may not delegate or launch threads. The Executive Assistant may only launch individual
+   project Orchestrators or their successors from a matching ledger request.
+2. Sends to known retired or stale registrations are denied with instructions for finding the
+   current route. Unknown or live targets pass.
 
 3. claude_routine_worker: implementation accepts Haiku or Sonnet, or Opus with a hard-slice
    rationale and independent review plan. Test, research and general
@@ -22,6 +20,7 @@ Claude adapter: claude/hooks/t3-tool-gate.py.
 import os
 import sys
 from datetime import date, datetime, timezone
+from functools import cache
 
 from warn_log import append_event
 from worker_role import is_native_subagent, is_worker
@@ -30,15 +29,17 @@ from worker_routing_hook import RESERVE_RULE, mode_problem, t3_fable_problem, t3
 SKILLS_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills")
 if SKILLS_DIR not in sys.path:
     sys.path.insert(0, SKILLS_DIR)
+from flowstate.scripts.flowstate_core.aliases import canon  # noqa: E402
+from flowstate.scripts.flowstate_core.fable_grant import is_fable  # noqa: E402
 from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_ROUTINE_MODELS, OPUS_BUILD_EVIDENCE, allowed_claude_build, design_model_problem,
 )
-from flowstate.scripts.flowstate_core.fable_grant import is_fable  # noqa: E402
 
 # Owner 2026-11-29, warn 7 days: 2026-11-29 plus 7 days.
 ENFORCE_FROM = date(2026, 12, 7)
 
 DELEGATE_TOOLS = {"delegate_task", "t3_thread_launch", "create_threads"}
+EA_RULE = "ea_orchestrator_launch"
 SEND_TOOL = "t3_thread_send"
 THREAD_PREFIX = "t3:"
 
@@ -70,6 +71,12 @@ STALE = ("Thread {token} is a stale registration ({scope}, last seen {seen}). Ru
          "`flowstate.py lead-for --repo {scope}` for the live Lead before sending.")
 STALE_COORDINATOR = ("Thread {token} is a stale registration (orchestrator, last seen {seen}). Run "
                      "`flowstate.py orchestrator-for --repo <your key>` before sending.")
+STALE_EA = ("Thread {token} is a stale registration (Executive Assistant, last seen {seen}). Run "
+            "`flowstate.py portfolio` for the current Executive Assistant; leave pending events in the inbox.")
+RETIRED_PORTFOLIO = ("Thread {token} was retired. Its recorded successor is {successor}. "
+                     "Verify the current recipient with `flowstate.py portfolio` before sending.")
+EA_LAUNCH_ONLY = ("The Executive Assistant may only launch one idle project Orchestrator using a matching "
+                  "launch-orchestrator or rotation request on the user's direct launch turn.")
 WARNING = "Warning, denied from {date}: {msg}"
 
 
@@ -85,14 +92,15 @@ def _tool(payload: dict) -> str:
 
 def _is_registered(data: dict, token: str) -> bool:
     reg = _registry()
-    return bool(reg.live_scope(data, token) or token in (data.get("coordinators") or {}))
+    return bool(reg.live_scope(data, token) or reg.is_coordinator(data, token)
+                or token in (data.get("executives") or {}))
 
 
 def _worker(payload: dict, thread: str, data_fn, read_first) -> bool:
-    """A native subagent is always a worker. A T3 thread is one unless the ledger registers it."""
-    if is_native_subagent(payload):
+    """Use direct host worker markers first. Fall back to the brief for unregistered threads."""
+    if is_native_subagent(payload) or thread.startswith(_registry().WORKER_PREFIX):
         return True
-    if thread and not thread.startswith(_registry().WORKER_PREFIX):
+    if thread:
         try:
             if _is_registered(data_fn(), THREAD_PREFIX + thread):
                 return False
@@ -101,21 +109,68 @@ def _worker(payload: dict, thread: str, data_fn, read_first) -> bool:
     return is_worker(payload, read_first())
 
 
+def _ea_launch_matches(data, token, info):
+    from flowstate.scripts.flowstate_core.portfolio import find
+
+    if not isinstance(info, dict):
+        return False
+    request = info.get("clientRequestId")
+    if not request or info.get("message") or info.get("attachments"):
+        return False
+    host = info.get("environmentId"), info.get("projectId")
+    for row in (data.get("orchestrator_launches") or {}).values():
+        if row.get("launch_request_id") == request and row.get("by") == token and row.get("authorized_by"):
+            return row.get("status") == "prepared" and host == (row["environment_id"], row["project_id"])
+    for row in (data.get("coordinator_rotations") or {}).values():
+        if row.get("launch_request_id") != request or row.get("status") != "prepared":
+            continue
+        old = (data.get("coordinators") or {}).get(row.get("old")) or {}
+        if old.get("reports_to") == token:
+            project = find(row["project"])
+            return host == (project["environmentId"], project["projectId"])
+    return False
+
+
+def _ea_dispatch_problem(data_fn, token, tool, info, now):
+    try:
+        data = data_fn()
+    except Exception:
+        return ""  # Caller role is unknown; preserve the host adapter's fail-open contract.
+    entry = (data.get("executives") or {}).get(token)
+    retired = (data.get("settled") or {}).get(token) or {}
+    if not entry and retired.get("role") != _registry().EA and not retired.get("ea_successor"):
+        return ""
+    if tool != "t3_thread_launch" or not entry or retired or _registry().is_stale(entry.get("seen"), now):
+        return EA_LAUNCH_ONLY
+    try:
+        return "" if _ea_launch_matches(data, token, info) else EA_LAUNCH_ONLY
+    except (OSError, ValueError, KeyError, _registry().Fail):
+        return EA_LAUNCH_ONLY
+
+
 def _send_problem(data: dict, thread_id: str, now: datetime) -> str:
     """The denial text for a send to this thread, or '' when it is live, unknown or unverifiable."""
     reg = _registry()
     token = THREAD_PREFIX + str(thread_id)
+    scope = reg.live_scope(data, token)
     settled = (data.get("settled") or {}).get(token)
-    if settled and not reg.live_scope(data, token):
-        scope = settled.get("scope") or "unknown scope"
+    if settled and not scope:
+        successor = settled.get("ea_successor") or settled.get("coordinator_successor")
+        if successor:
+            return RETIRED_PORTFOLIO.format(token=token, successor=successor)
+        scope = settled.get("scope")
+        if not scope:
+            return (f"Thread {token} was retired. Verify the current recipient with "
+                    "`flowstate.py portfolio` before sending.")
+        scope = canon(data, scope)
         live = ((data.get("conductors") or {}).get(scope) or {}).get("session")
         if live:
             return RETIRED.format(token=token, scope=scope, live=live)
         return RETIRED_NO_LIVE.format(token=token, scope=scope)
-    scope = reg.live_scope(data, token)
-    entry = data["conductors"][scope] if scope else (data.get("coordinators") or {}).get(token)
+    ea = (data.get("executives") or {}).get(token)
+    entry = data["conductors"][scope] if scope else ea or (data.get("coordinators") or {}).get(token)
     if entry and reg.is_stale(entry.get("seen"), now):
-        text = STALE if scope else STALE_COORDINATOR
+        text = STALE if scope else STALE_EA if ea else STALE_COORDINATOR
         return text.format(token=token, scope=scope, seen=entry.get("seen"))
     return ""
 
@@ -145,8 +200,11 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
         nested = _worker(payload, thread, data_fn, read_first)
         if nested and today >= ENFORCE_FROM:
             return "nested_dispatch", NESTED_DISPATCH.format(tool=tool)
+        tool_input = payload.get("tool_input") or {}
+        if not nested and thread:
+            if problem := _ea_dispatch_problem(data_fn, THREAD_PREFIX + thread, tool, tool_input, now):
+                return EA_RULE, problem
         if tool == ROUTED_TOOL:
-            tool_input = payload.get("tool_input") or {}
             mode = mode_problem()
             if mode is not None:
                 problem = mode or t3_problem(tool_input, data_fn, nested=bool(nested))
@@ -177,7 +235,7 @@ def decide(payload: dict, thread: str, data_fn, read_first, today: date | None =
     now = now or datetime.now(timezone.utc)
     try:
         thread = thread.strip()
-        rule, text = check(payload, thread, data_fn, read_first, now, today)
+        rule, text = check(payload, thread, cache(data_fn), read_first, now, today)
     except Exception:
         tool_input = payload.get("tool_input")
         target = tool_input.get("target") if isinstance(tool_input, dict) else None
@@ -194,7 +252,7 @@ def decide(payload: dict, thread: str, data_fn, read_first, today: date | None =
         target = str(tool_input.get("role"))
     else:
         target = tool
-    blocked = today >= ENFORCE_FROM or rule in (RULE_ROUTING, RESERVE_RULE, DESIGN_RULE)
+    blocked = today >= ENFORCE_FROM or rule in (RULE_ROUTING, RESERVE_RULE, DESIGN_RULE, EA_RULE)
     append_event("t3_tool_gate", "block" if blocked else "warn", rule,
                  thread or payload.get("session_id"), target)
     if blocked:

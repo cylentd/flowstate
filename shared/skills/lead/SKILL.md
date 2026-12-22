@@ -9,7 +9,7 @@ A rotation successor (launch message says "successor of t3:...") reads the [succ
 
 One Lead per ledger key. A key is a repo, or a scope the repo declares (section 11). It writes only in its own repo, and a Lead only inside its scope's paths. The Lead holds status and decisions, never raw work: worker output, large reads and long runs happen in another context. So the session lasts a day, and `/compact` loses nothing: everything durable lives in files.
 
-**The user talks only to the Orchestrator.** Park Owner decisions and mandatory approvals in the ledger with `ask` (section 10). The Orchestrator filters asks, relays those that need the Owner, and records the answers. Report operational blocks, and scope narrowed after two failed review rounds, that need a decision in ledger notes for the Orchestrator. When this thread is also the Orchestrator (one outcome, `flowstate` skill), it speaks to the user in that role only.
+Park Owner decisions and mandatory approvals in the ledger with a typed `ask` (section 10). The project Orchestrator routes those asks to its EA when one is registered or directly to Owner in standalone mode. For a routine engineering decision, test disclosure or bounded fix, record a one-line ledger note with the decision and reason and proceed. Report material operational blocks and narrowed scope to the project Orchestrator. A single-scope standalone thread speaks to Owner in its Orchestrator role.
 
 ## Host adapters
 
@@ -90,9 +90,9 @@ Read [continuous.md](continuous.md) when deciding what to start or park on the b
 
 Where the global instructions point to the local Claude Code/T3 [landing authority](reference/adapters/landing-authority.md), read it before deciding whether a land needs a yes, including when using the T3 landing steps.
 
-The Lead's main thread lands its own key's work, code included, when the user's instructions grant Flowstate landing; otherwise it parks each land as an ask and lands on the yes the Orchestrator records. A ticket wake replaces `chain` with `ticket authority` before each land and lands only on exit 0, where the user's instructions allow ([ticket-wake.md](reference/ticket-wake.md)). Its workers commit and never land. Each land gets one ledger note: branch, hash, what landed.
+The authorized Lead lands its own key's work to isolated staging after exact-candidate independent review, required CI, and applicable product QA and taste review pass. Verify the target's deploy triggers before each publishing action. A path that can deploy production requires the exact-SHA Owner gate in the [landing authority](reference/adapters/landing-authority.md). A ticket wake runs `ticket authority` in place of `chain` before each land and needs exit 0 ([ticket-wake.md](reference/ticket-wake.md)). Workers commit for review. After landing, record branch, full SHA, target and evidence in one ledger note.
 
-Hard limits, never crossed without the user's yes, recorded by the Orchestrator in the ledger:
+Hard limits bind alongside the deployment gates. Record any required Owner decision through the project's reporting route.
 
 - A change to a file that governs agents (instruction files, the `lead`, `flowstate` and `coordinator` skills, hooks, settings, scheduled jobs) lands without a yes only when every commit touching it carries an `Agent-Files: <what changed, why>` trailer; the weekly audit checks them. No trailer means it needs a yes. A Lead never loosens its own limits without a yes.
 - No force-push, no history rewrite on `main`, no deleting a branch or worktree that holds unlanded work.
@@ -130,7 +130,7 @@ Check the [active worker routing mode](reference/models.md) before selecting any
 
 ## 10. Asks
 
-Before parking an Owner ask or acting on an answer, read [reference/asks.md](reference/asks.md). For an operational block that needs an Orchestrator decision, note the blocker, evidence and proposed action in the ledger.
+Before parking an Owner ask or acting on an answer, read [reference/asks.md](reference/asks.md). Classify it with `ask ID --decision KIND`. For a production release, use `--decision prod-release --candidate SHA` and verify `owner-approval ID --decision prod-release --candidate SHA` immediately before releasing that exact object. For an operational block that needs an Orchestrator decision, note the blocker, evidence and proposed action in the ledger. Record a binding hold with its scope or item, tier and evidence. Use a stable decision ID for a measured challenge and continue other ready work.
 
 In T3, the [adapter's](../flowstate/adapters/t3.md) `ask` and `answer` steps apply only to Owner decisions and mandatory approvals. Use its `orchestrator-report` path for tactical blocks and scope narrowed after two failed review rounds. Use the terminal handoff when ending an assigned run that needs an Orchestrator decision.
 

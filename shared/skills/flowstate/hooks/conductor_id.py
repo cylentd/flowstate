@@ -72,6 +72,13 @@ def conductor_repo(data):
     return found[0] if found else None
 
 
+def is_t3_ea(data):
+    """Recognize the EA separately from a Lead's repo key, including while its heartbeat is stale."""
+    thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
+    return (bool(thread) and not thread.startswith(T3_WORKER_PREFIX)
+            and f"t3:{thread}" in (data.get("executives") or {}))
+
+
 def t3_conductor(data):
     """The ledger's (repo, session) for this top-level T3 thread, or None."""
     thread = os.environ.get("T3CODE_THREAD_ID", "").strip()

@@ -68,6 +68,72 @@ def test_native_subagent_delegate_is_denied():
     assert kind == "deny"
 
 
+@pytest.mark.parametrize("tool", ["delegate_task", "create_threads", "t3_thread_launch"])
+def test_ea_cannot_dispatch_or_launch_without_a_matching_request(tool):
+    data = ledger()
+    data["executives"] = {"t3:ea": {"role": "ea", "seen": NOW}}
+
+    kind, text = run(tool, {}, data=data, thread="ea")
+
+    assert kind == "deny" and "Executive Assistant" in text
+
+
+@pytest.mark.parametrize(("extras", "kind"), [
+    ({}, "allow"), ({"projectId": "other"}, "deny"), ({"environmentId": "other"}, "deny"),
+    ({"message": "Start work"}, "deny"), ({"attachments": ["file"]}, "deny"),
+])
+def test_ea_launch_matches_its_prepared_project_and_starts_idle(extras, kind):
+    data = ledger()
+    data["executives"] = {"t3:ea": {"role": "ea", "seen": NOW}}
+    data["orchestrator_launches"] = {"id": dict(
+        launch_request_id="request", status="prepared", by="t3:ea", authorized_by="message",
+        environment_id="local", project_id="app")}
+    launch = {"clientRequestId": "request", "environmentId": "local", "projectId": "app", **extras}
+
+    assert run("t3_thread_launch", launch, data=data, thread="ea")[0] == kind
+
+
+@pytest.mark.parametrize(("manager", "kind"), [("t3:ea", "allow"), ("t3:other", "deny")])
+def test_ea_launches_a_rotation_only_for_its_own_orchestrator(monkeypatch, manager, kind):
+    data = ledger()
+    data["executives"] = {"t3:ea": {"role": "ea", "seen": NOW}}
+    data["coordinators"]["t3:D"]["reports_to"] = manager
+    data["coordinator_rotations"] = {"id": dict(launch_request_id="rotation", status="prepared",
+                                               old="t3:D", project="app")}
+    from flowstate.scripts.flowstate_core import portfolio
+    monkeypatch.setattr(portfolio, "find", lambda _: dict(environmentId="local", projectId="app"))
+    launch = {"clientRequestId": "rotation", "environmentId": "local", "projectId": "app"}
+
+    assert run("t3_thread_launch", launch, data=data, thread="ea")[0] == kind
+
+
+@pytest.mark.parametrize("tool", DELEGATE_TOOLS)
+def test_delegated_thread_cannot_dispatch_without_the_brief_marker(tool):
+    kind, text = run(tool, {}, thread=WORKER_THREAD)
+
+    assert kind == "deny" and "only the parent delegates" in text
+
+
+@pytest.mark.parametrize("role", ["ea", "orchestrator"])
+def test_retired_portfolio_recipient_names_its_successor(role):
+    data = ledger()
+    data["settled"]["t3:old"] = {"role": role, "ea_successor" if role == "ea" else
+                                "coordinator_successor": "t3:new"}
+
+    kind, text = run("t3_thread_send", {"threadId": "old"}, data=data)
+
+    assert kind == "deny" and "t3:new" in text
+
+
+def test_stale_ea_send_redirects_to_portfolio():
+    data = ledger()
+    data["executives"] = {"t3:ea": {"role": "ea", "seen": OLD_SEEN}}
+
+    kind, text = run("t3_thread_send", {"threadId": "ea"}, data=data)
+
+    assert kind == "deny" and "flowstate.py portfolio" in text
+
+
 @pytest.mark.parametrize("thread,first", [("B", LEAD_FIRST), ("D", LEAD_FIRST), ("", LEAD_FIRST),
                                           ("B", T3_FIRST), ("D", T3_FIRST)])
 def test_lead_or_coordinator_delegate_is_allowed(thread, first):
