@@ -66,6 +66,13 @@ def test_the_ea_releases_an_owner_constraint_with_the_users_words(ready):
     assert (lifted["by"], lifted["quote"], lifted["message"]) == ("t3:ea", "Go ahead", "msg-1")
 
 
+def test_one_message_releases_one_owner_constraint(ready):
+    first, second = (place(ready, "--repo", "app", *OWNER) for _ in range(2))
+    words = ("--reason", "Done", "--owner-quote", "Lift the first", *WORDS)
+    ready.ok("hold-lift", first, *words, thread="ea")
+    ready.refused("hold-lift", second, *words, thread="ea")
+
+
 def test_lifting_a_hold_waives_no_other_gate(portfolio):  # noqa: F811
     gate = portfolio.ok("add", "--repo", "app", "--title", "Play it", "--gate", "play")
     item = portfolio.ok("add", "--repo", "app", "--title", "After", "--after", gate)
@@ -169,6 +176,14 @@ def test_leaving_out_the_commit_does_not_reopen_a_settled_challenge(ready):
     ready.ok("override", "d1", "--reason", "Ship date wins", thread="ea")
     without_commit = challenge(ready.ready)[:-2]
     assert "already override-confirmed" in ready.ok(*without_commit, thread="orch")
+
+
+def test_a_challenge_is_about_the_commit_the_item_decides(portfolio):  # noqa: F811
+    item = portfolio.ask("--decision", "prod-release", "--candidate", SHA)
+    assert portfolio(*challenge(item, candidate=OTHER_SHA), thread="orch").code == 2
+    portfolio.ok(*challenge(item)[:-2], thread="orch")
+    portfolio.ok("override", "d1", "--reason", "Go", thread="ea")
+    assert "already override-confirmed" in portfolio.ok(*challenge(item), thread="orch")
 
 
 def test_a_challenge_to_the_user_needs_the_users_words(ready):

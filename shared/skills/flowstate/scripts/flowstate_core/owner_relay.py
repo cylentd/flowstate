@@ -35,21 +35,24 @@ def add_ask_args(parser):
 
 
 def ask_decision(data, item, args):
-    """The decision record a new ask stores, or None. An open hard gate cannot be asked again as less."""
+    """The decision record a new ask stores, or None. A hard gate is never asked again as less, answered
+    or not. `round` tells two asks of the same commit apart."""
     if item.get("decision") or args.decision:
         authorize_decision(data, item, canon(data, item["repo"]), identify(data), "set the decision")
     kind, candidate = args.decision, check_sha(args.candidate)
     if DECISION_KINDS.get(kind) == OPERATIONAL:
         raise Fail(f"{kind} is decided by the Lead or Orchestrator: record it with `set {item['id']} --note`, "
                    "do not park it", EXIT_INVALID_ITEM)
-    if decision_class(item) == OWNER_HARD_GATE and not item.get("answer") and kind != item["decision"]["kind"]:
-        refuse(f"#{item['id']} is an open owner-hard-gate ({item['decision']['kind']}); it keeps that kind until "
-               "the user answers")
+    if decision_class(item) == OWNER_HARD_GATE and kind != item["decision"]["kind"] and not (
+            item.get("answer") and DECISION_KINDS.get(kind) == OWNER_HARD_GATE):
+        refuse(f"#{item['id']} is an owner-hard-gate ({item['decision']['kind']}) and never becomes a weaker ask; "
+               "file a new item for another question")
     if kind in NEEDS_CANDIDATE and not candidate:
         raise Fail(f"--decision {kind} needs --candidate with the full commit SHA", EXIT_INVALID_ITEM)
     if candidate and not kind:
         raise Fail("--candidate needs --decision", EXIT_INVALID_ITEM)
-    return {"kind": kind, "candidate": candidate} if kind else None
+    earlier = (item.get("decision") or {}).get("round", 0)
+    return {"kind": kind, "candidate": candidate, "round": earlier + 1} if kind else None
 
 
 def ask_options(decision, options):
@@ -97,16 +100,16 @@ def relay(data, item, caller, args, stamp):
         raise Fail(f"#{item['id']} asks about candidate {decision.get('candidate') or 'none'}, not "
                    f"{candidate or 'none'}; ask again for the new commit", EXIT_INVALID_ITEM)
     bind_message(data, args.message, f"#{item['id']}", decision_class(item) == OWNER_HARD_GATE, **decision,
-                 asked_at=item.get("asked_at"), quote=args.quote, verdict=args.verdict)
+                 quote=args.quote, verdict=args.verdict)
     store_answer(item, args.quote, RELAYED, stamp)
     item["owner_relay"] = {**words, "verdict": args.verdict, "by": caller.token, "kind": decision.get("kind"),
-                           "candidate": candidate, "asked_at": item.get("asked_at"), "recorded": stamp}
+                           "candidate": candidate, "round": decision.get("round"), "recorded": stamp}
     audit(data, caller, f"relayed {args.verdict}", item["id"], args.quote, stamp)
 
 
 def relay_problem(item, candidate):
     receipt = item.get("owner_relay") or {}
-    expected = {"asked_at": item.get("asked_at"), "candidate": candidate, "kind": item["decision"]["kind"],
+    expected = {"round": item["decision"].get("round"), "candidate": candidate, "kind": item["decision"]["kind"],
                 "quote": item["answer"]}
     if item.get("answered_via") != RELAYED or any(receipt.get(key) != value for key, value in expected.items()):
         return "no relay receipt matches this ask"

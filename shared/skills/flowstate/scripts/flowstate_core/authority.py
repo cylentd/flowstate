@@ -110,10 +110,19 @@ def decision_class(item):
     return DECISION_KINDS.get((item.get("decision") or {}).get("kind"))
 
 
+def leads(data, caller, scope):
+    return caller.role == LEAD and caller.token in session_tokens(data["conductors"].get(scope))
+
+
+def require_fresh_lead(data, caller, scope, action):
+    """A thread may lead several scopes; the one it acts on must itself be live."""
+    if is_stale(data["conductors"][scope].get("seen")):
+        refuse(f"{caller.token}'s registration for {scope} is stale; register again before you {action}")
+
+
 def owns_as_user_lead(data, caller, scope):
     """A Lead the user started directly is also its own scope's Orchestrator."""
-    return (caller.role == LEAD and caller.entry.get("root") == ROOT_MARK
-            and caller.token in session_tokens(data["conductors"].get(scope)))
+    return leads(data, caller, scope) and data["conductors"][scope].get("root") == ROOT_MARK
 
 
 def authorize_answer(data, item, scope, via, caller):
@@ -129,18 +138,16 @@ def authorize_answer(data, item, scope, via, caller):
         require_manager(data, caller, scope, action, (EA,))
         if decision_class(item) != EA_STEERABLE:
             refuse(f"#{item['id']} is not marked ea-steerable, so the Executive Assistant may not decide it; {fix}")
-    elif not owns_as_user_lead(data, caller, scope):
+    elif owns_as_user_lead(data, caller, scope):
+        require_fresh_lead(data, caller, scope, action)
+    else:
         require_manager(data, caller, scope, action, (LOCAL, ORCHESTRATOR))
-
-
-def leads(data, caller, scope):
-    return caller.role == LEAD and caller.token in session_tokens(data["conductors"].get(scope))
 
 
 def authorize_decision(data, item, scope, caller, action):
     """Only the scope's live Lead or its managers may record, replace or move a classified decision."""
     if leads(data, caller, scope):
-        require_role(caller, (LEAD,), action)
+        require_fresh_lead(data, caller, scope, action)
     else:
         require_manager(data, caller, scope, f"{action} on #{item['id']}")
 
@@ -154,11 +161,14 @@ def require_scope_control(data, caller, scope, action):
 
 def authorize_hello(data, scope, session, caller, root):
     """Who may register a scope's Lead. The user may open a fresh thread on a project scope whose Lead is
-    gone, but an agent-launched Lead never becomes a root by renewing itself."""
+    gone, but an agent-launched Lead never becomes a root by renewing itself. A thread registers only
+    itself: putting another thread in its place is a handoff, which records who it came from."""
     launched = [key for token in t3_tokens(session) for key in agent_led(data, token)] if root else []
     if launched:
         refuse(f"{session} was launched as the Lead of {', '.join(launched)}; only a thread the user started is a root")
     entry = data["conductors"].get(scope) or {}
+    if entry and caller.role != LOCAL and caller.token not in t3_tokens(session):
+        refuse(f"{caller.token} may not register {session} for {scope}; use handoff or launch")
     if caller.role != UNREGISTERED or not is_stale(entry.get("seen")):
         require_scope_control(data, caller, scope, f"register a Lead for {scope}")
 
@@ -171,16 +181,14 @@ def authorize_handoff(data, caller, old):
 
 
 def bind_message(data, message, purpose, hard, **details):
-    """One message from the user settles one hard gate, once: a repeat for anything else, a changed
-    verdict or a second round of the same ask needs a new message."""
+    """One message from the user settles one hard gate, once. Any second use needs a new message; only
+    ordinary asks may share one."""
     if not message:
         return
-    use = {"for": purpose, "hard": hard, **details}
     uses = data.setdefault("owner_messages", {}).setdefault(message.strip(), [])
-    if other := next((old for old in uses if old != use and (hard or old["hard"])), None):
+    if other := next((old for old in uses if hard or old["hard"]), None):
         refuse(f"message {message.strip()} was already used for {other['for']}; ask the user again for {purpose}")
-    if use not in uses:
-        uses.append(use)
+    uses.append({"for": purpose, "hard": hard, **details})
 
 
 def authorize_launch(caller, by_token):

@@ -111,7 +111,7 @@ def lift(data, hold_id, caller, args, stamp):
         return False
     words = {} if hold["tier"] == OPERATIONAL else owner_words(
         caller, args.owner_quote, args.message, f"lift owner constraint {hold_id}")
-    bind_message(data, words.get("message"), f"lifting hold {hold_id}", False)
+    bind_message(data, words.get("message"), f"lifting hold {hold_id}", True)
     hold["lifted"] = {"at": stamp, "by": caller.token or LOCAL, "reason": args.reason, **words}
     audit(data, caller, f"lifted hold {hold_id}", hold["item"], args.reason, stamp)
     return True

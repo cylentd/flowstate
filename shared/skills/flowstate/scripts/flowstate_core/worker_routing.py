@@ -170,7 +170,8 @@ def register(sub, locked, load, save):
     def execute(args):
         with locked():
             data = load()
-            if authorize_mode(data, args.mode, args):
+            current = read_user_config(Path.home()).get(KEY, NORMAL)  # Unchecked: this command repairs a bad one.
+            if current != args.mode and authorize_mode(data, args.mode, args):
                 save(data)
         set_mode(args.mode)
         print(args.mode)

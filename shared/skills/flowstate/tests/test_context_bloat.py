@@ -64,6 +64,7 @@ def isolated_flowstate_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("FLOWSTATE_DIR", str(tmp_path / "store"))
+    monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)  # The user's own terminal, not the thread running the tests.
     return repo, home
 
 

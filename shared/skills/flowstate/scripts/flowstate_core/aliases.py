@@ -6,7 +6,7 @@ Pure rules on the ledger dict, plus the store-file moves `rekey` needs.
 """
 import shutil
 
-from .authority import authorize_decision, identify, require_scope_control
+from .authority import identify, require_scope_control
 from .conductor_registry import Fail, is_stale
 from .constants import EXIT_INVALID_ITEM, PATH_MARKS
 
@@ -148,6 +148,8 @@ def move_item(data, item_id, old, new, dry_run=False):
 
 def register(sub, locked, load, save, store_dir):
     """Add the `rekey` subcommand to the CLI parser."""
+    from .ledger_move import authorize_move  # It reads holds, which resolve keys through this module.
+
     def run_rekey(args):
         reject_path_key(args.to)
         if args.item is not None:
@@ -160,9 +162,8 @@ def register(sub, locked, load, save, store_dir):
             else:
                 with locked():
                     data = load()
-                    item = next((row for row in data["items"] if row["id"] == args.item), {})
-                    if item.get("decision"):
-                        authorize_decision(data, item, canon(data, item["repo"]), identify(data), "move the decision")
+                    if item := next((row for row in data["items"] if row["id"] == args.item), None):
+                        authorize_move(data, item, canon(data, args.to))
                     counts = move_item(data, args.item, args.from_, args.to)
                     save(data)
         elif args.dry_run:  # read-only: no lock file, no store directory

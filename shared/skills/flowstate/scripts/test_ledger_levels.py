@@ -10,6 +10,7 @@ class CliLedger:
     def __init__(self, path):
         self.path = path
         self.env = dict(os.environ, FLOWSTATE_DIR=str(path), PYTHONPATH="")
+        self.env.pop("T3CODE_THREAD_ID", None)  # These commands run as the user's own terminal.
 
     def run(self, *args):
         return run_cli(self.path, self.env, *args, script=PORTABLE)

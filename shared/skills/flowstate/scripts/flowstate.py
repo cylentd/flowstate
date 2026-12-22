@@ -12,7 +12,7 @@ import ledger_commands
 import preflight
 import ticket
 from flowstate_core import aged_questions, answer_notify, batch, challenges, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
-from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, owner_relay, post_command, taste_receipt, worker_routing
+from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, lead_rotation, looks_links, owner_relay, post_command, registration_args, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.authority import authorize_handoff, authorize_hello, identify
 from flowstate_core.attempt_delivery import register as register_delivery
@@ -20,7 +20,7 @@ from flowstate_core.attempt_receipts import expired_by_item, register as registe
 from flowstate_core.conductor_launch import register as register_launch
 from flowstate_core.conductor_registry import (
     Fail, caller_lead_scopes, hand_off, hello_entry, require_unretired,
-    settle_lines, stale_coordinator_lines, t3_tokens, who_rows,
+    settle_launched, settle_lines, stale_coordinator_lines, t3_tokens, who_rows,
 )
 from flowstate_core.self_pull import answer_lines
 from flowstate_core.constants import EXIT_ALREADY_ANSWERED, EXIT_INVALID_ITEM, LEDGER_LOCK_WAIT
@@ -287,8 +287,9 @@ def cmd_hello(args):
             require_unretired(data, args.repo, token)
         fields = {"path": args.path, "heartbeat": args.heartbeat, "rotate": args.rotate, "owner": args.owner}
         old = data["conductors"].get(args.repo) or {}
-        authorize_hello(data, args.repo, args.session, identify(data), args.owner)
         entry = hello_entry(old, args.session, now(), fields)
+        authorize_hello(data, args.repo, args.session, identify(data), args.owner)
+        settle_launched(data, args.repo, args.session, entry["seen"])
         if not t3_tokens(old.get("session")) & t3_tokens(args.session):
             data.get("coordinator_bindings", {}).pop(args.repo, None)
             if old.get("project_binding"):
@@ -399,24 +400,7 @@ def build_parser(batch_state=None):
     parser = argparse.ArgumentParser(prog="conductor-ledger")
     sub = parser.add_subparsers(dest="command", required=True)
     register_items(sub)
-    hello = sub.add_parser("hello", help="record this repo's live conductor session")
-    hello.add_argument("--repo", required=True)
-    hello.add_argument("--session", required=True)
-    hello.add_argument("--path", help="the conductor's repo folder; the launcher hook sends it, and a scope key needs one")
-    hello.add_argument("--heartbeat", help="T3 scheduled task id that keeps this conductor awake")
-    hello.add_argument("--rotate", action="store_true",
-                       help="this conductor rotates to a successor thread instead of asking the user to clear")
-    hello.add_argument("--david", dest="owner", action="store_true",
-                       help="mark this registration a chain root: the user typed /lead in this top-level thread")
-    hello.set_defaults(func=cmd_hello)
-
-    handoff = sub.add_parser("handoff", help="move a scope from one t3 conductor to its successor")
-    handoff.add_argument("--from", dest="from_", required=True, help="t3:<old thread id>")
-    handoff.add_argument("--to", required=True, help="t3:<new thread id>")
-    handoff.add_argument("--note", required=True, help="handoff text of 15 lines or fewer, or a path to it")
-    handoff.add_argument("--scope", help="the key to move, required when --from holds more than one")
-    handoff.set_defaults(func=cmd_handoff)
-
+    registration_args.register(sub, cmd_hello, cmd_handoff)
     who = sub.add_parser("who", help="list current conductor sessions")
     who.add_argument("--all", action="store_true", help="include registrations unseen for over 24 h")
     who.add_argument("--json", action="store_true")

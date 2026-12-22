@@ -95,6 +95,13 @@ def test_a_launched_lead_cannot_renew_itself_into_a_root(portfolio):
                                                               thread="lead")
 
 
+def test_a_launched_lead_cannot_shed_its_registration_and_start_over(portfolio):
+    portfolio.refused("hello", "--repo", "app", "--session", "t3:next", thread="lead")
+    portfolio.ok("hello", "--repo", "app", "--session", "t3:next")  # The user replaces it.
+    done = portfolio("orchestrator", "--session", "t3:lead", thread="lead")
+    assert (done.code, "t3:lead is settled" in done.err) == (2, True)
+
+
 def test_a_replaced_orchestrator_cannot_renew_beside_the_new_one(portfolio):
     portfolio.edit(lambda data: data["coordinators"]["t3:orch"].update(seen=STALE))
     portfolio.ok("orchestrator", "--session", "New t3:new", "--path", portfolio.roots["app"], thread="new")
@@ -250,11 +257,40 @@ def test_only_a_live_lead_or_manager_records_a_first_decision(portfolio, thread)
     portfolio.refused("ask", item, "--question", "Ship?", *RELEASE, thread=thread)
 
 
-@pytest.mark.parametrize("move", [("move",), ("rekey", "--from", "app", "--item")])
-def test_a_decision_cannot_be_moved_out_of_its_project(portfolio, move):
+MOVES = {"move": lambda item: ("move", item, "--repo", "other"),
+         "rekey": lambda item: ("rekey", "--from", "app", "--to", "other", "--item", item)}
+
+
+@pytest.mark.parametrize("command", sorted(MOVES))
+@pytest.mark.parametrize("thread", ["rogue", "lead", "orch"])
+def test_an_item_never_moves_between_projects_without_control_of_both(portfolio, command, thread):
+    item = portfolio.ok("add", "--repo", "app", "--title", "Undecided")
+    portfolio.refused(*MOVES[command](item), thread=thread)
+
+
+@pytest.mark.parametrize("command", sorted(MOVES))
+def test_an_item_cannot_leave_a_scope_the_user_holds(portfolio, command):
+    item = portfolio.ok("add", "--repo", "app", "--title", "Held")
+    portfolio.ok("hold", "--repo", "app", "--tier", "owner-constraint", "--reason", "Demo", "--evidence", "m", thread="orch")
+    done = portfolio(*MOVES[command](item))
+    assert (done.code, "the user's hold h1" in done.err) == (2, True)
+
+
+@pytest.mark.parametrize("weaker", [STEER, ()])
+def test_an_answered_hard_gate_never_becomes_a_weaker_ask(portfolio, weaker):
     item = portfolio.ask(*RELEASE)
-    target = ("--to", "other") if "rekey" in move else ("--repo", "other")
-    portfolio.refused(*move, item, *target, thread="rogue")
+    portfolio.ok(*relay(item, "No", "reject"), thread="ea")
+    portfolio.refused("ask", item, "--question", "Which one?", *weaker, thread="ea")
+
+
+def test_a_lead_acts_only_on_a_scope_where_it_is_live(portfolio):
+    for key in ("mine", "second"):
+        portfolio.ok("hello", "--repo", key, "--session", "t3:mine", "--david", thread="mine")
+    item = portfolio.ok("add", "--repo", "second", "--title", "Choose")
+    portfolio.ok("ask", item, "--question", "Which?", thread="mine")
+    portfolio.edit(lambda data: data["conductors"]["second"].update(seen=STALE))
+    assert "stale" in portfolio.refused("answer", item, "--text", "Red", "--via", "orchestrator", thread="mine")
+    assert "stale" in portfolio.refused("ask", item, "--question", "Ship?", *RELEASE, thread="mine")
 
 
 @pytest.mark.parametrize("via", ["page", "terminal", "discord"])
@@ -314,6 +350,23 @@ def test_a_rejection_cannot_be_relayed_again_as_an_approval(portfolio):
     portfolio.ok(*relay(item, "No", "reject"), thread="ea")
     portfolio.ok("ask", item, "--question", "Which one?", *RELEASE, thread="lead")
     assert "msg-1" in portfolio.refused(*relay(item, "No", "approve"), thread="ea")
+
+
+def test_an_approval_is_spent_even_when_the_same_commit_is_asked_again_at_once(portfolio, monkeypatch):
+    monkeypatch.setattr("flowstate.now", lambda: "2099-01-01T00:00:00Z")  # Every ask in the same second.
+    item = portfolio.ask(*RELEASE)
+    portfolio.ok(*relay(item), thread="ea")
+    for candidate in (OTHER_SHA, SHA):
+        portfolio.ok("ask", item, "--question", "Ship?", "--decision", "prod-release", "--candidate", candidate, thread="lead")
+    portfolio.refused(*relay(item), thread="ea")
+    assert approval(portfolio, item) == UNAUTHORIZED
+
+
+def test_a_routing_message_is_not_replayed_after_the_user_changed_the_mode(portfolio):
+    words = ("--owner-quote", "Use reserve", *WORDS)
+    portfolio.ok("routing-set", "reserve", *words, thread="ea")
+    portfolio.ok("routing-set", "normal")
+    portfolio.refused("routing-set", "reserve", *words, thread="ea")
 
 
 def test_an_approval_message_is_not_reused_to_lift_a_hold(portfolio):

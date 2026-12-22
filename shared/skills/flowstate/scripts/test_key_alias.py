@@ -25,7 +25,7 @@ def store(tmp_path):
 @pytest.fixture
 def run(tmp_path, store):
     env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path), FLOWSTATE_DIR=str(store))
-    for key in ("AGENT_CONDUCTOR_DIR", "PYTHONPATH"):
+    for key in ("AGENT_CONDUCTOR_DIR", "PYTHONPATH", "T3CODE_THREAD_ID"):
         env.pop(key, None)
 
     def call(*args, ok=True):

@@ -371,6 +371,15 @@ def hello_entry(old, session, stamp, fields):
     return entry
 
 
+def settle_launched(data, scope, session, stamp):
+    """Keep the record of an agent-launched Lead that another registration replaces, so its thread does
+    not come back as one nobody launched."""
+    old = data["conductors"].get(scope) or {}
+    for token in t3_tokens(old.get("session")) - t3_tokens(session):
+        if scope in agent_led(data, token):
+            data.setdefault("settled", {})[token] = dict(old, scope=scope, settled=stamp, note="replaced by hello")
+
+
 def who_rows(conductors):
     rows = []
     for repo in sorted(conductors):

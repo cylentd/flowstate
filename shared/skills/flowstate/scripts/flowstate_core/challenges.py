@@ -36,6 +36,14 @@ def lines(row):
             f"Recommended alternative: {row['alternative']}", f"Override cost: {row['override_cost']}"]
 
 
+def decided_commit(item, old, given):
+    """The commit in dispute: the one the item's decision records, else the one given, else as before."""
+    recorded = (item.get("decision") or {}).get("candidate")
+    if recorded and given not in (None, recorded):
+        raise Fail(f"#{item['id']} decides {recorded}, not {given}", EXIT_INVALID_ITEM)
+    return recorded or given or (old or {}).get("candidate")
+
+
 def challenge(data, item, caller, args, stamp):
     """(row, changed). The same candidate and evidence reference is the same challenge, open or settled.
     An Orchestrator challenges its EA, or the user when it has none; the EA challenges the user."""
@@ -44,9 +52,9 @@ def challenge(data, item, caller, args, stamp):
     old = (data.get("challenges") or {}).get(decision_id)
     if old and old["item"] != item["id"]:
         raise Fail(f"decision {decision_id} belongs to #{old['item']}", EXIT_INVALID_ITEM)
-    basis = {"candidate": check_sha(args.candidate) or (old or {}).get("candidate"),  # Left out means unchanged.
+    basis = {"candidate": decided_commit(item, old, check_sha(args.candidate)),
              "evidence_ref": one_line("evidence_ref", args.evidence_ref)}
-    if old and all(old[key] == value for key, value in basis.items()):
+    if old and old["evidence_ref"] == basis["evidence_ref"] and old["candidate"] in (None, basis["candidate"]):
         return old, False
     history = [*old["history"], {k: v for k, v in old.items() if k != "history"}] if old else []
     row = {"id": decision_id, "item": item["id"], "by": caller.token, "status": OPEN, "opened": stamp,
@@ -65,7 +73,7 @@ def override(data, row, item, caller, args, stamp):
     if row["to"] == EA and caller.role == ORCHESTRATOR:
         refuse(f"{caller.token} may not {action}: its Executive Assistant or the user decides")
     words = owner_words(caller, args.owner_quote, args.message, action) if row["to"] == OWNER else {}
-    bind_message(data, words.get("message"), action, False)
+    bind_message(data, words.get("message"), action, True)
     row.update(status=OVERRIDDEN,
                resolved={"at": stamp, "by": caller.token or LOCAL, "reason": args.reason, **words})
     audit(data, caller, f"overrode challenge {row['id']}", row["item"], args.reason, stamp)
