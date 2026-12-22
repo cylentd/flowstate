@@ -15,7 +15,7 @@ played in three.js (both 2026-12).
 | [look.md](look.md) | Rim and key light, colour grade, depth of field, sharpening, encode settings |
 | [sound-sync.md](sound-sync.md) | Mouth timed to voice from loudness; where sound lives in the pipeline |
 | [rigging-weights.md](rigging-weights.md) | Skin weights on auto-rigged meshes: influence caps, seams, pelvis, how to test |
-| [vrm-pipeline.md](vrm-pipeline.md) | Generated mesh to VRM 1.0 in Blender, three-vrm runtime, Mixamo clips, checks |
+| [vrm-pipeline.md](vrm-pipeline.md) | Tripo vs. Direct3D-V3 for character meshes, VRM 1.0 export in Blender, three-vrm runtime, Mixamo clips, checks |
 
 ## Working rules that hold everywhere
 
