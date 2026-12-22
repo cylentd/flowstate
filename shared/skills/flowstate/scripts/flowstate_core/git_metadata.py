@@ -71,13 +71,18 @@ def discover_tree(start):
 
 
 def bound_tree(checkout, expected):
+    found = checkout
     try:
         start = Path(checkout).resolve(strict=True)
-        if start.is_dir() and canonical(discover_tree(start)) == expected:
-            return Path(expected)
+        found = canonical(start)
+        if start.is_dir():
+            found = canonical(discover_tree(start))
+            if found == expected:
+                return Path(expected)
     except (OSError, RuntimeError, ValueError):
         pass
-    raise Fail('worker checkout mismatch; use the checkout verified for this attempt', 2)
+    raise Fail('worker checkout mismatch; use the checkout verified for this attempt\n'
+               f'tree: assigned {expected}, got {found}', 2)
 
 
 def discover_common_dir(cwd):

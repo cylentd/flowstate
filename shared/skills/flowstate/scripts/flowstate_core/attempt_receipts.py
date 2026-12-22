@@ -7,7 +7,7 @@ import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from . import attempt_shortcuts, brief_lint, codex_attempt_usage, fable_grant, git_metadata, play_gate, worker_routing
+from . import attempt_shortcuts, brief_lint, check_in, codex_attempt_usage, fable_grant, git_metadata, play_gate, worker_routing
 from .aliases import canon
 from .conductor_registry import Fail
 from .constants import ATTEMPT_EXPIRY_HOURS, ATTEMPT_REPORT_WIDTH
@@ -194,25 +194,33 @@ def refuse_remote(row):
         raise Fail('remote attempt: the worker uses attempt-remote-check and the PC uses attempt-remote-import', 2)
 
 
+def locate(row, args, expected):
+    """Bind the check-in to its assigned tree, before any Git command runs there."""
+    if row['isolated']:
+        if not args.assigned_checkout:
+            raise Fail(check_in.NEEDS_ASSIGNED, 2)
+        assigned = git_metadata.canonical(args.assigned_checkout)
+        if assigned == expected['tree']:
+            raise Fail(check_in.BASE_AS_WORKTREE, 2)
+        expected['tree'] = assigned
+    return git_metadata.bound_tree(args.checkout, expected['tree']) if row.get(BASELINE_FIELD) is not None else None
+
+
 def check_checkout(row, args):
     refuse_remote(row)
     expected = row['expected'].copy()
-    if row['isolated']:
-        if not args.assigned_checkout:
-            raise Fail('isolated worker requires assigned checkout', 2)
-        assigned = git_metadata.canonical(args.assigned_checkout)
-        if assigned == expected['tree']:
-            raise Fail('isolated worker checkout mismatch', 2)
-        expected['tree'] = assigned
+    try:
+        tree = locate(row, args, expected)
+    except Fail as refusal:
+        raise check_in.with_scope(refusal, expected['scope'], args.scope) from None
     baseline = row.get(BASELINE_FIELD)
     if baseline is not None:
-        tree = git_metadata.bound_tree(args.checkout, expected['tree'])
         local = git_metadata.verify_baseline(baseline, tree, expected)
         if row['isolated'] and local['gitdir'] == expected['repo']:
             raise Fail('isolated worker checkout mismatch: expected a registered Git worktree', 2)
     observed = snapshot(args.checkout, args.scope)
     if expected != observed:
-        raise Fail('worker checkout mismatch; stop before work', 2)
+        raise Fail(check_in.mismatch(expected, observed), 2)
     if row['observed'] and row['observed'] != observed:
         raise Fail('attempt already bound to another checkout', 2)
     if baseline is not None:

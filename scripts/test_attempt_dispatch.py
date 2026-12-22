@@ -100,7 +100,7 @@ def test_failed_worker_check_does_not_write(dispatch):
     result = check(dispatch, scope='beta')
 
     assert (result.returncode, result.stderr.strip()) == (
-        2, 'conductor-ledger: worker checkout mismatch; stop before work')
+        2, 'conductor-ledger: worker checkout mismatch; stop before work\nscope: assigned alpha, got beta')
     assert dispatch[1].read_bytes() == before
 
 
