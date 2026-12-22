@@ -300,9 +300,15 @@ Output from Benchmark mode. Located at `benchmarks/<timestamp>/benchmark.json`.
 - `run_summary`: Statistical aggregates per configuration
   - `with_skill` / `without_skill`: Each contains `pass_rate`, `time_seconds`, `tokens` objects with `mean` and `stddev` fields
   - `delta`: Difference strings like `"+0.50"`, `"+13.0"`, `"+1700"`
+- `reliability` (optional for older reports)
+  - `attempts`: Planned attempts per case and configuration. Only receipts numbered 1 through this value count.
+  - `cases`: Number of planned `eval-*` directories.
+  - `configurations`: Each configuration's `graded` and `expected` receipt counts and the case counts `pass_at_1`, `pass_at_k`, and `pass_all_k`. A unique receipt with positive and consistent assertion totals counts toward coverage. All three case counts are null if coverage is incomplete.
 - `notes`: Freeform observations from the analyzer
 
 **Important:** The viewer reads these field names exactly. Using `config` instead of `configuration`, or putting `pass_rate` at the top level of a run instead of nested under `result`, will cause the viewer to show empty/zero values. Always reference this schema when generating benchmark.json manually.
+
+The repeat-run metrics follow the definitions in the [ECC eval-harness reference](https://github.com/affaan-m/ECC/blob/16726de9670960963ea7e8fac0253f3d23c89a5d/skills/eval-harness/SKILL.md#metrics).
 
 ---
 

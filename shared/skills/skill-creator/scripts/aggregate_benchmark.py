@@ -5,6 +5,7 @@ Aggregate individual run results into benchmark summary statistics.
 Reads grading.json files from run directories and produces:
 - run_summary with mean, stddev, min, max for each metric
 - delta between with_skill and without_skill configurations
+- reliability with receipt coverage and case-level success across planned attempts
 
 Usage:
     python aggregate_benchmark.py <benchmark_dir>
@@ -42,6 +43,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+# Skill benchmarks historically report three attempts per case/configuration.
+DEFAULT_ATTEMPTS = 3
+GRADE_COUNTS = ("passed", "failed", "total")
+
+
 def calculate_stats(values: list[float]) -> dict:
     """Calculate mean, stddev, min, max for a list of values."""
     if not values:
@@ -64,7 +70,7 @@ def calculate_stats(values: list[float]) -> dict:
     }
 
 
-def load_run_results(benchmark_dir: Path) -> dict:
+def load_run_results(benchmark_dir: Path, planned_evals: set[str] | None = None) -> dict:
     """
     Load all run results from a benchmark directory.
 
@@ -84,6 +90,8 @@ def load_run_results(benchmark_dir: Path) -> dict:
     results: dict[str, list] = {}
 
     for eval_idx, eval_dir in enumerate(sorted(search_dir.glob("eval-*"))):
+        if not eval_dir.is_dir():
+            continue
         metadata_path = eval_dir / "eval_metadata.json"
         if metadata_path.exists():
             try:
@@ -96,6 +104,9 @@ def load_run_results(benchmark_dir: Path) -> dict:
                 eval_id = int(eval_dir.name.split("-")[1])
             except ValueError:
                 eval_id = eval_idx
+
+        if planned_evals is not None:
+            planned_evals.add(eval_dir.name)
 
         # Discover config directories dynamically rather than hardcoding names
         for config_dir in sorted(eval_dir.iterdir()):
@@ -117,20 +128,27 @@ def load_run_results(benchmark_dir: Path) -> dict:
                     continue
 
                 try:
-                    with open(grading_file) as f:
+                    with open(grading_file, encoding="utf-8-sig") as f:
                         grading = json.load(f)
-                except json.JSONDecodeError as e:
-                    print(f"Warning: Invalid JSON in {grading_file}: {e}")
+                except (OSError, ValueError) as e:
+                    print(f"Warning: Could not read {grading_file}: {e}")
+                    continue
+                summary = grading.get("summary", {}) if isinstance(grading, dict) else None
+                pass_rate = summary.get("pass_rate", 0.0) if isinstance(summary, dict) else None
+                if type(pass_rate) not in (int, float) or not 0 <= pass_rate <= 1:
+                    print(f"Warning: Invalid grading summary in {grading_file}")
                     continue
 
                 # Extract metrics
                 result = {
+                    "eval_case": eval_dir.name,
+                    "has_grade_counts": all(key in summary for key in GRADE_COUNTS),
                     "eval_id": eval_id,
                     "run_number": run_number,
-                    "pass_rate": grading.get("summary", {}).get("pass_rate", 0.0),
-                    "passed": grading.get("summary", {}).get("passed", 0),
-                    "failed": grading.get("summary", {}).get("failed", 0),
-                    "total": grading.get("summary", {}).get("total", 0),
+                    "pass_rate": pass_rate,
+                    "passed": summary.get("passed", 0),
+                    "failed": summary.get("failed", 0),
+                    "total": summary.get("total", 0),
                 }
 
                 # Extract timing — check grading.json first, then sibling timing.json
@@ -224,11 +242,49 @@ def aggregate_results(results: dict) -> dict:
     return run_summary
 
 
-def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: str = "") -> dict:
+def summarize_reliability(results: dict, eval_cases: set[str], attempts: int) -> dict:
+    """Count whole-case passes only when every planned slot has one valid receipt."""
+    expected = len(eval_cases) * attempts
+    configurations = {}
+    for config, records in results.items():
+        receipts = {}
+        for record in records:
+            attempt = record["run_number"]
+            if not 1 <= attempt <= attempts:
+                continue
+            slot = (record["eval_case"], attempt)
+            passed, failed, total = (record[key] for key in GRADE_COUNTS)
+            valid = (record["has_grade_counts"]
+                     and all(type(count) is int and count >= 0 for count in (passed, failed, total))
+                     and total > 0 and passed + failed == total)
+            receipts[slot] = (failed == 0) if slot not in receipts and valid else None
+
+        graded = sum(value is not None for value in receipts.values())
+        metrics = dict(graded=graded, expected=expected, pass_at_1=None, pass_at_k=None, pass_all_k=None)
+        if expected and graded == expected:
+            by_case = [
+                [receipts[case, attempt] for attempt in range(1, attempts + 1)]
+                for case in eval_cases
+            ]
+            metrics.update(
+                pass_at_1=sum(outcomes[0] for outcomes in by_case),
+                pass_at_k=sum(any(outcomes) for outcomes in by_case),
+                pass_all_k=sum(all(outcomes) for outcomes in by_case),
+            )
+        configurations[config] = metrics
+    return {"attempts": attempts, "cases": len(eval_cases), "configurations": configurations}
+
+
+def generate_benchmark(
+    benchmark_dir: Path, skill_name: str = "", skill_path: str = "", *, attempts: int = DEFAULT_ATTEMPTS
+) -> dict:
     """
     Generate complete benchmark.json from run results.
     """
-    results = load_run_results(benchmark_dir)
+    if type(attempts) is not int or attempts < 1:
+        raise ValueError("attempts must be a positive integer")
+    planned_evals = set()
+    results = load_run_results(benchmark_dir, planned_evals)
     run_summary = aggregate_results(results)
 
     # Build runs array for benchmark.json
@@ -268,10 +324,11 @@ def generate_benchmark(benchmark_dir: Path, skill_name: str = "", skill_path: st
             "analyzer_model": "<model-name>",
             "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "evals_run": eval_ids,
-            "runs_per_configuration": 3
+            "runs_per_configuration": attempts,
         },
         "runs": runs,
         "run_summary": run_summary,
+        "reliability": summarize_reliability(results, planned_evals, attempts),
         "notes": []  # To be filled by analyzer
     }
 
@@ -322,6 +379,21 @@ def generate_markdown(benchmark: dict) -> str:
     b_tokens = b_summary.get("tokens", {})
     lines.append(f"| Tokens | {a_tokens.get('mean', 0):.0f} ± {a_tokens.get('stddev', 0):.0f} | {b_tokens.get('mean', 0):.0f} ± {b_tokens.get('stddev', 0):.0f} | {delta.get('tokens', '—')} |")
 
+    reliability = benchmark.get("reliability")
+    if reliability and reliability["configurations"]:
+        attempts, cases = reliability["attempts"], reliability["cases"]
+        lines.extend([
+            "", "## Repeat-run reliability", "",
+            f"| Configuration | Graded receipts | Pass@1 | Pass@{attempts} (any) | Pass^{attempts} (all) |",
+            "| --- | ---: | ---: | ---: | ---: |",
+        ])
+        for config, metrics in reliability["configurations"].items():
+            label = config.replace("_", " ").title().replace("|", r"\|")
+            coverage = f"{metrics['graded']}/{metrics['expected']}"
+            scores = [metrics[key] for key in ("pass_at_1", "pass_at_k", "pass_all_k")]
+            cells = " | ".join("Incomplete" if score is None else f"{score}/{cases}" for score in scores)
+            lines.append(f"| {label} | {coverage} | {cells} |")
+
     # Notes section
     if benchmark.get("notes"):
         lines.extend([
@@ -355,32 +427,38 @@ def main():
         help="Path to the skill being benchmarked"
     )
     parser.add_argument(
+        "--attempts", type=int, default=DEFAULT_ATTEMPTS,
+        help=f"Planned attempts per eval and configuration (default: {DEFAULT_ATTEMPTS})",
+    )
+    parser.add_argument(
         "--output", "-o",
         type=Path,
         help="Output path for benchmark.json (default: <benchmark_dir>/benchmark.json)"
     )
 
     args = parser.parse_args()
+    if args.attempts < 1:
+        parser.error("--attempts must be a positive integer")
 
     if not args.benchmark_dir.exists():
         print(f"Directory not found: {args.benchmark_dir}")
         sys.exit(1)
 
     # Generate benchmark
-    benchmark = generate_benchmark(args.benchmark_dir, args.skill_name, args.skill_path)
+    benchmark = generate_benchmark(args.benchmark_dir, args.skill_name, args.skill_path, attempts=args.attempts)
 
     # Determine output paths
     output_json = args.output or (args.benchmark_dir / "benchmark.json")
     output_md = output_json.with_suffix(".md")
 
     # Write benchmark.json
-    with open(output_json, "w") as f:
+    with open(output_json, "w", encoding="utf-8") as f:
         json.dump(benchmark, f, indent=2)
     print(f"Generated: {output_json}")
 
     # Write benchmark.md
     markdown = generate_markdown(benchmark)
-    with open(output_md, "w") as f:
+    with open(output_md, "w", encoding="utf-8") as f:
         f.write(markdown)
     print(f"Generated: {output_md}")
 
@@ -393,7 +471,11 @@ def main():
     for config in configs:
         pr = run_summary[config]["pass_rate"]["mean"]
         label = config.replace("_", " ").title()
-        print(f"  {label}: {pr*100:.1f}% pass rate")
+        metrics = benchmark["reliability"]["configurations"][config]
+        coverage = f"{metrics['graded']}/{metrics['expected']} graded receipts"
+        if metrics["pass_at_1"] is None:
+            coverage += " (reliability incomplete)"
+        print(f"  {label}: {pr*100:.1f}% assertion pass rate, {coverage}")
     print(f"  Delta:         {delta.get('pass_rate', '—')}")
 
 
