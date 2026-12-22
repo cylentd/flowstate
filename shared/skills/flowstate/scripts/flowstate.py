@@ -103,7 +103,7 @@ def cmd_add(args):
                 return
         new_id = max((i["id"] for i in data["items"]), default=0) + 1
         level_edits = ledger_levels.changes(args, data, {"id": new_id})
-        play_gate.check_start(data, {"id": new_id}, level_edits, args.state)
+        play_gate.check_start(data, {"id": new_id, "repo": args.repo}, level_edits, args.state)
         stamp = now()
         data["items"].append({
             "id": new_id,
@@ -145,7 +145,7 @@ def cmd_ask(args):
     with locked():
         data = load()
         item = find_item(data, args.id)
-        decision = owner_relay.ask_decision(item, args)
+        decision = owner_relay.ask_decision(data, item, args)
         options = owner_relay.ask_options(decision, options)
         check_ask(item["title"], options, labels.values())
         stamp = now()

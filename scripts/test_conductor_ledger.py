@@ -14,6 +14,7 @@ SCRIPT = Path(__file__).with_name("conductor-ledger.py")
 
 def _env(tmp_path):
     env = dict(os.environ)
+    env.pop("T3CODE_THREAD_ID", None)  # These commands run as the user's own terminal.
     env["AGENT_CONDUCTOR_DIR"] = str(tmp_path)
     home = tmp_path / "home"  # #1499: a test that writes this folder runs with its own user config
     if home.is_dir():

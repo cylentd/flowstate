@@ -123,7 +123,7 @@ def authorize_answer(data, item, scope, via, caller):
     if hard and via not in OWNER_CHANNELS:
         refuse(f"#{item['id']} is an owner-hard-gate ({item['decision']['kind']}): only the user answers it; {fix}")
     if via in OWNER_CHANNELS:
-        if caller.role != LOCAL and (hard or caller.role != UNREGISTERED):
+        if caller.role != LOCAL:
             refuse(f"{caller.token} ({caller.role}) may not {action}: that label means the user typed it there; {fix}")
     elif via == EA:
         require_manager(data, caller, scope, action, (EA,))
@@ -131,6 +131,25 @@ def authorize_answer(data, item, scope, via, caller):
             refuse(f"#{item['id']} is not marked ea-steerable, so the Executive Assistant may not decide it; {fix}")
     elif not owns_as_user_lead(data, caller, scope):
         require_manager(data, caller, scope, action, (LOCAL, ORCHESTRATOR))
+
+
+def authorize_ask(data, item, scope, caller):
+    """Only the item's own Lead or its managers may replace a decision already recorded on it."""
+    owner = caller.role == LEAD and caller.token in session_tokens(data["conductors"].get(scope))
+    if item.get("decision") and not owner:
+        require_manager(data, caller, scope, f"change the decision on #{item['id']}")
+
+
+def bind_message(data, message, item, decision, hard):
+    """One message from the user settles one hard gate: the same item, kind and commit every time."""
+    use = {"item": item["id"], "kind": decision.get("kind"), "candidate": decision.get("candidate"), "hard": hard}
+    uses = data.setdefault("owner_messages", {}).setdefault(message.strip(), [])
+    other = next((old for old in uses if old != use and (hard or old["hard"])), None)
+    if other:
+        refuse(f"message {message.strip()} already answered #{other['item']} ({other['kind'] or 'unclassified'}, "
+               f"{other['candidate'] or 'no commit'}); ask the user again for #{item['id']}")
+    if use not in uses:
+        uses.append(use)
 
 
 def authorize_launch(caller, by_token):

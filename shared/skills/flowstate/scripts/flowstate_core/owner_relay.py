@@ -10,7 +10,7 @@ import re
 from .aliases import canon
 from .authority import (
     DECISION_KINDS, EA, LOCAL, OPERATIONAL, ORCHESTRATOR, OWNER_CHANNELS, OWNER_HARD_GATE, audit, authorize_answer,
-    decision_class, identify, owner_words, refuse, require_manager)
+    authorize_ask, bind_message, decision_class, identify, owner_words, refuse, require_manager)
 from .conductor_registry import Fail
 from .constants import EXIT_ALREADY_ANSWERED, EXIT_INVALID_ITEM
 
@@ -34,8 +34,9 @@ def add_ask_args(parser):
     parser.add_argument("--candidate", help="full SHA of the commit being decided")
 
 
-def ask_decision(item, args):
+def ask_decision(data, item, args):
     """The decision record a new ask stores, or None. An open hard gate cannot be asked again as less."""
+    authorize_ask(data, item, canon(data, item["repo"]), identify(data))
     kind, candidate = args.decision, check_sha(args.candidate)
     if DECISION_KINDS.get(kind) == OPERATIONAL:
         raise Fail(f"{kind} is decided by the Lead or Orchestrator: record it with `set {item['id']} --note`, "
@@ -94,6 +95,7 @@ def relay(data, item, caller, args, stamp):
     if candidate != decision.get("candidate"):
         raise Fail(f"#{item['id']} asks about candidate {decision.get('candidate') or 'none'}, not "
                    f"{candidate or 'none'}; ask again for the new commit", EXIT_INVALID_ITEM)
+    bind_message(data, args.message, item, decision, decision_class(item) == OWNER_HARD_GATE)
     store_answer(item, args.quote, RELAYED, stamp)
     item["owner_relay"] = {**words, "verdict": args.verdict, "by": caller.token, "kind": decision.get("kind"),
                            "candidate": candidate, "asked_at": item.get("asked_at"), "recorded": stamp}

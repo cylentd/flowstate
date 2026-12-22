@@ -57,9 +57,17 @@ def scope_project(entry):
         return None
 
 
+def live_orchestrator(data, project, but=None):
+    """The live Orchestrator bound to this project, other than `but`, or None."""
+    return next((token for token, entry in (data.get("coordinators") or {}).items()
+                 if token != but and entry.get("project_binding") == project and not is_stale(entry.get("seen"))), None)
+
+
 def bind_project(data, orchestrator, project):
     """Fix an Orchestrator to one project, along with the scopes already bound to it."""
     entry = data["coordinators"][orchestrator]
+    if other := live_orchestrator(data, project, orchestrator):
+        raise Fail(f"{other} is the live Orchestrator of project {project}; rotate it or let it go stale first", 2)
     held = [key for key in data["conductors"] if bound_coordinator(data, key, allow_unbound=False) == orchestrator]
     for scope in held:
         found = scope_project(data["conductors"][scope])

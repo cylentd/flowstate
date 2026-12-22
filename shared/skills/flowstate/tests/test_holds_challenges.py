@@ -33,6 +33,12 @@ def test_a_hold_stops_self_pull_and_starts_until_it_is_lifted(ready, tier, targe
     assert ready("idle-check").code == IDLE
 
 
+def test_a_held_scope_takes_no_new_running_item(ready):
+    hold = place(ready, "--repo", "app", *OWNER)
+    added = ready("add", "--repo", "app", "--title", "Sneak in", "--state", "running", thread="lead")
+    assert (added.code, hold in added.err) == (2, True)
+
+
 def test_an_operational_hold_always_expires(ready):
     hold = place(ready, "--repo", "app", *OPERATIONAL)
     assert ready.data()["holds"][hold]["until"]
@@ -110,6 +116,14 @@ def test_migration_previews_without_writing_then_keeps_every_owner_constraint(le
                          "item:2": "owner-constraint", "item:3": "operational"}
 
 
+@pytest.mark.parametrize("flags", [{"held": "quota", "hold": "Owner: do not start"}, {"held": "quota", "paused": True}])
+def test_migration_keeps_an_owner_constraint_beside_a_capacity_flag(portfolio, flags):  # noqa: F811
+    portfolio.edit(lambda data: data["conductors"]["app"].update(flags))
+    placed, = json.loads(portfolio.ok("holds-migrate", "--apply", thread="orch"))
+    assert (placed["tier"], placed["until"]) == ("owner-constraint", None)
+    assert all(text in placed["reason"] for text in flags.values() if isinstance(text, str))
+
+
 def test_migration_runs_once_and_leaves_one_record_deciding(legacy):
     assert len(json.loads(legacy.ok("holds-migrate", "--apply", thread="orch"))) == 4
     assert json.loads(legacy.ok("holds-migrate", "--apply", thread="orch")) == []
@@ -149,6 +163,13 @@ def test_an_override_settles_in_one_round_and_only_new_evidence_or_commit_reopen
     assert (row["status"], len(row["history"])) == ("open", 1)
 
 
+def test_leaving_out_the_commit_does_not_reopen_a_settled_challenge(ready):
+    ready.ok(*challenge(ready.ready), thread="orch")
+    ready.ok("override", "d1", "--reason", "Ship date wins", thread="ea")
+    without_commit = challenge(ready.ready)[:-2]
+    assert "already override-confirmed" in ready.ok(*without_commit, thread="orch")
+
+
 def test_a_challenge_to_the_user_needs_the_users_words(ready):
     ready.ok(*challenge(ready.ready), thread="ea")
     ready.refused("override", "d1", "--reason", "Decided", thread="ea")
@@ -166,3 +187,8 @@ def test_an_override_never_approves_a_hard_gate(portfolio):  # noqa: F811
 def test_a_challenge_field_is_one_line(ready):
     done = ready(*challenge(ready.ready, conflict="one\ntwo"), thread="orch")
     assert done.code == 2 and "--conflict must be one line" in done.err
+
+
+def test_a_decision_id_is_one_line(ready):
+    done = ready(*(("d1\nmore" if arg == "d1" else arg) for arg in challenge(ready.ready)), thread="orch")
+    assert done.code == 2 and "--decision-id must be one line" in done.err

@@ -225,7 +225,9 @@ def coordinator_store(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("extra_flags", "expected_rotate"), [([], True), (["--rotate"], True), (["--no-rotate"], False)])
-def test_launch_opts_leads_into_rotate_by_default(coordinator_store, tmp_path, capsys, extra_flags, expected_rotate):
+def test_launch_opts_leads_into_rotate_by_default(coordinator_store, tmp_path, capsys, monkeypatch, extra_flags,
+                                                  expected_rotate):
+    monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)
     code = main(["launch", "--by", "t3:coord", "--to", OLD, "--repo", SCOPE,
                  "--path", str(tmp_path), "--note", "start standing lead", *extra_flags])
     assert code == 0, capsys.readouterr().err

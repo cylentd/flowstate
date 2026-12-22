@@ -13,7 +13,7 @@ from .authority import authorize_launch, identify
 from .conductor_registry import (
     Fail, bind_scope, chain_root, coordinator_for, launch, lead_for, register_coordinator, settle_lines,
     thread_settled)
-from .executive import bind_project, report_to
+from .executive import bind_project, report_to, scope_project
 from .scope_conformance import emit_registration_warnings
 from .self_pull import answer_lines
 from .store import project_identity
@@ -21,11 +21,15 @@ from .store import project_identity
 NO_LEAD_HINT = 'send the report to the thread that dispatched you, or have the Orchestrator launch a Lead'
 
 
-def require_project_path(data, by_token, path):
-    """A project-bound Orchestrator launches Leads only in its own repository."""
+def require_project_path(data, by_token, scope, path=None):
+    """A project-bound Orchestrator takes a scope only when its folder is in that project. A scope that
+    names a project is checked by that name instead."""
     project = (data.get("coordinators") or {}).get(by_token, {}).get("project_binding")
-    if project and path and project_identity(path) != project:
-        raise Fail(f"{path} is not in {by_token}'s project {project}", 2)
+    entry = data["conductors"].get(scope) or {}
+    if not project or (entry.get("project_binding") and not path):
+        return
+    if (project_identity(path) if path else scope_project(entry)) not in (None, project):
+        raise Fail(f"{path or entry['path']} is not in {by_token}'s project {project}", 2)
 
 
 def register(sub, locked, load, save, now):
@@ -41,6 +45,7 @@ def register(sub, locked, load, save, now):
                 scope = canon(data, key)
                 if scope not in data['conductors']:
                     raise Fail(f'{scope} has no Lead registration', 2)
+                require_project_path(data, token, scope)
                 bind_scope(data, scope, token)
             save(data)
 
@@ -48,7 +53,7 @@ def register(sub, locked, load, save, now):
         with locked():
             data = load()
             authorize_launch(identify(data), args.by)
-            require_project_path(data, args.by, args.path)
+            require_project_path(data, args.by, canon(data, args.repo), args.path)
             old_session = (data["conductors"].get(canon(data, args.repo)) or {}).get("session")
             scope = launch(data, args.by, args.to, canon(data, args.repo), args.note, now(),
                            args.path, args.replace, args.rotate)

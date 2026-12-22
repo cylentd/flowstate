@@ -102,7 +102,7 @@ def t3_tokens(session):
 
 def live_scope(data, token):
     """The scope whose live registration holds this t3:<id> token, or None."""
-    for scope, entry in data["conductors"].items():
+    for scope, entry in (data.get("conductors") or {}).items():
         if token in session_tokens(entry):
             return scope
 
@@ -166,6 +166,9 @@ def register_coordinator(data, session, stamp):
     if token in (data.get("executives") or {}):
         raise Fail(f"{token} is the Executive Assistant; an Orchestrator needs its own thread", 2)
     registry = data.setdefault("coordinators", {})
+    scope = live_scope(data, token)
+    if scope and token not in registry and data["conductors"][scope].get("root") != ROOT_MARK:
+        raise Fail(f"{token} is the Lead of {scope}; an Orchestrator needs its own thread", 2)
     registry.setdefault(token, {
         "root": ROOT_MARK, "registered": stamp, "role": ORCHESTRATOR,
         "root_provenance": {"via": "/flowstate", "token": token},
@@ -222,9 +225,11 @@ def projects_conflict(left, right):
 
 
 def require_same_project(data, scope, token):
-    entry, owner = data["conductors"].get(scope), data["coordinators"][token]
-    if projects_conflict(entry, owner):
-        raise Fail(f"{scope} belongs to project {entry['project_binding']}, not {owner['project_binding']}", 2)
+    """A scope bound to a project moves only to an Orchestrator bound to that same project."""
+    project = (data["conductors"].get(scope) or {}).get("project_binding")
+    mine = data["coordinators"][token].get("project_binding")
+    if project and project != mine:
+        raise Fail(f"{scope} belongs to project {project}, not {mine or 'an Orchestrator that names none'}", 2)
 
 
 def bind_scope(data, scope, token):

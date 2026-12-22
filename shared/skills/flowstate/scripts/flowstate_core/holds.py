@@ -117,6 +117,17 @@ def prose_tier(text):
     return OPERATIONAL if OPERATIONAL_PROSE.search(text) and not OWNER_PROSE.search(text) else OWNER_CONSTRAINT
 
 
+def legacy_parts(record, source, note):
+    """(tier, reason) from every flag on a record and its note. One part that is not plainly about
+    capacity makes the whole hold the user's."""
+    flags = [record[name] for name in LEGACY_FLAGS if record.get(name)]
+    parts = [flag if isinstance(flag, str) else f"{source} was marked held" for flag in flags]
+    parts += [note] if HOLD_PROSE.search(note) else []
+    text = " ".join(" ".join([*parts, "" if note in parts else note]).split())
+    operational = all(prose_tier(part) == OPERATIONAL for part in [*parts, text])
+    return OPERATIONAL if operational else OWNER_CONSTRAINT, text
+
+
 def legacy_holds(data):
     """(record, new hold fields) for each hold kept as a flag or as prose in an open item's note. Prose is
     migrated once; a flag set again later is a new hold."""
@@ -125,13 +136,12 @@ def legacy_holds(data):
     records += [(f"item:{i['id']}", i["repo"], i["id"], i) for i in data["items"] if i.get("state") not in CLOSED]
     found = []
     for source, scope, item_id, record in records:
-        flag = next((name for name in LEGACY_FLAGS if record.get(name)), None)
+        flagged = any(record.get(name) for name in LEGACY_FLAGS)
         note = str(record.get("note") or "") if item_id is not None else ""
-        if not flag and (source in known or not HOLD_PROSE.search(note)):
+        if not flagged and (source in known or not HOLD_PROSE.search(note)):
             continue
-        stated = record[flag] if flag and isinstance(record[flag], str) else ""
-        text = " ".join(f"{stated} {note}".split()) or f"{source} was marked {flag}"
-        found.append((record, dict(source=source, scope=scope, item=item_id, tier=prose_tier(text), reason=text,
+        tier, text = legacy_parts(record, source, note)
+        found.append((record, dict(source=source, scope=scope, item=item_id, tier=tier, reason=text,
                                    evidence=f"migrated from {source}")))
     return found
 

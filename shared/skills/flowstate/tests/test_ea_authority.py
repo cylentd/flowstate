@@ -83,6 +83,41 @@ def test_an_orchestrator_cannot_take_or_launch_into_another_project(portfolio):
     assert "belongs to project" in taken.err and "is not in t3:orch's project" in launched.err
 
 
+def test_an_agent_launched_lead_cannot_make_itself_an_orchestrator(portfolio):
+    before = portfolio.path.read_bytes()
+    done = portfolio("orchestrator", "--session", "Lead t3:lead", "--repo", "app", thread="lead")
+    assert (done.code, "is the Lead of app" in done.err) == (2, True)
+    assert portfolio.path.read_bytes() == before
+
+
+TAKEOVERS = {
+    "bind": ("orchestrator", "--session", "New t3:new", "--repo", "other"),
+    "launch": ("launch", "--by", "t3:new", "--to", "t3:new-lead", "--repo", "other", "--replace", "--note", "n"),
+}
+
+
+@pytest.mark.parametrize("command", sorted(TAKEOVERS))
+def test_an_orchestrator_that_names_no_project_cannot_take_a_projects_scope(portfolio, command):
+    portfolio.ok("orchestrator", "--session", "New t3:new", thread="new")
+    done = portfolio(*TAKEOVERS[command], thread="new")
+    assert (done.code, "belongs to project" in done.err) == (2, True)
+
+
+def test_a_project_has_one_live_orchestrator(portfolio):
+    second = ("orchestrator", "--session", "New t3:new", "--path", portfolio.roots["app"])
+    done = portfolio(*second, thread="new")
+    assert (done.code, "t3:orch is the live Orchestrator" in done.err) == (2, True)
+    portfolio.edit(lambda data: data["coordinators"]["t3:orch"].update(seen=STALE))
+    portfolio.ok(*second, thread="new")
+
+
+def test_a_scope_with_no_binding_is_still_placed_by_its_folder(portfolio):
+    portfolio.edit(lambda data: data["conductors"]["other"].pop("project_binding"))
+    done = portfolio("launch", "--by", "t3:orch", "--to", "t3:new", "--repo", "other", "--replace", "--note", "n",
+                     thread="orch")
+    assert (done.code, "is not in t3:orch's project" in done.err) == (2, True)
+
+
 # ---- privileged commands -------------------------------------------------------------------------
 
 PRIVILEGED = {
@@ -159,6 +194,19 @@ def test_an_open_hard_gate_cannot_be_asked_again_as_a_weaker_kind(portfolio, wea
     portfolio.refused("ask", item, "--question", "Which one?", *weaker, thread=thread)
 
 
+@pytest.mark.parametrize("thread", ["rogue", "stranger", "nobody"])
+def test_an_unrelated_thread_cannot_change_a_recorded_decision(portfolio, thread):
+    item = portfolio.ask(*RELEASE)
+    line = f"ask {item} --question ship --decision prod-release --candidate {OTHER_SHA}"
+    assert portfolio("batch", line, thread=thread).code != 0
+    assert portfolio.item(item)["decision"]["candidate"] == SHA
+
+
+@pytest.mark.parametrize("via", ["page", "terminal", "discord"])
+def test_no_t3_thread_answers_as_the_user_even_when_unregistered(portfolio, via):
+    portfolio.refused("answer", portfolio.ask(*STEER), "--text", "ok", "--via", via, thread="nobody")
+
+
 def test_an_operational_decision_is_never_parked(portfolio):
     item = portfolio.ok("add", "--repo", "app", "--title", "Pick a parser")
     done = portfolio("ask", item, "--question", "Which?", "--decision", "engineering", thread="lead")
@@ -195,6 +243,15 @@ def test_a_new_candidate_invalidates_an_earlier_approval(portfolio):
                  thread="lead")
     assert (approval(portfolio, item), approval(portfolio, item, OTHER_SHA)) == (UNAUTHORIZED, UNAUTHORIZED)
     assert portfolio(*relay(item), thread="ea").code == 2
+
+
+def test_one_owner_message_approves_one_commit_of_one_item(portfolio):
+    item, second = portfolio.ask(*RELEASE), portfolio.ask(*RELEASE)
+    portfolio.ok(*relay(item), thread="ea")
+    portfolio.ok("ask", item, "--question", "Now this one?", "--decision", "prod-release", "--candidate", OTHER_SHA,
+                 thread="lead")
+    assert "msg-1" in portfolio.refused(*relay(item, candidate=OTHER_SHA), thread="ea")
+    assert "msg-1" in portfolio.refused(*relay(second), thread="ea")
 
 
 def test_a_relayed_rejection_is_not_an_approval(portfolio):

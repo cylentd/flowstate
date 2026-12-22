@@ -40,17 +40,19 @@ def challenge(data, item, caller, args, stamp):
     """(row, changed). The same candidate and evidence reference is the same challenge, open or settled.
     An Orchestrator challenges its EA, or the user when it has none; the EA challenges the user."""
     require_manager(data, caller, canon(data, item["repo"]), f"challenge {args.decision_id}", (ORCHESTRATOR, EA))
-    basis = {"candidate": check_sha(args.candidate), "evidence_ref": one_line("evidence_ref", args.evidence_ref)}
-    old = (data.get("challenges") or {}).get(args.decision_id)
+    decision_id = one_line("decision_id", args.decision_id)
+    old = (data.get("challenges") or {}).get(decision_id)
     if old and old["item"] != item["id"]:
-        raise Fail(f"decision {args.decision_id} belongs to #{old['item']}", EXIT_INVALID_ITEM)
+        raise Fail(f"decision {decision_id} belongs to #{old['item']}", EXIT_INVALID_ITEM)
+    basis = {"candidate": check_sha(args.candidate) or (old or {}).get("candidate"),  # Left out means unchanged.
+             "evidence_ref": one_line("evidence_ref", args.evidence_ref)}
     if old and all(old[key] == value for key, value in basis.items()):
         return old, False
     history = [*old["history"], {k: v for k, v in old.items() if k != "history"}] if old else []
-    row = {"id": args.decision_id, "item": item["id"], "by": caller.token, "status": OPEN, "opened": stamp,
+    row = {"id": decision_id, "item": item["id"], "by": caller.token, "status": OPEN, "opened": stamp,
            "to": EA if caller.role == ORCHESTRATOR and caller.entry.get("reports_to") else OWNER, **basis,
            **{field: one_line(field, getattr(args, field)) for field in FIELDS}, "history": history}
-    data.setdefault("challenges", {})[args.decision_id] = row
+    data.setdefault("challenges", {})[decision_id] = row
     return row, True
 
 
