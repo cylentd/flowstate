@@ -19,6 +19,25 @@ Verified: 2026-12-03. Keep simulation state and rules pure inside `core/` (deter
 | [goldfire/howler.js](https://github.com/goldfire/howler.js) | Cross-browser Web Audio API wrapper with audio sprites | Reliable sound effects, spatial audio, and mobile unlock handling |
 | [greensock/gsap](https://github.com/greensock/GSAP) | Tweening and timeline choreography | UI transitions, hit-stop, camera punch, and card/HUD game feel |
 
+## Fluid sprite motion
+
+[Kuuki0318’s demo thread](https://www.reddit.com/r/aigamedev/comments/1yqygqp/i_was_just_vibecoding_all_day_and_it_ended_up/) (read 2026-12-22) describes pixel artwork with a 3D rig. The author chose separate references for the look and the action, and named Alabaster Dawn as a main influence. The thread leaves the sprite angles and rendering method open.
+
+### What to watch in the clip
+
+- **00:02.6–00:02.9** The runner reverses direction. Her ponytail streams left, then right, making the turn readable even at a small scale.
+- **00:05.8–00:06.4** A pink arc sweeps up from near the ground. It clears around 00:06.2, revealing the next pose before the second arc appears. Leave a gap between trails so the player can see the change of stance.
+- **00:21.3–00:21.9** The fighter dashes left. A pale copy of the starting pose breaks into dots and disappears by 00:21.7. The fighter then dashes right. The solid figure always marks the current position.
+
+### Try one move
+
+1. Pick one short action. From the art reference, sketch the silhouette at game size. From the movement reference, mark when the character prepares, makes contact and settles. Record which part stops last.
+2. Try those beats on the current character first. For a landing, plant the feet at contact, let the body dip, then finish the wing fold or ear swing. See [motion and follow-through](3d/motion.md).
+3. If turns still look stiff, try driving the parts from a skeleton. Project the joints into screen space and choose a directional drawing for each part. Hold the previous drawing through small reversals near an angle boundary to prevent flicker. Check which arm should pass behind the torso.
+4. Compare the same input at normal speed and game size. Check that the landing reads clearly with effects off. Step through contact to catch foot slip, face changes or a one-frame pop in the outline.
+
+For loose fabric, a commenter linked [Sprite Fusion’s Pixel Cloth](https://www.spritefusion.com/game-dev-atlas/pixel-art/pixel-cloth). Pin a small grid to the shoulders, let the hem trail the turn and sample the sprite with nearest-neighbor filtering. Try this separately so you can tell what the body motion contributes.
+
 ## Assets, procedural content, VFX, and navigation
 
 Verified: 2026-12-16.
