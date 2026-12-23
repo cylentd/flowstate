@@ -22,7 +22,8 @@ ITEM_FIELDS = ("title", "note", "question", "answer", "branch", "goal", "owner",
                "updated", "asked_at", "started", "landed_at", "answered_at")
 SUMMARY_FIELDS = ("question", "why", "cost")
 ATTEMPT_FIELDS = ("task", "stage", "kind", "model", "provider", "started", "delivered", "branch", "outcome_note")
-OTHER_FIELDS = ("scope_key", "scope_title", "session", "seen", "decision_title")
+OTHER_FIELDS = ("scope_key", "scope_title", "session", "seen", "decision_title", "environment", "machine_label",
+                "rotation_id", "wake_task")
 
 
 def secret(place, field):
@@ -42,6 +43,7 @@ def poisoned(item_id, state, **keep):
     return {**row, "id": item_id, "state": state, **keep}
 
 
+@pytest.fixture(scope="module")
 def ledger_payload():
     attempt = {field: secret("attempt", field) for field in ATTEMPT_FIELDS}
     scoped = {"scope": secret("other", "scope_key"), "tree": secret("attempt", "branch")}
@@ -52,30 +54,49 @@ def ledger_payload():
              poisoned(7, "needs-david", repo="calendar", answer="", answered_at=None, updated=STAMP,
                       title=secret("other", "decision_title"))]
     lead = {"session": secret("other", "session"), "seen": secret("other", "seen")}
-    return {"items": items, "attempts": {"a": open_attempt, "b": {**open_attempt, "delivered": attempt["delivered"]}},
+    remote = {**open_attempt, "remote": {"assignment": {"environment": secret("other", "environment")}}}
+    rotation = {"scope": secret("other", "scope_key"), "old": secret("other", "session"),
+                "id": secret("other", "rotation_id"), "wake_task": secret("other", "wake_task")}
+    return {"items": items, "lead_rotations": {"r": rotation},
+            "attempts": {"a": open_attempt, "b": {**open_attempt, "delivered": attempt["delivered"]}, "c": remote},
             "conductors": {"calendar": lead, secret("other", "scope_key"): lead, secret("item", "repo"): lead}}
 
 
 @pytest.fixture(scope="module")
-def published(tmp_path_factory):
-    """Every dashboard data file for one poisoned ledger, as one string."""
+def home(tmp_path_factory, ledger_payload):
+    """A home folder holding one poisoned ledger and the configs that name it."""
     home = tmp_path_factory.mktemp("home")
     (home / "store").mkdir()
     (home / "Projects").mkdir()
     (home / "Github" / "fieldnotes").mkdir(parents=True)
     config = {"scopes": {"calendar": {"title": secret("other", "scope_title")}}}
     (home / "Github" / "fieldnotes" / "flowstate.json").write_text(json.dumps(config), encoding="utf-8")
-    (home / "store" / "ledger.json").write_text(json.dumps(ledger_payload()), encoding="utf-8")
+    (home / "store" / "ledger.json").write_text(json.dumps(ledger_payload), encoding="utf-8")
     (home / ".flowstate").mkdir()
+    labels = {"machine_labels": {secret("other", "environment"): secret("other", "machine_label")}}
+    (home / ".flowstate" / "config.json").write_text(json.dumps(labels), encoding="utf-8")
     (home / ".flowstate" / "public-repos.json").write_text('["fieldnotes"]', encoding="utf-8")
-    sent = []
+    return home
+
+
+@pytest.fixture(scope="module")
+def redirected(home):
+    """A patcher pointing the API at the poisoned home; whoever takes it undoes it once it has read."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("AGENT_CONDUCTOR_DIR", str(home / "store"))
         patch.setenv("HOME", str(home))
         patch.setattr(looks_api, "HOME_DIR", str(home))
-        patch.setattr(looks_api, "send_json", lambda handler, status, body: sent.append(body))
-        for route in ROUTES:
-            looks_api.handle(SimpleNamespace(path=route, headers={"Host": "localhost"}), "GET")
+        yield patch
+
+
+@pytest.fixture(scope="module")
+def published(redirected):
+    """Every dashboard data file for one poisoned ledger, as one string."""
+    sent = []
+    redirected.setattr(looks_api, "send_json", lambda handler, status, body: sent.append(body))
+    for route in ROUTES:
+        looks_api.handle(SimpleNamespace(path=route, headers={"Host": "localhost"}), "GET")
+    redirected.undo()
     return json.dumps(sent).casefold()
 
 

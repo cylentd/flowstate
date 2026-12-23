@@ -137,13 +137,116 @@ def test_a_repo_with_nothing_open_and_no_lead_stays_off_the_view(home):
 _OPEN_ATTEMPT = {"task": "55", "kind": "build", "expected": {"scope": "brawl"}, "delivered": None, "outcome": "open"}
 
 
+def put_ledger(home, **over):
+    ledger = {"items": [item(55, "brawl", "running")], "conductors": {}, "attempts": {}, **over}
+    (home / "store" / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+
+
+def workers():
+    return keys_of(looks_status.build_status(NOW))["game"]["workers"]
+
+
 def test_AC_1436_1_an_open_attempt_is_a_worker_with_a_number_stage_and_start(home):
-    attempts = {"a": {**_OPEN_ATTEMPT, "started": stamp(1)}, "b": {**_OPEN_ATTEMPT, "delivered": stamp(0)}}
-    (home / "store" / "ledger.json").write_text(json.dumps(
-        {"items": [item(55, "brawl", "running")], "conductors": {}, "attempts": attempts}), encoding="utf-8")
+    put_ledger(home, attempts={"a": {**_OPEN_ATTEMPT, "started": stamp(1)}})
     started = int((NOW - timedelta(hours=1)).timestamp())
-    assert keys_of(looks_status.build_status(NOW))["game"]["workers"] == [
-        {"task": 55, "stage": "build", "started": started}]
+    assert workers() == [{"task": 55, "stage": "build", "started": started}]
+
+
+def test_a_delivered_attempt_that_is_still_open_stays_a_worker(home):
+    put_ledger(home, attempts={"b": {**_OPEN_ATTEMPT, "started": stamp(1), "delivered": stamp(0)}})
+    assert [(w["task"], w["delivered"]) for w in workers()] == [(55, True)]
+
+
+def test_a_closed_attempt_is_not_a_worker(home):
+    put_ledger(home, attempts={"a": {**_OPEN_ATTEMPT, "delivered": stamp(0), "outcome": "accepted"}})
+    assert workers() == []
+
+
+MAC_ENV = "env-mac"
+
+
+@pytest.fixture()
+def machine_map(home):
+    labels = {MAC_ENV: "Mac", "env-odd": "a-hostname.local"}
+    (home / ".flowstate" / "config.json").write_text(json.dumps({"machine_labels": labels}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("record", [{"remote": {"assignment": {"environment": MAC_ENV}}},
+                                    {"observed": {"scope": "brawl", "environment": MAC_ENV}}])
+def test_a_worker_names_the_machine_its_recorded_environment_maps_to(home, machine_map, record):
+    put_ledger(home, attempts={"a": {**_OPEN_ATTEMPT, **record}})
+    assert [w["machine"] for w in workers()] == ["Mac"]
+
+
+@pytest.mark.parametrize("environment", ["env-never-mapped", "env-odd"])
+def test_an_unmapped_or_unrecognised_machine_label_is_unknown(home, machine_map, environment):
+    put_ledger(home, attempts={"a": {**_OPEN_ATTEMPT, "remote": {"assignment": {"environment": environment}}}})
+    assert [w["machine"] for w in workers()] == ["unknown"]
+
+
+def test_an_attempt_with_no_recorded_environment_names_no_machine(home, machine_map):
+    put_ledger(home, attempts={"a": _OPEN_ATTEMPT})
+    assert "machine" not in workers()[0]
+
+
+# --- why a Lead cannot dispatch ----------------------------------------------------------------
+
+
+def lead_block(home, rotation):
+    row = {"scope": "brawl", "id": "secret-rotation-id", **rotation}
+    put_ledger(home, conductors={"brawl": {"session": "t3:lead", "seen": stamp(1)}}, lead_rotations={"r": row})
+    return keys_of(looks_status.build_status(NOW))["game"]["lead"]
+
+
+@pytest.mark.parametrize("rotation, word", [
+    ({"old": "t3:lead"}, "rotation pending"),
+    ({"old": "t3:lead", "new": "t3:next"}, "retired"),
+    ({"old": "t3:gone", "new": "t3:lead"}, "checkpoint not restored"),
+])
+def test_a_lead_says_why_it_cannot_dispatch(home, rotation, word):
+    assert lead_block(home, rotation) == {"state": "live", "blocked": [word]}
+
+
+@pytest.mark.parametrize("rotation", [
+    {"old": "t3:gone", "new": "t3:lead", "restored": "2026-12-03T00:00:00Z"},
+    {"old": "t3:lead", "restored_in_place": "2026-12-03T00:00:00Z"},
+    {"old": "t3:lead", "abandoned": {"by": "t3:boss"}},
+])
+def test_a_finished_rotation_blocks_nothing(home, rotation):
+    assert lead_block(home, rotation) == {"state": "live"}
+
+
+@pytest.fixture()
+def local_tree(tmp_path, monkeypatch):
+    """A Windows-shaped folder that exists, which is what counts as a checkout on this PC."""
+    monkeypatch.chdir(tmp_path)
+    tree = str(tmp_path) if tmp_path.drive else "C:/wt"
+    Path(tree).mkdir(parents=True, exist_ok=True)
+    return tree
+
+
+@pytest.fixture()
+def status_page(page):
+    """Opens Lead Status over the two feeds the server builds from the temp ledger."""
+    page.route(FIXTURE_ORIGIN + "/__looks/snapshot", lambda r: r.fulfill(json=looks_snapshot.build_snapshot(NOW)))
+    page.route(FIXTURE_ORIGIN + "/__looks/live", lambda r: r.fulfill(json=looks_snapshot.build_live(NOW, verdicts=[])))
+    page.clock.set_fixed_time(NOW)
+    return lambda: page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=status")
+
+
+@pytest.mark.parametrize("own,number", [({"item": 7}, 7), ({"kind": "review"}, 6)])
+def test_a_delivered_worker_row_borrows_no_other_rows_machine_or_item(home, local_tree, status_page, page,
+                                                                      own, number):
+    from playwright.sync_api import expect
+    twin = {**_OPEN_ATTEMPT, "task": "6", "started": stamp(1)}
+    here = {**twin, "item": 6, "observed": {"scope": "brawl", "tree": local_tree}}
+    put_ledger(home, items=[item(6, "brawl", "running"), item(7, "brawl", "running")],
+               attempts={"here": here, "other": {**twin, "delivered": stamp(0), **own}})
+    status_page()
+    row = page.locator(".worker", has_text="Report delivered")
+    expect(row.locator(".machine-name")).to_have_text("Machine unknown")
+    expect(row.locator("strong")).to_contain_text(f"Item #{number} ")
+    expect(page.locator(".worker", has_text="PC \u00b7 checkout").locator("strong")).to_contain_text("Item #6 ")
 
 
 @pytest.fixture
@@ -229,6 +332,18 @@ def test_AC_1337_U3_1_an_alarm_is_its_kind_and_item_number(home):
 def test_AC_1337_U3_1_no_alarm_means_an_empty_list(home):
     put(home, [item(5, "brawl", "running", owner="lead")])
     assert alarms() == []
+
+
+@pytest.mark.parametrize("over,quiet", [({"owner": ""}, "unowned_running"),
+                                        ({"owner": "lead", "updated": stamp(5)}, "stale_running")])
+def test_an_unfinished_prerequisite_does_not_hide_a_quiet_running_item(home, over, quiet):
+    put(home, [item(6, "brawl", "queued"), item(5, "brawl", "running", depends_on=[6], **over)])
+    assert [a for a in alarms() if a[1] == 5] == [("blocked_running", 5), (quiet, 5)]
+
+
+def test_an_owned_recent_item_with_an_unfinished_prerequisite_has_no_quiet_alarm(home):
+    put(home, [item(6, "brawl", "queued"), item(5, "brawl", "running", owner="lead", depends_on=[6])])
+    assert [a for a in alarms() if a[1] == 5] == [("blocked_running", 5)]
 
 
 @pytest.mark.parametrize("field", ["updated", "started"])
