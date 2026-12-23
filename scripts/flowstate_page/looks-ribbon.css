@@ -1,0 +1,46 @@
+/* Horizon's brighter frame sits behind the clip and remains when playback ends. */
+.live .dashboard .scope-tools {
+  position:relative; isolation:isolate; overflow:hidden; border-radius:18px;
+  background:#0c2139; min-height:88px; padding:12px 20px; margin-bottom:12px;
+}
+.live .scope-tools .dashboard-filter {width:min(32%,380px); gap:10px; color:#c1d6e3}
+.live .scope-tools select {color-scheme:dark; background:#162f48; color:white; border:1px solid #ffffff38}
+.live .scope-tools #jump-issues {color:#83e6d2}
+.live .scope-tools :focus-visible {outline:2px solid white; outline-offset:-3px}
+.ribbon {position:absolute; inset:0 max(16%,190px) 0 33%; width:auto; pointer-events:none}
+.ribbon :is(span,video) {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 16%;
+  mask-image:linear-gradient(90deg,transparent,#000 14%,#000 85%,transparent);
+}
+body[data-view=dashboard] .currents {display:none}
+.ribbon span {background:url("ribbon.webp") 50% 16% / cover no-repeat}
+.ribbon video:not(.playing) {opacity:0}
+.live #ribbon-motion {
+  position:absolute; inset:auto 0 0 auto; pointer-events:auto; width:44px; height:44px;
+  background:#0c2139cc; border-radius:50%; color:white; font-size:16px;
+}
+@media(max-width:1000px){
+  .live .dashboard .scope-tools {min-height:82px; padding:10px 14px}
+  .live .scope-tools .dashboard-filter {width:min(60%,340px)}
+  .ribbon {left:auto; right:0; width:47%}
+  .ribbon :is(span,video) {object-position:center 10%; background-position:center 10%; mask-image:linear-gradient(90deg,transparent,#000 26%)}
+}
+@media(max-width:640px){
+  .live .dashboard .scope-tools {min-height:92px}
+  .live .scope-tools .dashboard-filter {flex-direction:column; align-items:stretch; gap:4px; width:49%}
+  .live .scope-tools select {flex:none}
+  .ribbon {width:53%; overflow:hidden; mask-image:linear-gradient(90deg,transparent,#000 26%)}
+  .ribbon :is(span,video) {width:155%; left:-32%; top:12%; object-position:40% 6%; background-position:40% 6%; mask-image:linear-gradient(transparent,#000 12%)}
+}
+@media(min-width:1001px) and (max-height:820px){
+  body[data-view=dashboard] header .wrap {padding-block:8px}
+  .live .dashboard .grid .right-stack>section {padding-block:11px; margin-bottom:10px}
+  .live .dashboard .grid .quota .unavailable {padding-block:5px}
+  .live .dashboard .grid .quota .pace-key {margin-bottom:6px}
+  .live .dashboard .grid .activity .bar {height:120px}
+  .live .dashboard .grid .activity .bar i {height:calc(var(--units)*22px)}
+  .live .dashboard .grid .activity .series .bars {margin-bottom:32px}
+}
+@media(forced-colors:active),(prefers-reduced-transparency:reduce){
+  .ribbon {display:none}
+}
