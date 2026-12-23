@@ -329,7 +329,7 @@ def test_looks_api_diffs_run_its_python_readers_and_devserver_hash(paths):
         "test_devserver.py", "test_looks_api.py", "test_looks_dashboard.py", "test_looks_decision.py",
         "test_looks_labels.py", "test_looks_no_text.py", "test_looks_points.py", "test_looks_snapshot.py", "test_looks_store.py", "test_looks_text.py",
         "test_looks_ttl.py", "test_looks_usage.py", "test_looks_viewport.py", "test_looks_wake.py", "test_looks_wake_repo_store.py",
-        "test_looks_wake_store.py", "test_looks_delivery.py", "test_looks_next_step.py",
+        "test_looks_wake_store.py", "test_looks_delivery.py",
     ]
 
     assert not pick["all"], pick["why"]

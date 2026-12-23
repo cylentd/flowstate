@@ -33,7 +33,6 @@ from pathlib import Path
 
 from looks_text import (  # noqa: F401  (re-exported for callers and tests)
     DEFAULT_PRIORITY, STALE_DAYS, capture_entry, capture_label, capture_viewport, is_stale, keep_within_cap, labels_of,
-    next_step,
     NOTE_LEAD_LINES, note_parts, note_points, note_text, options_of, parse_options, priority_of, question_text, queue_order,
     store_rel, visible_note_points)
 
@@ -280,7 +279,6 @@ def build_age(item, now):
 
 def build_item(item, data, now):
     import looks_delivery
-    scope = ledger().canon(data, item["repo"])
     age = build_age(item, now)
     files = capture_paths(item, data)
     labels = labels_of(item.get("capture_labels"), lambda path: in_store(path, item, data))
@@ -301,7 +299,6 @@ def build_item(item, data, now):
         "answered_via": item.get("answered_via", ""), "answered_at": item.get("answered_at", ""),
         "delivery_problem": looks_delivery.problems(data, item) if item.get("answer") else [],
         "wake_note": looks_delivery.wake_note(data, item["repo"]) if is_open(item) else "",
-        "next_step": next_step(item, looks_delivery.verified_orchestrator(data, scope)),
         "captures": [capture_entry(f"/__looks/img?id={item['id']}&n={n}", f, labels) for n, f in enumerate(files)],
     }
 

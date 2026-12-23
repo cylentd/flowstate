@@ -43,16 +43,6 @@ def orchestrator_of(data, scope):
     return None if token in (data.get("settled") or {}) else token
 
 
-def verified_orchestrator(data, scope):
-    """The scope's Orchestrator thread when it is registered, live and a T3 thread, else None."""
-    token = orchestrator_of(data, scope)
-    if not token or not token.startswith("t3:"):
-        return None
-    from flowstate_core.conductor_registry import is_stale
-    entry = (data.get("coordinators") or {}).get(token)
-    return token if entry and not is_stale(entry.get("seen")) else None
-
-
 def recipients(data, scope):
     """{leg: token or None}. A scope with no Orchestrator has no Orchestrator leg."""
     found = {LEAD: looks_api.ledger().answer_notify.live_lead(data, scope)}

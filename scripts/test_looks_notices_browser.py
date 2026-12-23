@@ -1,4 +1,4 @@
-"""The Questions view says when an answer did not arrive, or still needs typed words (#2116).
+"""The Questions view says when an answer did not arrive, or may not start a turn (#2116).
 
 Run: python -m pytest scripts/test_looks_notices_browser.py
 """
@@ -9,10 +9,9 @@ from looks_browser_fixture import FIXTURE_ORIGIN, fixture_page, launch_fixture_b
 
 PROBLEM = "Not delivered to the Lead: the wake relay could not be reached. Retrying."
 UNBOUND = "No wake is bound to the current Lead thread: an answer may not start its turn."
-STEP = {"line": "Yes: land #8 on branch feat-x", "where": "the Orchestrator thread (t3:orc)"}
 SENT = {"id": 8, "repo": "fixture", "title": "Merge the dock", "age_hours": 1, "answer": "approve: Merge it",
-        "answered_at": "2026-12-22T06:15:00Z", "delivery_problem": [PROBLEM], "next_step": STEP}
-OPEN = {"id": 7, "repo": "fixture", "title": "Pick a dock", "age_hours": 1, "wake_note": UNBOUND, "next_step": STEP}
+        "answered_at": "2026-12-22T06:15:00Z", "delivery_problem": [PROBLEM]}
+OPEN = {"id": 7, "repo": "fixture", "title": "Pick a dock", "age_hours": 1, "wake_note": UNBOUND}
 
 
 @pytest.fixture
@@ -32,29 +31,21 @@ def page_with():
         browser.close()
 
 
-@pytest.mark.parametrize("text", [PROBLEM, STEP["line"], STEP["where"], "#8 Merge the dock"])
+@pytest.mark.parametrize("text", [PROBLEM, "#8 Merge the dock"])
 def test_a_sent_answer_that_is_stuck_is_listed_above_the_card(page_with, text):
     page = page_with([OPEN], [SENT])
 
     expect(page.get_by_role("region", name="Answers that need you")).to_contain_text(text)
 
 
-@pytest.mark.parametrize("text", [UNBOUND, STEP["line"], STEP["where"]])
-def test_an_open_card_says_what_its_answer_will_not_do(page_with, text):
+def test_an_open_card_says_what_its_answer_will_not_do(page_with):
     page = page_with([OPEN], [])
 
-    expect(page.get_by_role("article")).to_contain_text(text)
+    expect(page.get_by_role("article")).to_contain_text(UNBOUND)
 
 
-def test_an_uncertain_step_warns_without_offering_a_line_to_type(page_with):
-    page = page_with([dict(OPEN, next_step=dict(STEP, line=""))], [])
-
-    expect(page.get_by_role("article")).to_contain_text("Typed words may be needed in the Orchestrator thread (t3:orc).")
-    expect(page.get_by_role("article").locator("code.type-line")).to_have_count(0)
-
-
-def test_a_delivered_answer_with_nothing_left_to_type_shows_no_notice(page_with):
-    page = page_with([OPEN], [dict(SENT, delivery_problem=[], next_step=None)])
+def test_a_delivered_answer_shows_no_notice(page_with):
+    page = page_with([OPEN], [dict(SENT, delivery_problem=[])])
 
     expect(page.get_by_role("article")).to_be_visible()
     expect(page.get_by_role("region", name="Answers that need you")).to_be_hidden()

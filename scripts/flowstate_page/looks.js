@@ -443,7 +443,7 @@
     if (!(current() && inTab(current()))) { fixTab(true); state.currentId = (ordered()[0] || {}).id ?? null; }
     render();
     toast(...Cart.sentToast(out, Object.keys(state.drafts).length));
-    if (!MOCK) load();   // the server says what arrived and what still needs typed words
+    if (!MOCK) load();   // the server says what arrived
   }
 
   // Drop the draft and move the item from open to the Sent list.

@@ -32,7 +32,7 @@ The item turns `queued` with `answered_via: page`. Send resolves the current Lea
 
 The wake is best effort. `idle-check` lists an unnoted answer older than 10 minutes as an `answer` row; the Orchestrator sweep nudges that Lead.
 
-The page records answers to questions only. It never carries a land yes or a reapproval token. An ask that still needs one shows the line to type and the thread to type it in. The line appears only when the ask plainly means it, names a branch or one token, and the Orchestrator is live; otherwise the page says typed words may be needed. A rejected ask shows neither. Either counts only when the user types it, in their exact words, for one named item and branch (unchanged since the ask), in the Orchestrator thread. A reapproval token must be typed where the approval-log hook sees it. An agent message is never approval.
+The page records answers to questions only. It never carries a land yes or a reapproval token. Either counts only when the user types it, in their exact words, for one named item and branch (unchanged since the ask), in the Orchestrator thread. A reapproval token must be typed where the approval-log hook sees it. An agent message is never approval.
 
 ## Second answer
 

@@ -208,7 +208,6 @@ a.q-id:hover { color: var(--text-2); text-decoration: underline; }
 .notice-title { margin: 0; font-weight: 600; }
 .notice { margin: var(--s2) 0 0; font-size: var(--t-s); color: var(--text-2); overflow-wrap: anywhere; }
 .notice.bad { color: var(--bad); }
-.type-line { display: block; margin-top: var(--s1); font-family: var(--mono); color: var(--text); user-select: all; }
 
 /* links sit under the question, before the choices: Owner plays the build first */
 .links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0 0 var(--s4); }
