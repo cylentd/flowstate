@@ -33,6 +33,8 @@ POLICY = {"modes": {"budget": {
 WORKER = "thread:delegated-task:abc"
 BRIEF = "Act as the implementation sub-agent for this task."
 FROM_THREAD = '[T3 Code: the agent in T3 thread "mcp:launch:abc" sent this message, not the user.]'
+FROM_LINKED = ('[T3 Code: the agent in T3 thread "mcp:launch:abc" on linked environment "env-1" '
+               "sent this message, not the user.]")
 FROM_TOOLS = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
 ASTRA = {"providerInstanceId": "codex", "model": "gpt-6.3-astra"}
 ROLE_DENIED = "role 'general' is not allowed for 'codex'"
@@ -91,7 +93,7 @@ def test_worker_still_cannot_delegate(thread, first, payload):
     assert kind == "deny" and "only the parent delegates" in text
 
 
-@pytest.mark.parametrize("sender", [FROM_THREAD, FROM_TOOLS])
+@pytest.mark.parametrize("sender", [FROM_THREAD, FROM_LINKED, FROM_TOOLS])
 def test_worker_whose_brief_names_its_sender_still_cannot_delegate(home, sender):
     first = f"{sender}\n\n{BRIEF}"
     transcript = home / "transcript.jsonl"
@@ -101,8 +103,9 @@ def test_worker_whose_brief_names_its_sender_still_cannot_delegate(home, sender)
     assert "native Claude is reserved" in native(home, "mine", {"transcript_path": str(transcript)})
 
 
-def test_launched_session_that_only_mentions_sub_agents_may_delegate():
-    first = f"{FROM_THREAD}\n\nAct as the project owner.\nUse a sub-agent when it helps."
+@pytest.mark.parametrize("gap", [" ", "\n"])
+def test_launched_session_that_only_mentions_sub_agents_may_delegate(gap):
+    first = f"{FROM_THREAD}\n\nAct as the project owner.{gap}Use a sub-agent when it helps."
     assert delegate(first=first) == ("allow", "")
 
 
