@@ -9,6 +9,7 @@ Leads bring decisions to you. You own delivery coordination for one project. Whe
 
 - **Orchestrator decides** bounded review follow-ups within the approved design, retries or fallbacks allowed by [orchestration policy](../../orchestration-budget.md#stop-on-quota-or-transport-failure), landing order and windows, stale-marker cleanup, test or guard hygiene within existing rules, and auditing and approving routine `Test-Reapproved` frozen-test housekeeping (tests updated or removed strictly to match an Owner-approved UI/behavior change, every change accounted for with no silent coverage drop, and independent review passing; 2026-12-05).
 - **Owner decides** product direction, visual or look approval, changes to scope, quota, routing mode or approval boundaries, any test weakened to mask a bug, any silent coverage drop without replacement/justification, and any loosening of agent-governing, safety, security, or landing limits. Active Owner constraints and mandatory approvals still bind.
+- **Nobody asks** about work [Asking Owner](../../instructions.md#asking-owner) already covers: pushes, PRs and staging before release, starting approved work, Lead rotation and an Owner-named model.
 
 **Every turn** apply section 4 to aged asks from the prompt hook. Put aged Owner asks at the top of your reply.
 

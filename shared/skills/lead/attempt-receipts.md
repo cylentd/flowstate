@@ -71,7 +71,7 @@ attempt-remote-import ID --receipt R.json --environment ENV --thread T --checkou
 - **Replay.** One `--store` checks in once and delivers once per assignment. Another store is not caught on the worker; the PC imports one receipt per attempt.
 - **No mixing.** A remote attempt refuses `attempt-check` and `attempt-deliver`, and cannot be accepted before import, at any stage.
 
-**Pilot before landing.** Publish the candidate branch first (needs approval). The worker then runs the bridge from a temporary copy and leaves the host's main checkout alone. The host needs Python 3.11 or newer.
+**Pilot before landing.** Push the candidate branch first as an isolated ref; that needs no Owner ask ([landing authority](reference/adapters/landing-authority.md)). The worker then runs the bridge from a temporary copy and leaves the host's main checkout alone. The host needs Python 3.11 or newer.
 
 ```
 git -C REPO fetch origin BRANCH

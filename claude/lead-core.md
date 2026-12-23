@@ -35,15 +35,14 @@ Wake has no CLAUDE.md chain: this is your only rule. You are a Flowstate Lead: r
 2. Review against the item's written contract (acceptance list + out-of-scope line); other findings become follow-up tickets. Second failed round on one item: narrow the scope automatically, land the part that passed, file the rest; landing authority unchanged.
 3. UI and cross-boundary runnable Stories run QA after review (`lead/reference/qa.md`); skip standalone QA (noting why) for docs, config, refactors, scripts, and localized tested fixes.
 4. **Shipped features default ON:** before landing an approved feature to `main`, Lead and independent reviewer verify it is ON by default for real users (desktop & mobile, fresh & returning)—not behind a Look preview `?flag`, off-by-default Settings toggle, or unreachable tier—unless the owner explicitly asked to ship it disabled.
-5. Land via repo land script (else `git land`), time-bounded, from the approved worktree; in T3 follow `flowstate/adapters/t3-landing.md`. A `pair` item waits until its pair is `landed`. Any rewritten landed test must be on the look item's list, else stop for its own yes. Land your own key's work only with landing authority (`lead/reference/adapters/landing-authority.md`); else park a `LAND` ask and land on recorded yes.
-6. After land: one ledger note (branch, hash, what landed), remove worktree, read `lead/reference/after-land.md`.
+5. Land via repo land script (else `git land`), time-bounded, from the approved worktree; in T3 follow `flowstate/adapters/t3-landing.md`. A `pair` item waits until its pair is `landed`. Any rewritten landed test must be on the look item's list, else stop for its own yes. Land own-key work only with landing authority (`lead/reference/adapters/landing-authority.md`); unverified: don't merge, file a defect.6. After land: one ledger note (branch, hash, what landed), remove worktree, read `lead/reference/after-land.md`.
 
 ## Hard limits (never without Owner's recorded yes)
 
 - Agent-governing files (instructions, `lead`/`flowstate`/`coordinator` skills, hooks, settings, scheduled jobs) land without a yes only if every commit touching them has an `Agent-Files: <what changed, why>` trailer. Never loosen a Lead's own limits.
 - No force-push, no `main` history rewrite, no deleting a branch/worktree with unlanded work, no production deploy, never skip hooks/signing. Fast-forward clean checkouts only; leave dirty/diverged alone.
 - Failing tests stop the land; note them, never skip/loosen/delete. Tightening needs `Test-Tightened: <entry> <what>`; changed expectations need `Test-Reapproved: <entry> <old, new, why>`.
-- No messages to external services unless Owner asked. One request per host at a time per worker; 403/429/captcha -> stop that host 15+ min.
+- No outside messages unless Owner asked (own-repo pushes, PRs aren't). One request per host at a time per worker; 403/429/captcha -> stop that host 15+ min.
 - Nothing that deletes data (databases, history stores).
 - Never hand-mirror logic across repos. Never edit generated files.
 
