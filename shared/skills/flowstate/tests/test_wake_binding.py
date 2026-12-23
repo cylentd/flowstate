@@ -65,6 +65,7 @@ def test_a_machine_without_the_page_prints_nothing(store):
 def test_a_command_that_moves_a_lead_or_orchestrator_names_the_wake_to_rebind(store, monkeypatch, capsys, argv, successor):
     configure(store, {"looks_url": "https://example.test/looks/"})
     monkeypatch.setenv("HOME", str(store / "home"))
+    monkeypatch.setenv("USERPROFILE", str(store / "home"))
     monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)
     seen = datetime.now(timezone.utc).isoformat()
     ledger = {"coordinators": {"t3:orc": {"session": "t3:orc", "seen": seen, "root": ROOT_MARK}},
@@ -91,6 +92,7 @@ def successor(store, monkeypatch):
     """A Lead rotation with no earlier wake, transferred to t3:new, on a machine that serves the page."""
     configure(store, {"looks_url": "https://example.test/looks/"})
     monkeypatch.setenv("HOME", str(store / "home"))
+    monkeypatch.setenv("USERPROFILE", str(store / "home"))
     monkeypatch.setenv("T3CODE_THREAD_ID", "new")
     seen = datetime.now(timezone.utc).isoformat()
     row = {"id": "r1", "scope": "demo", "old": "t3:old", "new": "t3:new", "wake_task": None, "work": []}

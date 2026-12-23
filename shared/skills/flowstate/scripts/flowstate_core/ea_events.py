@@ -15,6 +15,7 @@ from .conductor_registry import Fail
 from .constants import EA_INBOX_ROWS, EXIT_INVALID_ITEM
 from .coordinator_handoffs import ID_CHARS, claim, send_handoff
 from .executive import live_ea
+from .ledger_brief import one_line as normalize_text
 from .ledger_brief import open_questions
 
 ROTATION = "rotation"
@@ -22,7 +23,7 @@ KINDS = ("decision", "terminal", "priority", "blocked", "challenge")  # `rotatio
 WAITING = "no live Executive Assistant; the event waits in ea-inbox"
 
 
-def queue(data, event, kind, text, caller, stamp):
+def queue(data, event, kind, text, caller, stamp, *, duplicate_of=None):
     """Store one event. The same ID again is the same event, and keeps its first text and delivery."""
     if not caller.entry.get("reports_to"):
         raise Fail(f"{caller.token} reports to no Executive Assistant; tell the user directly", EXIT_INVALID_ITEM)
@@ -32,6 +33,17 @@ def queue(data, event, kind, text, caller, stamp):
     rows = data.setdefault("ea_events", {})
     if event in rows and rows[event]["project"] != source:
         raise Fail(f"event {event} belongs to another project; prefix the ID with this project's name", EXIT_INVALID_ITEM)
+    if duplicate_of is not None:
+        if event in rows and event != duplicate_of:
+            raise Fail(f"event {event} already has its own ledger row", EXIT_INVALID_ITEM)
+        original = rows.get(duplicate_of)
+        if original is None:
+            raise Fail(f"no canonical event {duplicate_of}", EXIT_INVALID_ITEM)
+        reported = one_line("text", text)
+        if (original["project"], original["kind"], normalize_text(original["text"])) != (
+                source, kind, normalize_text(reported)):
+            raise Fail("--duplicate-of requires the same project, kind and text", EXIT_INVALID_ITEM)
+        return original
     return rows.setdefault(event, {"id": event, "kind": kind, "text": one_line("text", text), "project": source,
                                    "by": caller.token, "created": stamp, "status": "pending"})
 
@@ -50,7 +62,8 @@ def deliver(event, stamp, locked, load, save):
     if not thread:
         return row
     status, detail = send_handoff(thread, f"Flowstate event {event} ({row['kind']}): {row['text']}\n\n"
-                                          f"Next action: run ea-inbox in {row['project']}, then ea-ack {event}")
+                                          f"Next action: run ea-inbox --event {event} in {row['project']}, "
+                                          f"then ea-ack {event} after handling")
     with locked():
         data = load()
         row = data["ea_events"][event]
@@ -62,7 +75,18 @@ def deliver(event, stamp, locked, load, save):
     return row
 
 
-def inbox(data, caller):
+def wake_disposition(events, event, waiting):
+    """Open asks can outlive notification handling and do not make an acknowledged wake fresh."""
+    row = events.get(event)
+    if row is None:
+        return {"id": event, "state": "unknown", "quiet_noop": False}
+    if ack := row.get("ack"):
+        return {"id": event, "state": "acknowledged", "ack": ack,
+                "quiet_noop": not (waiting["events"] or waiting["challenges"])}
+    return {"id": event, "state": "pending", "quiet_noop": False}
+
+
+def inbox(data, caller, event=None):
     """Everything waiting for the EA in this ledger, bounded, without notes, reports or transcripts."""
     require_role(caller, (LOCAL, EA), "read the Executive Assistant inbox")
 
@@ -70,16 +94,20 @@ def inbox(data, caller):
         return caller.role == LOCAL or ea_manages(data, caller.token, canon(data, item["repo"]))
     items = {item["id"]: item for item in data["items"]}
     asks = [item for item in open_questions(data["items"]) if mine(item)]
+    events = data.get("ea_events") or {}
     waiting = {
-        "events": [row for row in (data.get("ea_events") or {}).values() if not row.get("ack")],
+        "events": [row for row in events.values() if not row.get("ack")],
         "challenges": [{key: row[key] for key in ("id", "item", "conflict", "alternative")}
                        for row in (data.get("challenges") or {}).values()
                        if row["status"] == OPEN and row["to"] == EA and row["item"] in items and mine(items[row["item"]])],
         "ea_may_answer": [ask_row(item) for item in asks if decision_class(item) == EA_STEERABLE],
         "ask_the_user": [ask_row(item) for item in asks if decision_class(item) in (OWNER_HARD_GATE, None)],
     }
-    return {**{name: rows[:EA_INBOX_ROWS] for name, rows in waiting.items()},
-            "more": {name: len(rows) - EA_INBOX_ROWS for name, rows in waiting.items() if len(rows) > EA_INBOX_ROWS}}
+    result = {**{name: rows[:EA_INBOX_ROWS] for name, rows in waiting.items()},
+              "more": {name: len(rows) - EA_INBOX_ROWS for name, rows in waiting.items() if len(rows) > EA_INBOX_ROWS}}
+    if event is not None:
+        result["wake_event"] = wake_disposition(events, event, waiting)
+    return result
 
 
 def ask_row(item):
@@ -119,14 +147,14 @@ def register(sub, locked, load, save, now):
             caller = identify(data)
             require_role(caller, (ORCHESTRATOR,), "report to the Executive Assistant")
             known = args.event in (data.get("ea_events") or {})
-            queue(data, args.event, args.kind, args.text, caller, stamp)
-            if not known:
+            row = queue(data, args.event, args.kind, args.text, caller, stamp, duplicate_of=args.duplicate_of)
+            if not known and args.duplicate_of is None:
                 save(data)
-        print(json.dumps(deliver(args.event, stamp, locked, load, save)))
+        print(json.dumps(deliver(row["id"], stamp, locked, load, save)))
 
-    def run_inbox(_):
+    def run_inbox(args):
         data = load()
-        print(json.dumps(inbox(data, identify(data)), indent=2, ensure_ascii=False))
+        print(json.dumps(inbox(data, identify(data), args.event), indent=2, ensure_ascii=False))
 
     def run_ack(args):
         with locked():
@@ -145,12 +173,14 @@ def register(sub, locked, load, save, now):
 
     report = sub.add_parser("ea-report", help="tell the Executive Assistant about one event, at most once")
     report.add_argument("--event", required=True, help="stable ID; the same ID is never sent twice")
+    report.add_argument("--duplicate-of", metavar="EVENT_ID", help="existing canonical ID of the same verified event")
     report.add_argument("--kind", required=True, choices=KINDS)
     report.add_argument("--text", required=True, help="one line")
     report.set_defaults(func=run_report)
 
-    sub.add_parser("ea-inbox", help="what waits for the Executive Assistant in this ledger, as JSON").set_defaults(
-        func=run_inbox)
+    incoming = sub.add_parser("ea-inbox", help="what waits for the Executive Assistant in this ledger, as JSON")
+    incoming.add_argument("--event", metavar="EVENT_ID", help="include the disposition of this wake")
+    incoming.set_defaults(func=run_inbox)
 
     ack = sub.add_parser("ea-ack", help="mark events handled")
     ack.add_argument("events", nargs="+", metavar="EVENT")

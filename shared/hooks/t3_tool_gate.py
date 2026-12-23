@@ -35,6 +35,7 @@ if SKILLS_DIR not in sys.path:
     sys.path.insert(0, SKILLS_DIR)
 from flowstate.scripts.flowstate_core.aliases import canon  # noqa: E402
 from flowstate.scripts.flowstate_core.fable_grant import is_fable  # noqa: E402
+from flowstate.scripts.flowstate_core import route_verification, worker_routing  # noqa: E402
 from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_ROUTINE_MODELS, OPUS_BUILD_EVIDENCE, allowed_claude_build, design_model_problem,
 )
@@ -217,6 +218,13 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
             free = not is_fable(model) and is_unregistered(payload, thread, data_fn, read_first)
             if free and isinstance(model, str) and model.strip():
                 return "", ""
+            if not free:
+                try:
+                    active = worker_routing.active_mode()
+                except worker_routing.Fail:
+                    return RESERVE_RULE, worker_routing.UNAVAILABLE
+                if problem := route_verification.dispatch_problem(tool_input, data_fn, active):
+                    return RESERVE_RULE, problem
             mode = mode_problem()
             if mode is not None:
                 problem = MODEL_UNNAMED if free else mode or t3_problem(tool_input, data_fn, nested=bool(nested))
@@ -244,7 +252,7 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
 def decide(payload: dict, thread: str, data_fn, read_first, today: date | None = None,
            now: datetime | None = None) -> tuple[str, str]:
     """(kind, text), kind allow/warn/deny. data_fn loads the ledger; read_first reads the first user
-    message. Errors deny Fable dispatch and allow other calls."""
+    message. Errors deny worker dispatch."""
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
     try:
@@ -253,8 +261,10 @@ def decide(payload: dict, thread: str, data_fn, read_first, today: date | None =
     except Exception:
         tool_input = payload.get("tool_input")
         target = tool_input.get("target") if isinstance(tool_input, dict) else None
-        if _tool(payload) == ROUTED_TOOL and isinstance(target, dict) and is_fable(target.get("model")):
-            return "deny", "The Fable grant could not be verified. Queue the stage."
+        if _tool(payload) == ROUTED_TOOL:
+            if isinstance(target, dict) and is_fable(target.get("model")):
+                return "deny", "The Fable grant could not be verified. Queue the stage."
+            return "deny", "routing: verification-unavailable — could not validate the dispatch request"
         return "allow", ""
     if not text:
         return "allow", ""
@@ -263,7 +273,7 @@ def decide(payload: dict, thread: str, data_fn, read_first, today: date | None =
     if rule == "inactive_thread_send":
         target = str(tool_input["threadId"])
     elif rule in (RULE_ROUTING, RESERVE_RULE, DESIGN_RULE):
-        target = str(tool_input.get("role"))
+        target = str(tool_input.get("role")) if isinstance(tool_input, dict) else ""
     else:
         target = tool
     if rule == ADVICE_RULE:

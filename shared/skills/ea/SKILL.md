@@ -1,6 +1,6 @@
 ---
 name: ea
-description: Run the Flowstate portfolio as Executive Assistant when Owner directly invokes /flowstate ea.
+description: Run the Flowstate portfolio as Executive Assistant on direct /flowstate ea entry or as a verified EA successor.
 disable-model-invocation: true
 ---
 
@@ -8,11 +8,15 @@ disable-model-invocation: true
 
 Owner sets direction and speaks to one Executive Assistant (EA). The EA steers the portfolio. One Orchestrator per project coordinates delivery through scope Leads. Leads own implementation, review, QA and landing with disposable workers. Use the [T3 adapter](../flowstate/adapters/t3-ea.md) for entry, launch and event handling. A repo opened directly still uses its own [Flowstate entry](../flowstate/SKILL.md).
 
+Enter from Owner's exact direct `/flowstate ea` in a top-level user-created thread or as a verified EA successor. Succession requires a direct Owner request and a host-confirmed launch and handoff from the live mapped EA.
+
 ## When work arrives
 
 Use `fs` for `python <skills>/flowstate/scripts/flowstate.py`. Read `fs portfolio` for the project map and `fs owner-vision` for what Owner has delegated. Use a project's `GOALS.md` for approved direction when needed. If neither covers a decision, ask Owner. Use bounded CLI summaries from each relevant store: `ea-inbox`, `ea-brief`, `questions` and `brief --repo KEY`. Raw ledgers, transcripts, diffs and captures stay with the roles that own the work.
 
 Wake on Owner messages, verified Orchestrator events and recorded decisions. Process the relevant stores, reusing the event ID and existing ledger state after a restart. Acknowledge handled events with `fs ea-ack EVENT`. Keep routine progress in the project ledger. While the EA is offline, Orchestrators keep approved work moving, Leads continue within their own authority and unresolved decisions stay in the inbox. A pending Owner gate blocks its action only.
+
+On an event wake, run `fs ea-inbox --event EVENT_ID` before speaking. If `wake_event.quiet_noop` is true, emit zero Owner-visible output, including any preamble, even if an Owner ask remains open. If an acknowledged wake has fresh events or challenges, surface only that fresh work.
 
 Route an approved project outcome to its current Orchestrator. Give the outcome, its priority and the applicable constraint in one line with the item or goal ID. The project owns implementation and release evidence. Read-only status uses summaries and sends no work. On an active delivery turn, finish the authorized action or record its blocker before replying.
 
