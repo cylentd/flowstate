@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import attempt_shortcuts, brief_lint, check_in, codex_attempt_usage, fable_grant, git_metadata, plan_routing, play_gate
-from . import worker_routing
+from . import route_verification, worker_routing
 from .aliases import canon
 from .conductor_registry import Fail
 from .constants import ATTEMPT_EXPIRY_HOURS, ATTEMPT_REPORT_WIDTH
@@ -134,7 +134,7 @@ def preview_summary(result):
     return dict(result, attempts=previews)
 
 
-def start(rows, args, pending_warnings=None, *, ledger=None):
+def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
     if args.attempt in rows:
         raise Fail('attempt ID already exists', 2)
     remote_env = getattr(args, 'remote_environment', None)
@@ -143,6 +143,16 @@ def start(rows, args, pending_warnings=None, *, ledger=None):
     row = dict(task=args.task, stage=args.stage, kind=kind, provider=args.provider, model=args.model,
                expected=snapshot(args.checkout, args.scope), isolated=bool(args.isolated or is_remote),
                observed=None, outcome='open', tokens=None, started=now())
+    mode = worker_routing.active_mode()
+    route = route_verification.verify_start(args, rows, mode, row['expected'])
+    if route is not None:
+        check_owner_hold(ledger, row, args.item)
+        row[route_verification.FIELD] = route
+        row['host'] = route['host']
+        if args.item is not None:
+            row['item'] = args.item
+    if before_start is not None:
+        before_start()
     expire_open(rows, row['started'])
     slot = logical_stage(row)
     for attempt, prior in rows.items():
@@ -150,7 +160,6 @@ def start(rows, args, pending_warnings=None, *, ledger=None):
             raise Fail(f'logical attempt already open: {attempt}; verify and close before retry', 2)
     brief = brief_lint.require(args.brief, args.attempt, rows, kind, row['expected']['revision'],
                                date.fromisoformat(row['started'][:len('YYYY-MM-DD')]))
-    mode = worker_routing.active_mode()
     if ledger is not None or fable_grant.is_fable(row['model']):
         try:
             fable_grant.bind_start(ledger if ledger is not None else {}, row, args.attempt, args.item)
@@ -244,9 +253,9 @@ def landed_without_checkout(row):
     return done.returncode == 0
 
 
-def apply(rows, args, pending_warnings=None, *, ledger=None):
+def apply(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
     if args.action == 'start':
-        return start(rows, args, pending_warnings, ledger=ledger)
+        return start(rows, args, pending_warnings, ledger=ledger, before_start=before_start)
     key = args.attempt
     row = rows.get(key)
     if args.action == 'usage':
@@ -283,21 +292,28 @@ def apply(rows, args, pending_warnings=None, *, ledger=None):
 
 
 def dispatch_item(data, row, item_id):
+    try:
+        item_id = item_id if item_id is not None else int(row['task'])
+    except (TypeError, ValueError):
+        return None
     scope = canon(data, row['expected']['scope'])
-    return next((item for item in data['items']
+    return next((item for item in data.get('items', ())
                  if item['id'] == item_id and item['repo'] == scope), None)
+
+
+def check_owner_hold(data, row, item_id):
+    item = dispatch_item(data, row, item_id) if data is not None else None
+    if item is not None and item.get('state') == 'needs-david':
+        raise route_verification.refusal('item-held', f"item #{item['id']} is needs-david")
 
 
 def mark_running(data, row, explicit_item):
     if row.get('kind') not in DISPATCH_KINDS:
         return
-    try:
-        item_id = explicit_item if explicit_item is not None else int(row['task'])
-    except ValueError:
-        return
-    item = dispatch_item(data, row, item_id)
+    item = dispatch_item(data, row, explicit_item)
     if item is None:
         return
+    item_id = item['id']
     state = item.get('state')
     if state not in DISPATCH_STATES:
         if state:
@@ -364,8 +380,6 @@ def register(sub, locked, load, save):
         pending_warnings = []
         with locked():
             data = load()
-            if args.action == 'start':
-                check_rotation_before_start(data, args.scope, save)
             rows = data.setdefault('attempts', {})
             if args.action == 'report':
                 report_rows = rows
@@ -399,7 +413,10 @@ def register(sub, locked, load, save):
                     record_switch(data, rows[args.attempt], args, result)
                     save(data)
             else:
-                result = apply(rows, args, pending_warnings, ledger=data)
+                rotation_check = None
+                if args.action == 'start':
+                    rotation_check = lambda: check_rotation_before_start(data, args.scope, save)
+                result = apply(rows, args, pending_warnings, ledger=data, before_start=rotation_check)
                 if args.action == 'start':
                     mark_running(data, result, args.item)
                 elif args.action == 'check':
@@ -412,6 +429,8 @@ def register(sub, locked, load, save):
             receipt = dict(compact_receipt(result), attempt=args.attempt)
             if args.action == 'start':
                 receipt.update(scope=result['expected']['scope'], revision=result['expected']['revision'])
+                if route_verification.FIELD in result:
+                    receipt[route_verification.FIELD] = result[route_verification.FIELD]
                 if result.get('remote'):
                     receipt['assignment'] = result['remote']['assignment']
                 elif worker_check := check_in.command(args.attempt, result):
@@ -443,6 +462,8 @@ def register(sub, locked, load, save):
             parser.add_argument('--fable-approved', action='store_true', help='legacy flag; Fable requires an Orchestrator grant')
             parser.add_argument('--thought-level', help='record optional Gemini thought_level on the receipt')
             parser.add_argument('--reasoning-effort', help='record optional reasoningEffort on the receipt')
+            parser.add_argument('--dispatch-request', help='JSON file containing the proposed T3 delegate tool input')
+            parser.add_argument('--worker-host', help='expected T3 environment ID for a verified local dispatch')
             parser.add_argument('--item', type=int, help='ledger item ID (defaults to a numeric task ID)')
         elif action == 'check':
             parser.add_argument('--assigned-checkout')

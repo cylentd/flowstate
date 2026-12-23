@@ -17,6 +17,11 @@ def notice(item):
             f"Question: {item.get('title', '')}\nAnswer: {item.get('answer', '')}")
 
 
+def answer_line(row):
+    return (f"#{row['id']} {row['answered_at']} via {row.get('answered_via', '')}: "
+            f"{row.get('title', '')} -> {row['answer']}")
+
+
 def live_lead(data, scope):
     """Resolve the current Lead for answer delivery and exclude settled threads."""
     token = lead_for(data, scope)

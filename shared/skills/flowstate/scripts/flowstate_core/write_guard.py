@@ -19,6 +19,7 @@ WORKER_ALLOWED_COMMANDS = frozenset({
     "list", "who", "brief", "questions", "answers", "tree", "greet", "aged-questions", "store-path",
     "chain", "orchestrator-for", "orchestrator-reports", "coordinator-for", "coordinator-reports", "lead-for",
     "digest", "routing-status", "route", "worker-hosts", "select-worker-host",
+    "incident-export",
     "idle-check",  # read-only: lists idle live Leads (#1498)
     "attempt-check", "attempt-deliver", "attempt-report", "attempt-split", "attempt-verify",
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger
@@ -31,7 +32,7 @@ WORKER_ALLOWED_COMMANDS = frozenset({
 # Refused to a worker even with a private store: authority checks, grants and Owner-only operations.
 PRIVILEGED_COMMANDS = frozenset({
     "challenge", "ea", "ea-ack", "ea-brief", "ea-inbox", "ea-report", "hold", "hold-lift", "holds-migrate", "launch-orchestrator", "override",
-    "landing-authority", "portfolio-add", "relay-owner",
+    "landing-authority", "portfolio-add", "relay-owner", "taste-correct",
 })
 
 ROUTING_WRITES = ("routing-set", "plan-set")  # per user, so a private ledger store does not isolate them
