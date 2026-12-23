@@ -1,8 +1,8 @@
 """The live facts behind GET /__looks/live: per repo, who is running, what is asked and which alarms.
 
-    {"generated", "keys": [{"key": repo, "lead": {"state": live|stale|none}, "queued_count",
+    {"generated", "keys": [{"key": repo, "lead": {"state": live|stale|none, "blocked"?: [why]}, "queued_count",
                             "running": [{"id", "state"}], "next_ask": {"id", "waiting"} | None,
-                            "workers": [{"task", "stage", "started"}]}],
+                            "workers": [{"task", "stage", "started", "machine"?, "local"?, "delivered"?}]}],
      "alarms": [{"kind", "item_id"}]}  # po_observe.prioritize_alarms' order, most urgent first
 
 No ledger text leaves here (#1721): looks_public names the repo, everything else is a number or a known word.
@@ -18,6 +18,10 @@ import looks_public
 
 LIVE_STATES = ("running", "blocked")  # work in flight; needs-david is the ask line, queued has not started
 CLOSED_STATES = ("landed", "dropped")
+# The registry's dispatch refusals as the words published for them; any other refusal reads OTHER_BLOCK.
+DISPATCH_BLOCKS = {"Lead rotation is pending": "rotation pending", "rotation predecessor is retired": "retired",
+                   "rotation successor has not restored the checkpoint": "checkpoint not restored"}
+OTHER_BLOCK = "cannot dispatch"
 
 
 def _module(name):
@@ -52,6 +56,26 @@ def lead_state(keys, data, now):
     return "stale" if all(stale) else "live"
 
 
+def dispatch_blocks(keys, data):
+    """Why the registered Leads of these keys cannot dispatch, in the registry's own judgement."""
+    words = set()
+    for key in keys:
+        for token in registry().session_tokens((data.get("conductors") or {}).get(key)):
+            for check in (registry().require_unretired, registry().require_rotation_dispatch):
+                try:
+                    check(data, key, token)
+                except registry().Fail as refusal:
+                    words.add(DISPATCH_BLOCKS.get(str(refusal), OTHER_BLOCK))
+    return sorted(words)
+
+
+def lead_of(name, keys, data, now):
+    if name == looks_public.UNKNOWN_REPO:
+        return {"state": "none"}
+    blocked = dispatch_blocks(keys, data)
+    return {"state": lead_state(keys, data, now), **({"blocked": blocked} if blocked else {})}
+
+
 def running_of(items):
     rows = [{"id": i["id"], "state": i["state"]} for i in items if i.get("state") in LIVE_STATES]
     return sorted(rows, key=lambda row: LIVE_STATES.index(row["state"]))  # running first, then blocked
@@ -65,17 +89,27 @@ def next_ask_of(items, now):
     return {"id": first["id"], "waiting": len(waiting)}
 
 
-def workers_of(attempts, keys):
-    """Open, undelivered worker attempts scoped to one of `keys`, newest first."""
+def workers_of(attempts, keys, labels):
+    """Open worker attempts scoped to one of `keys`, newest first; a delivered one stays until it closes."""
     rows = []
     for row in (attempts or {}).values():
-        if not isinstance(row, dict) or row.get("outcome") != "open" or row.get("delivered"):
+        if not isinstance(row, dict) or row.get("outcome") != "open":
             continue
         if not keys.intersection(attempt_scopes(row)):
             continue
         stage = row.get("kind") or row.get("stage")
-        rows.append({"task": looks_public.number(row.get("task")), "stage": stage if stage in looks_public.CANONICAL_STAGES else "",
-                     "started": looks_public.epoch(row.get("started"))})
+        # The row carries its own item and checkout: the page joins it to no other attempt.
+        shown = {"task": looks_public.number(row.get("item", row.get("task"))),
+                 "stage": stage if stage in looks_public.CANONICAL_STAGES else "",
+                 "started": looks_public.epoch(row.get("started"))}
+        environment = looks_public.recorded_environment(row)
+        if environment:
+            shown["machine"] = labels.get(environment, looks_public.UNKNOWN_MACHINE)
+        if looks_public.local_checkout(row):
+            shown["local"] = True
+        if row.get("delivered"):
+            shown["delivered"] = True
+        rows.append(shown)
     return sorted(rows, key=lambda r: r["started"] or 0, reverse=True)
 
 
@@ -91,18 +125,17 @@ def ledger_keys(data):
 
 
 def repo_blocks(data, now):
-    name_of = looks_public.repo_namer(data)
+    name_of, labels = looks_public.repo_namer(data), looks_public.machine_labels()
     grouped = {}
     for key in ledger_keys(data):
         grouped.setdefault(name_of(key), set()).add(key)
     blocks = []
     for name, keys in grouped.items():
         items = [i for i in data["items"] if name_of(i.get("repo")) == name]
-        state = "none" if name == looks_public.UNKNOWN_REPO else lead_state(keys, data, now)
-        blocks.append({"key": name, "lead": {"state": state},
+        blocks.append({"key": name, "lead": lead_of(name, keys, data, now),
                        "queued_count": sum(i.get("state") == "queued" for i in items),
                        "running": running_of(items), "next_ask": next_ask_of(items, now),
-                       "workers": workers_of(data.get("attempts"), keys)})
+                       "workers": workers_of(data.get("attempts"), keys, labels)})
     return sorted(blocks, key=lambda b: (b["lead"]["state"] != "live", b["key"]))
 
 
@@ -147,10 +180,23 @@ ALARM_KINDS = frozenset({"blocked_running", "unowned_running", "stale_running", 
                          "high_context", "repeated_rework", "low_first_review_pass"})
 
 
+def quiet_alarms(rows, items, now):
+    """po_observe raises one running alarm per item, and an unfinished prerequisite wins. Ask it again without
+    the prerequisite, so ownerless or silent work still shows."""
+    observe, by_id = po_observe(), {i["id"]: i for i in items}
+    for row in rows:
+        if row.get("kind") != "blocked_running" or row.get("item_id") not in by_id:
+            continue
+        quiet = observe.running_alarm(row["key"], by_id[row["item_id"]], False, now.timestamp())
+        if quiet:
+            yield quiet
+
+
 def alarms_of(data, now):
     safe = {**data, "items": readable(data["items"], now)}
     rows = [row for name, (root, keys) in project_keys(safe).items()
             for row in project_alarms(name, root, keys, safe, now)]
+    rows += list(quiet_alarms(rows, safe["items"], now))
     ordered = sorted(rows, key=lambda row: (row["priority"], str(row["key"]), row.get("item_id") or 0))
     return [{"kind": row["kind"], "item_id": row.get("item_id")} for row in ordered if row.get("kind") in ALARM_KINDS]
 

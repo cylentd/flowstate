@@ -90,10 +90,8 @@ def worker(attempt, name_of):
     """An open attempt. `local` only when its tree is a Windows folder that exists on this machine."""
     observed = attempt.get("observed") or {}
     scope = observed.get("scope") or (attempt.get("expected") or {}).get("scope") or ""
-    tree = observed.get("tree")
-    local = isinstance(tree, str) and re.match(r"^[a-zA-Z]:[\\/]", tree) and Path(tree).is_dir()
     return {"id": attempt["item"], "started": timestamp(attempt.get("started")),
-            "scope": name_of(scope) if scope else None, "local": bool(local),
+            "scope": name_of(scope) if scope else None, "local": looks_public.local_checkout(attempt),
             "delivered": timestamp(attempt.get("delivered"))}
 
 

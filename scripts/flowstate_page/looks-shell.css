@@ -4,7 +4,7 @@
   /* A single deep teal accent. Warnings retain text and contrast on both surfaces. */
   --paper:#edf5f3; --ink:#132e32; --muted:#4a6267; --rule:rgb(30 81 80 / 13%);
   --teal:#076b65; --hover:rgb(24 122 116 / 10%); --bar:#298980; --track:#dbeae6;
-  --rust:var(--ink); --amber:var(--quiet); --blocked:var(--ink);
+  --rust:var(--ink); --amber:var(--quiet); --blocked:var(--ink); --warn:#8f4300;
   --blue:var(--ink); --chart:var(--bar); --tint:var(--quiet); --quiet:rgb(22 107 97 / 8%);
   --action:#09665f; --action-hover:#084841;
   --glass:rgb(255 255 255 / 61%); --rim:rgb(255 255 255 / 85%);
@@ -20,6 +20,7 @@
 }
 @media(prefers-color-scheme:dark) {
   :root {
+    --warn:#f2b366;
     --paper:#131c29; --card:#222e40; --ink:#f0f4fc; --muted:#bbc8dc;
     --rule:rgb(211 228 255 / 15%); --teal:#8ddfd2; --hover:rgb(145 223 210 / 12%);
     --bar:#6bc6b6; --track:#344d53; --quiet:rgb(145 223 210 / 8%);
@@ -233,7 +234,7 @@ header .page h1 { margin:0; font:600 clamp(28px,2.5vw,34px)/1.15 var(--sans); le
   .live .grid .empty { grid-template-columns:minmax(0,1fr) auto }
   .live .leaf .name,.live .landed { padding-left:26px }
   .live .detail { margin-left:26px }
-  .live :is(.worker,.columns) { grid-template-columns:11% 13% minmax(0,1fr) 18% 14% 15% }
+  .live :is(.worker,.columns) { grid-template-columns:10% 14% minmax(0,1fr) 220px 17% 13% }
   .live .worker button { min-width:0; max-width:100% }
 }
 @media(min-width:1001px) and (max-width:1200px) {
@@ -245,7 +246,7 @@ header .page h1 { margin:0; font:600 clamp(28px,2.5vw,34px)/1.15 var(--sans); le
 }
 @media(max-width:1000px) {
   :root { --shell:min(720px,100% - 36px); --meta:14px }
-  .mast,header .wrap { grid-template-columns:auto 1fr 102px; grid-template-rows:46px auto; padding-top:6px; row-gap:8px }
+  .mast,header .wrap { grid-template-columns:auto 1fr auto; grid-template-rows:46px auto; padding-top:6px; row-gap:8px }
   .mast strong,header .wrap strong { font-size:19px }
   header nav[aria-label="View"] { grid-column:1/-1; height:auto; gap:0; justify-content:space-between; padding:3px }
   header nav[aria-label="View"] :is(a,button.chip) { padding-inline:4px; flex:auto; font-size:clamp(12px,3.55vw,15px) }

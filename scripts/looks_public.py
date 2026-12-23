@@ -8,6 +8,7 @@ import json
 import os
 import re
 import unicodedata
+from pathlib import Path
 
 import looks_api
 
@@ -19,6 +20,11 @@ ALLOW_LIST = (".flowstate", "public-repos.json")  # under home: a JSON list of f
 REPO_PARENTS = ("Projects", "Github")  # the folders under home that hold repos; their names are the known set
 STATES = frozenset({"landed", "running", "queued", "blocked", "needs-david"})
 CANONICAL_STAGES = ("build", "review", "qa", "design")
+# Per machine: {"machine_labels": {"<T3 environment ID>": "Mac"}}. Only these words are published.
+CONFIG_FILE = (".flowstate", "config.json")
+MACHINE_KEY = "machine_labels"
+MACHINE_WORDS = ("PC", "Mac", "Linux")
+UNKNOWN_MACHINE = "unknown"
 
 
 def fold(name):
@@ -39,6 +45,32 @@ def allowed_names():
     except (OSError, ValueError):
         return frozenset()
     return frozenset(fold(n) for n in listed if isinstance(n, str)) if isinstance(listed, list) else frozenset()
+
+
+def machine_labels():
+    """{environment ID: machine word} from this machine's config; a missing or odd file maps nothing."""
+    try:
+        with open(os.path.join(looks_api.HOME_DIR, *CONFIG_FILE), encoding="utf-8-sig") as handle:
+            mapped = json.load(handle)[MACHINE_KEY]
+        return {env: word for env, word in mapped.items() if word in MACHINE_WORDS}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def recorded_environment(attempt):
+    """The T3 environment ID an attempt recorded: at check-in (observed) or at remote assignment."""
+    observed, remote = attempt.get("observed"), attempt.get("remote")
+    assignment = remote.get("assignment") if isinstance(remote, dict) else None
+    for record in (observed, assignment):
+        if isinstance(record, dict) and isinstance(record.get("environment"), str):
+            return record["environment"]
+    return None
+
+
+def local_checkout(attempt):
+    """True when the attempt's own recorded tree is a Windows folder that exists on this machine."""
+    tree = (attempt.get("observed") or {}).get("tree")
+    return isinstance(tree, str) and bool(re.match(r"^[a-zA-Z]:[\\/]", tree)) and Path(tree).is_dir()
 
 
 def known_repos():

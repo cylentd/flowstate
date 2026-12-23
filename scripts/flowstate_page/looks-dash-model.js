@@ -75,6 +75,28 @@ function verifyAsks(rows,open,entries,answered=[]){
   return {ids,changed}
 }
 
+// The alarm that moves a running item out of 'moving'; po_observe raises at most one of these per item.
+const runningAlarms={unowned_running:'no-owner',stale_running:'silent'}
+// po_observe raises running alarms for work items only, so goals and epics belong to no group.
+function runningSplit(rows,alarms){
+  const flagged=new Map()
+  for(const a of alarms) if(Object.hasOwn(runningAlarms,a.kind)) flagged.set(a.item_id,runningAlarms[a.kind])
+  return new Map(rows.filter(i=>i.state==='running'&&i.kind!=='goal'&&i.kind!=='epic')
+    .map(i=>[i.id,flagged.get(i.id)||'moving']))
+}
+
+// Scopes whose two feeds list different running work: one changed between the reads, so neither count is safe.
+// Live entries carry no kind, so a goal or epic is told by its snapshot row.
+function unsteadyScopes(rows,entries){
+  const index=new Map(rows.map(i=>[i.id,i]))
+  const work=i=>i?.kind!=='goal'&&i?.kind!=='epic'
+  const listed=new Set(rows.filter(i=>i.state==='running'&&work(i)).map(i=>JSON.stringify([i.scope,i.id])))
+  const live=new Set(entries.flatMap(b=>b.running
+    .filter(r=>r.state==='running'&&work(index.get(r.id))).map(r=>JSON.stringify([b.key,r.id]))))
+  return new Set([...listed].filter(k=>!live.has(k)).concat([...live].filter(k=>!listed.has(k)))
+    .map(k=>JSON.parse(k)[0]))
+}
+
 const alarmsByKind={
   stale_running:[2,'No recent signal'],unowned_running:[2,'Running without an owner'],
   blocked_running:[2,'Blocked work'],repeated_rework:[4,'Repeated rework'],
@@ -106,4 +128,4 @@ function rank(rows,asks,alarms,workers=[]){
   return [...grouped.values()].sort((a,b)=>a.priority-b.priority ||
     (a.at??Infinity)-(b.at??Infinity)||a.id-b.id)
 }
-if(typeof module!=='undefined') module.exports={tree,rank,verifyAsks}
+if(typeof module!=='undefined') module.exports={tree,rank,verifyAsks,runningSplit,unsteadyScopes}

@@ -6,13 +6,13 @@
   header i { width:6px; height:9px }
   time { grid-column:2; justify-self:center; font-size:14px; text-align:center }
   time b { display:block; margin:0; font-size:12px }
-  .page { grid-column:3; grid-row:1; height:auto; border:0; margin-right:-18px }
-  .page label,select { width:120px; height:46px }
+  .page { grid-column:3; grid-row:1; height:auto; border:0 }
+  .page label,select { width:auto; max-width:55vw; height:44px }
   main :is(button,[tabindex],input,textarea,article,.receipts) { scroll-margin-top:90px }
   .page label { position:relative }
   .page label::after { content:''; position:absolute; top:18px; right:var(--gap); width:7px; height:7px;
     border:solid var(--muted); border-width:0 2px 2px 0; transform:rotate(45deg); pointer-events:none }
-  select { appearance:none; font-size:15px; padding-right:34px; color:var(--muted) }
+  select { appearance:none; font-size:15px; padding:0 34px 0 10px; color:var(--muted) }
   .page::before { top:90px }
   nav { grid-column:1/-1; height:44px; gap:0; justify-content:space-between }
   nav a { font-size:14px; padding-inline:5px }
@@ -77,7 +77,7 @@
   .summary button { bottom:10px }
   h3.mobile { display:block; border-bottom:1px solid var(--rule); padding-bottom:10px; font-size:21px }
   .worker { display:block; position:relative; padding:18px 94px 16px 0; min-height:117px; font-size:15px }
-  .worker span:first-child::after { content:' / ' }
+  .worker>span:first-child::after { content:' / ' }
   .worker span { padding:0; color:var(--muted); font-weight:600 }
   .worker strong { display:block; margin:7px 0; font-size:16px }
   .worker span:last-of-type { color:var(--rust); font-weight:400 }
@@ -88,7 +88,6 @@
 }
 @media(max-width:375px) {
   .wrap { width:calc(100% - 20px) }
-  .page { margin-right:-10px; margin-left:-8px }
   header strong { font-size:17px }
   header time span { display:none }
   nav a { font-size:13px; padding-inline:2px }
