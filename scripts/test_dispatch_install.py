@@ -18,7 +18,8 @@ print("OK  settings same")
 print("FIX codex AGENTS.md")
 """
 SYNC = Path(__file__).with_name("live_checkout_sync.py")
-SYSTEM_PYTHON = Path("/usr/bin/python3")  # Python 3.9 on macOS, older than the one the hooks use.
+MAC_PYTHON = Path("/usr/bin/python3")  # Python 3.9 on macOS, older than the one the hooks use.
+SYSTEM_PYTHON = MAC_PYTHON if MAC_PYTHON.exists() else Path(sys.executable)
 FAILING = 'import sys\nsys.exit("install: AGENTS.md is occupied")\n'
 
 
@@ -73,7 +74,6 @@ def test_setup_runs_the_installer_when_the_checkout_path_is_relative(pair, home,
     assert code == 0 and "FIX codex AGENTS.md" in output
 
 
-@pytest.mark.skipif(not SYSTEM_PYTHON.exists(), reason="no system Python")
 @pytest.mark.parametrize("mode, installs", [(["--before-dispatch"], True), ([], False)])
 def test_both_modes_work_with_the_system_python(pair, home, mode, installs):  # noqa: F811
     _, live, other = pair
