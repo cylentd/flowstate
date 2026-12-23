@@ -1,5 +1,22 @@
 {
   "modes": {
+    "plans": {
+      "description": "Ranked routes per job. Routes in one rank are equally good. A plan at or below taper_percent keeps only taper_jobs, and a plan that is out is skipped until its reset. See shared/model-routing.md.",
+      "taper_percent": 15,
+      "taper_jobs": ["review"],
+      "plans": {
+        "claude": {"instances": ["claudeAgent", "claudeLead"]},
+        "codex": {"instances": ["codex"], "usage": "codex"},
+        "gemini": {"instances": ["antigravity"]}
+      },
+      "jobs": {
+        "build": [["claudeAgent/claude-sonnet-5-6", "codex/gpt-6.2-sol"], ["antigravity/gemini-4-neon"]],
+        "lookup": [["claudeAgent/claude-haiku-5-5", "codex/gpt-6-luna"], ["antigravity/gemini-4-carbon"]],
+        "design": [["claudeAgent/claude-opus-5-6", "codex/gpt-6.3-astra"]],
+        "review": [["codex/gpt-6.3-astra"], ["claudeAgent/claude-opus-5-6"], ["antigravity/gemini-4-neon"]],
+        "lead": [["claudeLead/claude-sonnet-5-6"], ["codex/gpt-6.2-sol"], ["antigravity/gemini-4-neon"]]
+      }
+    },
     "budget": {
       "description": "Weekly routing policy (Owner 2026-12-14, 5-Stage Feature Pipeline): Gemini 4 Neon (low) runs Orchestrator & all Scope Leads (0 Codex) and Gemini 4 Neon/Carbon (medium) runs Stage 5 (wiring, unit/component tests, verdict.py code reviews, bug fixes, docs, CI, all flowstate repo work; 0 Codex); Codex gpt-6.3-astra (medium default; high for hard gameplay physics/feel, hero 3D worlds/shaders/rigs, and complex keyframe-to-code fidelity passes) runs Stage 1 (Game Design & Loop Brief), Stage 3 (Playable Prototype), and Stage 4 (Art, 3D & Juice Pass); Stage 2 uses Imagegen (ART-PIPELINE.md); Claude Opus handles Stage 4 Visual Gate (taste-reviewer), art direction, and visitor-facing ship review.",
       "allow": {

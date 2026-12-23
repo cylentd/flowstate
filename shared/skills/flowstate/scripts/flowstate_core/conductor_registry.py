@@ -132,6 +132,18 @@ def registration(data, token):
     return None
 
 
+def never_registered(data, token):
+    """Proof that a thread is outside Flowstate: every registration is readable and none names it, not even an
+    empty record. A damaged ledger proves nothing."""
+    try:
+        sessions = [entry["session"].split() for entry in data["conductors"].values()]
+        others = [data.get(name, {}) for name in ("coordinators", "executives", "settled")]
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return (all(held and token not in held for held in sessions)
+            and all(isinstance(rows, dict) and token not in rows for rows in others))
+
+
 def one_thread_token(value, what):
     """value must be exactly one t3:<id> token, and not a worker (delegated-task) thread."""
     if not isinstance(value, str) or value.split() != [value] or not value.startswith("t3:") or value == "t3:":
