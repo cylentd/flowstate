@@ -46,6 +46,13 @@ def test_an_open_card_says_what_its_answer_will_not_do(page_with, text):
     expect(page.get_by_role("article")).to_contain_text(text)
 
 
+def test_an_uncertain_step_warns_without_offering_a_line_to_type(page_with):
+    page = page_with([dict(OPEN, next_step=dict(STEP, line=""))], [])
+
+    expect(page.get_by_role("article")).to_contain_text("Typed words may be needed in the Orchestrator thread (t3:orc).")
+    expect(page.get_by_role("article").locator("code.type-line")).to_have_count(0)
+
+
 def test_a_delivered_answer_with_nothing_left_to_type_shows_no_notice(page_with):
     page = page_with([OPEN], [dict(SENT, delivery_problem=[], next_step=None)])
 

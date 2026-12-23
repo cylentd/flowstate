@@ -24,8 +24,10 @@ def configure(store, config):
     (store / "home" / ".flowstate" / "config.json").write_text(json.dumps(config), encoding="utf-8")
 
 
-def bind(store, key, thread):
-    (store / "wake" / f"{key}.thread").write_text(thread + "\n", encoding="utf-8")
+def bind(store, key, thread, url="https://relay.t3.codes/x", task="task-1"):
+    for suffix, text in (("thread", thread), ("url", url), ("task", task)):
+        if text is not None:
+            (store / "wake" / f"{key}.{suffix}").write_text(text + "\n", encoding="utf-8")
 
 
 @pytest.mark.parametrize("key, token, expected_key", [
@@ -73,3 +75,45 @@ def test_a_command_that_moves_a_lead_or_orchestrator_names_the_wake_to_rebind(st
 
     out = capsys.readouterr()
     assert f"wake not bound: an answer on the page will not start a turn in {successor}" in out.out + out.err
+
+
+@pytest.mark.parametrize("partial", [{"url": None}, {"url": "https://evil.example/x"}, {"task": None}],
+                         ids=["no-url", "foreign-url", "no-task"])
+def test_a_thread_file_alone_is_not_a_usable_binding(store, partial):
+    configure(store, {"looks_url": "https://example.test/looks/"})
+    bind(store, "demo", "new", **partial)
+
+    assert len(wake_binding.lines("demo", "t3:new", store / "home")) == 1
+
+
+@pytest.fixture()
+def successor(store, monkeypatch):
+    """A Lead rotation with no earlier wake, transferred to t3:new, on a machine that serves the page."""
+    configure(store, {"looks_url": "https://example.test/looks/"})
+    monkeypatch.setenv("HOME", str(store / "home"))
+    monkeypatch.setenv("T3CODE_THREAD_ID", "new")
+    seen = datetime.now(timezone.utc).isoformat()
+    row = {"id": "r1", "scope": "demo", "old": "t3:old", "new": "t3:new", "wake_task": None, "work": []}
+    ledger = {"conductors": {"demo": {"session": "t3:new", "seen": seen}}, "items": [], "lead_rotations": {"r1": row}}
+    (store / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+    return lambda *extra: main(["rotate-lead", "--repo", "demo", "restore", "r1", *extra])
+
+
+def test_restore_without_a_bound_wake_fails_and_says_how_to_bind(successor, capsys):
+    code = successor()
+
+    assert (code, "rebind wake key demo" in capsys.readouterr().err) == (2, True)
+
+
+def test_restore_succeeds_once_the_wake_is_bound(successor, store, capsys):
+    bind(store, "demo", "new")
+
+    successor()
+
+    assert json.loads(capsys.readouterr().out)["status"] == "restored"
+
+
+def test_restore_without_wake_is_an_explicit_choice_that_it_reports(successor, capsys):
+    successor("--without-wake")
+
+    assert json.loads(capsys.readouterr().out)["wake"] == "not bound"

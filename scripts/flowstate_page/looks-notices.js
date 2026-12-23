@@ -6,6 +6,7 @@
 
   function typed(step) {
     if (!step) return null;
+    if (!step.line) return el("p", { class: "notice" }, `Typed words may be needed in ${step.where}.`);
     return el("p", { class: "notice" },
       `The page cannot record this yes. Type this line in ${step.where}: `, el("code", { class: "type-line" }, step.line));
   }

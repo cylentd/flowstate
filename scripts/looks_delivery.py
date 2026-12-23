@@ -23,8 +23,12 @@ NO_ROUTE = "no wake is bound to its thread and the direct T3 send did not go thr
 RELAY_DOWN = "the wake relay could not be reached"
 RELAY_STATUS = "the wake relay answered {status}"
 PROBLEM = "Not delivered to the {name}: {reason}. Retrying."
+PENDING = "pending"  # a leg stored with the answer, whose send result is not saved yet
+UNCONFIRMED = "Delivery to the {name} is not confirmed yet. Retrying; it may arrive twice."
 UNBOUND = "No wake is bound to the current {name} thread: an answer may not start its turn."
 _lock = threading.Lock()  # a Send and a retry must not post the same leg twice
+# Results whose save failed, so this process does not send them again. A restart loses them: it resends.
+_unsaved = {}             # {(item id, answered_at): delivery record}
 
 
 def log(text):
@@ -37,6 +41,16 @@ def orchestrator_of(data, scope):
     notify = looks_api.ledger().answer_notify
     token = notify.coordinator_for(data, scope) or notify.launch_coordinator(data, scope)
     return None if token in (data.get("settled") or {}) else token
+
+
+def verified_orchestrator(data, scope):
+    """The scope's Orchestrator thread when it is registered, live and a T3 thread, else None."""
+    token = orchestrator_of(data, scope)
+    if not token or not token.startswith("t3:"):
+        return None
+    from flowstate_core.conductor_registry import is_stale
+    entry = (data.get("coordinators") or {}).get(token)
+    return token if entry and not is_stale(entry.get("seen")) else None
 
 
 def recipients(data, scope):
@@ -94,8 +108,19 @@ def push(leg, scope, token, items):
 
 def record_of(item):
     """The stored delivery of this item's current answer; a re-asked item's old record does not count."""
-    record = item.get("delivery") or {}
+    record = _unsaved.get((item["id"], item.get("answered_at"))) or item.get("delivery") or {}
     return record if record.get("answered_at") == item.get("answered_at") else {}
+
+
+def pending_record(data, item):
+    """Stored in the same ledger save as the answer, so a lost outcome save still leaves something to retry."""
+    scope = looks_api.ledger().canon(data, item["repo"])
+    item["delivery"] = {"answered_at": item["answered_at"], "legs": {leg: PENDING for leg in recipients(data, scope)},
+                        "tries": 0, "last": item["answered_at"]}
+
+
+def forget_unsaved():
+    _unsaved.clear()
 
 
 def handled(data, item):
@@ -108,13 +133,22 @@ def problems(data, item):
     if handled(data, item):
         return []
     legs = record_of(item).get("legs", {})
-    return [PROBLEM.format(name=NAMES[leg], reason=reason) for leg, reason in legs.items() if reason]
+    return [UNCONFIRMED.format(name=NAMES[leg]) if reason == PENDING else
+            PROBLEM.format(name=NAMES[leg], reason=reason) for leg, reason in legs.items() if reason]
 
 
 def wake_note(data, repo):
     """Said on an open card when a rotation or launch left a wake unbound and no T3 send can replace it."""
     if os.environ.get("T3CODE_CLI_PATH"):
         return ""
+    try:  # one card's unreadable wake must not take the whole feed down
+        return unbound_note(data, repo)
+    except Exception as err:
+        log(f"wake check for {repo} failed: {type(err).__name__}")
+        return UNBOUND.format(name=NAMES[LEAD])
+
+
+def unbound_note(data, repo):
     scope = looks_api.ledger().canon(data, repo)
     notes = []
     for leg, token in recipients(data, scope).items():
@@ -124,19 +158,53 @@ def wake_note(data, repo):
     return " ".join(notes)
 
 
-def save(outcomes, now):
+def save(outcomes):
     led = looks_api.ledger()
     with led.locked():
         data = led.load()
         for item in data["items"]:
-            if item["id"] in outcomes:
-                answered_at, legs = outcomes[item["id"]]
-                if item.get("answered_at") != answered_at:
-                    continue
-                tries = record_of(item).get("tries", 0) + 1
-                item["delivery"] = {"answered_at": answered_at, "legs": legs, "tries": tries,
-                                    "last": looks_api.iso(now)}
+            record = outcomes.get((item["id"], item.get("answered_at")))
+            if record:
+                item["delivery"] = record
         led.save(data)
+
+
+def keep(outcomes):
+    """Save the results; on failure warn and hold them in memory for the next retry."""
+    try:
+        save(outcomes)
+    except Exception as err:
+        log(f"delivery results not saved, will retry: {type(err).__name__}")
+        _unsaved.update(outcomes)
+        return
+    for key in outcomes:
+        _unsaved.pop(key, None)
+
+
+def still_waiting(answers):
+    """Those of `answers` ({(id, answered_at)}) no one has acted on, read from the ledger now."""
+    data = looks_api.ledger().load()
+    return [i for i in data["items"] if (i["id"], i.get("answered_at")) in answers and not handled(data, i)]
+
+
+def send_scope(data, scope, answers, now, outcomes):
+    """Send the legs still owed for one scope's answers into `outcomes`. Returns the repos whose Lead took it."""
+    woken = []
+    for leg, token in recipients(data, scope).items():
+        due = [i for i in still_waiting(answers) if record_of(i).get("legs", {}).get(leg) != ""]
+        if not due:
+            continue
+        reason = push(leg, scope, token, due)
+        for item in due:
+            key = (item["id"], item["answered_at"])
+            if key not in outcomes:
+                before = record_of(item)
+                outcomes[key] = {"answered_at": item["answered_at"], "legs": dict(before.get("legs", {})),
+                                 "tries": before.get("tries", 0) + 1, "last": looks_api.iso(now)}
+            outcomes[key]["legs"][leg] = reason or ""
+        if leg == LEAD and not reason:
+            woken += [repo for repo in dict.fromkeys(i["repo"] for i in due) if repo not in woken]
+    return woken
 
 
 def deliver(ids, now=None):
@@ -147,30 +215,25 @@ def deliver(ids, now=None):
         groups = {}
         for item in data["items"]:
             if item["id"] in ids and item.get("answer"):
-                groups.setdefault(looks_api.ledger().canon(data, item["repo"]), []).append(item)
-        outcomes, woken = {}, []
-        for scope, items in groups.items():
-            for leg, token in recipients(data, scope).items():
-                due = [i for i in items if record_of(i).get("legs", {}).get(leg) != ""]
-                if not due:
-                    continue
-                reason = push(leg, scope, token, due)
-                for item in due:
-                    legs = outcomes.setdefault(item["id"], (item["answered_at"], dict(record_of(item).get("legs", {}))))[1]
-                    legs[leg] = reason or ""
-                if leg == LEAD and not reason:
-                    woken += [repo for repo in dict.fromkeys(i["repo"] for i in due) if repo not in woken]
+                scope = looks_api.ledger().canon(data, item["repo"])
+                groups.setdefault(scope, set()).add((item["id"], item.get("answered_at")))
+        wanted = set().union(*groups.values())
+        outcomes = {key: record for key, record in _unsaved.items() if key in wanted}
+        woken = []
+        for scope, answers in groups.items():
+            woken += [repo for repo in send_scope(data, scope, answers, now, outcomes) if repo not in woken]
         if outcomes:
-            save(outcomes, now)
+            keep(outcomes)
     return woken
 
 
 def is_due(data, item, now):
     record = record_of(item)
-    if not any(record.get("legs", {}).values()) or not looks_api.is_recently_answered(item, now):
+    owed = (item["id"], item.get("answered_at")) in _unsaved or any(record.get("legs", {}).values())
+    if not owed or not looks_api.is_recently_answered(item, now):
         return False
     last = looks_api.parse_time(record.get("last"))
-    wait = min(RETRY_FIRST_S * 2 ** (record.get("tries", 1) - 1), RETRY_MAX_S)
+    wait = min(RETRY_FIRST_S * 2 ** max(record.get("tries", 1) - 1, 0), RETRY_MAX_S)
     return not handled(data, item) and (last is None or now - last >= timedelta(seconds=wait))
 
 

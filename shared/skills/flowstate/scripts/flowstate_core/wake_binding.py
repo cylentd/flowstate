@@ -8,24 +8,35 @@ import re
 from .looks_links import looks_base
 from .store import store_dir
 
+URL_PREFIX = "https://relay.t3.codes/"  # the T3 relay, the only host the page server posts to (looks_api.py)
+
 
 def orchestrator_key(token):
     """The wake key of one Orchestrator thread: `wake/<key>.url` beside the Leads' files."""
     return "orchestrator-" + re.sub(r"[^\w.-]", "-", token.removeprefix("t3:"))
 
 
-def bound_thread(store, key):
+def first_line(path):
+    """The file's first line, or "" when it is missing or unreadable."""
     try:
-        return (store / "wake" / f"{key}.thread").read_text(encoding="utf-8").strip()
+        with open(path, encoding="utf-8-sig") as handle:
+            return handle.readline().strip()
     except (OSError, UnicodeError):
         return ""
 
 
+def usable(store, key, thread):
+    """The binding names this thread, has a relay URL to post to and the task that owns the URL."""
+    wake = store / "wake"
+    return (first_line(wake / f"{key}.thread") == thread and first_line(wake / f"{key}.url").startswith(URL_PREFIX)
+            and bool(first_line(wake / f"{key}.task")))
+
+
 def lines(key, token, home=None):
-    """One warning when the page is configured and `key`'s wake does not name `token`'s thread."""
+    """One warning when the page is configured and `key` has no usable wake for `token`'s thread."""
     if not token or not token.startswith("t3:") or not looks_base(home):
         return []
-    if bound_thread(store_dir(), key) == token.removeprefix("t3:"):
+    if usable(store_dir(), key, token.removeprefix("t3:")):
         return []
     return [f"wake not bound: an answer on the page will not start a turn in {token}; rebind wake key {key} "
             "from that thread (adapters/t3-wake.md)"]

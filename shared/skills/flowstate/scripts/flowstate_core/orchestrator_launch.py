@@ -6,9 +6,11 @@ project IDs the portfolio holds. `receipt` lets that thread prove its own regist
 shows an agent, not the user, as its creator.
 """
 import json
+import sys
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
+from . import wake_binding
 from .authority import EA, bind_message, identify, require_role
 from .conductor_registry import (
     ORCHESTRATOR, Fail, bind_scope, bound_coordinator, current_t3_thread, is_coordinator, is_stale, one_thread_token,
@@ -138,6 +140,20 @@ def change(data, args, stamp):
     return prepare(data, entry, project, caller, args.authorized_by, stamp)
 
 
+def missing_wake(token):
+    return wake_binding.lines(wake_binding.orchestrator_key(token), token)
+
+
+def entry_check(data, project, token, without_wake):
+    """The receipt, refused while the calling Orchestrator has no usable wake: only it can bind one."""
+    row = receipt(data, project, token)
+    missing = missing_wake(token)
+    if missing and not without_wake:
+        raise Fail(f"{missing[0]}; then run receipt again, or pass --without-wake if T3 gives no webhook URL",
+                   EXIT_INVALID_ITEM)
+    return dict(row, wake="not bound") if missing else row
+
+
 def register(sub, locked, load, save, now):
     def run_change(args):
         with locked():
@@ -146,6 +162,9 @@ def register(sub, locked, load, save, now):
             if changed:
                 save(data)
         print(json.dumps(result))
+        if args.action == "register":  # the new thread cannot be bound from here; its receipt enforces it
+            for line in missing_wake(result["new"]):
+                print(line, file=sys.stderr)
 
     parser = sub.add_parser("launch-orchestrator", help="the Executive Assistant starts or adopts a project's Orchestrator")
     actions = parser.add_subparsers(dest="action", required=True)
@@ -164,4 +183,6 @@ def register(sub, locked, load, save, now):
     kept.add_argument("--path", required=True, help="the project's root")
     kept.set_defaults(func=run_change)
     proof = actions.add_parser("receipt", help="the calling thread's own launch, for its entry check")
-    proof.set_defaults(func=lambda _: print(json.dumps(receipt(load(), project_identity(), current_t3_thread()))))
+    proof.add_argument("--without-wake", action="store_true", help="only when T3 gives no webhook URL")
+    proof.set_defaults(func=lambda args: print(json.dumps(
+        entry_check(load(), project_identity(), current_t3_thread(), args.without_wake))))

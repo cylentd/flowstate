@@ -183,6 +183,8 @@ def cmd_answer(args):
                   f"at {item.get('answered_at', '')}: {item['answer']}")
             return EXIT_ALREADY_ANSWERED
         owner_relay.answer(data, item, args, now(), getattr(args, "env", None))
+        if stage := getattr(args, "stage", None):  # the look page records its pending delivery in this save
+            stage(data, item)
         save(data)
     print("answered")
     if getattr(args, "notify", True):  # the look page sends its own, to keep the outcome

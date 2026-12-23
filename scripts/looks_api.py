@@ -56,7 +56,6 @@ STATUS_OK, STATUS_BAD, STATUS_FORBIDDEN, STATUS_NOT_FOUND = 200, 400, 403, 404
 STATUS_CONFLICT, STATUS_TOO_LARGE, STATUS_SERVER_ERROR, STATUS_REDIRECT = 409, 413, 500, 300  # last: first non-2xx
 EXIT_ALREADY_ANSWERED = 3        # conductor-ledger.py answer: first answer wins
 BATCH_CAP = 20                   # answers per Send; 20 entries still fit BODY_CAP at about 400 bytes each
-WAKE_URL_PREFIX = "https://relay.t3.codes/"  # the T3 relay; a wake file holds a token, so nothing else is called
 WAKE_TIMEOUT_S = 5               # a slow relay must not hold the page's Send
 WAKE_AGENT = "looks-page/1"      # Cloudflare before the relay refuses urllib's default agent (error 1010, 2026-11-19)
 
@@ -302,7 +301,7 @@ def build_item(item, data, now):
         "answered_via": item.get("answered_via", ""), "answered_at": item.get("answered_at", ""),
         "delivery_problem": looks_delivery.problems(data, item) if item.get("answer") else [],
         "wake_note": looks_delivery.wake_note(data, item["repo"]) if is_open(item) else "",
-        "next_step": next_step(item, looks_delivery.orchestrator_of(data, scope)),
+        "next_step": next_step(item, looks_delivery.verified_orchestrator(data, scope)),
         "captures": [capture_entry(f"/__looks/img?id={item['id']}&n={n}", f, labels) for n, f in enumerate(files)],
     }
 
@@ -347,7 +346,9 @@ def answer(item_id, text):
         return STATUS_BAD, {"ok": False, "error": "need an integer id and non-empty text"}
     led = ledger()
     # The page is the user, not the thread that started it. looks_delivery sends the notices and keeps the outcome.
-    args = argparse.Namespace(id=item_id, text=text, via=VIA, env={}, notify=False)
+    import looks_delivery
+    args = argparse.Namespace(id=item_id, text=text, via=VIA, env={}, notify=False,
+                              stage=looks_delivery.pending_record)
     with _answer_lock, contextlib.redirect_stdout(io.StringIO()):
         try:
             code = led.cmd_answer(args) or 0
@@ -394,17 +395,12 @@ def wake_url(name, *, thread=None, repo=None):
     path = store and store / "wake" / f"{name}.url"
     if not path or not path.is_file():
         return None
-    if thread is not None:
-        try:
-            bound = path.with_suffix(".thread").read_text(encoding="utf-8").strip()
-        except (FileNotFoundError, UnicodeError):
-            return None
-        if bound != thread:
-            return None
-    with open(path, encoding="utf-8") as handle:
-        url = handle.readline().strip()
-    if not url.startswith(WAKE_URL_PREFIX):
-        print(f"looks: wake url for {name} is not on {WAKE_URL_PREFIX}, skipped", file=sys.stderr)
+    from flowstate_core.wake_binding import URL_PREFIX, first_line  # a wake file holds a token: one host only
+    if thread is not None and first_line(path.with_suffix(".thread")) != thread:
+        return None
+    url = first_line(path)
+    if not url.startswith(URL_PREFIX):
+        print(f"looks: wake url for {name} is not on {URL_PREFIX}, skipped", file=sys.stderr)
         return None
     return url
 

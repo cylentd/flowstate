@@ -239,29 +239,73 @@ def visible_note_points(note):
 
 
 # What the page may never record (flowstate-page.md, "Answered on the page"): a land yes or a reapproval token.
-_LANDING = re.compile(r"\b(?:merge|land|release)\b", re.IGNORECASE)
+# A line is offered only for explicit intent; anything else that might need typed words says so without one.
 _REAPPROVE = re.compile(r"\breapprove [0-9a-f]{12}\b")  # freeze_approvals.py: TOKEN_LEN hex characters
-_DECLINED = re.compile(r"\s*(?:\w+:\s*)?(?:no\b|not\b|reject|hold|wait|keep|do not|don't|redo)", re.IGNORECASE)
-_AGREED = re.compile(r"\s*(?:approved?|yes)\b", re.IGNORECASE)
+_LAND_WORD = re.compile(r"\b(?:merge|land)\b", re.IGNORECASE)
+_LAND_ASK = re.compile(r"\s*(?:(?:should|shall|can|may)\s+(?:i|we)\s+|(?:ok|okay|ready)\s+to\s+)?(?:merge|land)\b",
+                       re.IGNORECASE)
+_LAND_OPTION = re.compile(r"\s*(?:merge|land)\b", re.IGNORECASE)
+_RELEASE_ASK = re.compile(r"\s*release\b", re.IGNORECASE)  # "release notes" mid-sentence is not an ask to release
+_EITHER = re.compile(r"\bor\b|:", re.IGNORECASE)          # a bare yes to "merge or rebase?" picks neither
+_QUALIFIED = re.compile(r"\b(?:but|after|later|unless|until|not|wait|hold)\b", re.IGNORECASE)
+_DECLINED = re.compile(r"\s*(?:no\b|not\b|never\b|reject|decline|cancel|stop\b|hold|wait|later\b|defer|keep|close|"
+                       r"discard|abandon|drop|do not|don't|redo)", re.IGNORECASE)
+_AGREED = re.compile(r"\s*(?:yes|approved?|ok|okay|go ahead|do it)\s*[.!]?\s*$", re.IGNORECASE)
+_PICKED = re.compile(r"\s*([\w-]+)\s*:\s*(.*)$", re.DOTALL)
 RECORDED_RELEASE = "prod-release"  # owner_relay accepts this decision's plain approval from the page
 ORCHESTRATOR_PLACE = "the Orchestrator thread"
 
 
+def _approving(words):
+    return bool((_LAND_OPTION.match(words) or _REAPPROVE.search(words)) and not _QUALIFIED.search(words))
+
+
+def _verdict(answer, options):
+    """(verdict, picked words): "open", "declined", "agreed" or "unclear"."""
+    if not answer:
+        return "open", ""
+    picked = _PICKED.match(answer)
+    key = picked.group(1).lower() if picked else ""
+    if key != "approve" and key not in {o["key"].lower() for o in options}:
+        key = ""
+    words = picked.group(2) if key else answer
+    if key == "reject" or _DECLINED.match(words):
+        return "declined", words
+    agreed = _AGREED.match(words) or _approving(words) or (key == "approve" and not _QUALIFIED.search(words))
+    return ("agreed" if agreed else "unclear"), words
+
+
 def next_step(item, orchestrator):
-    """{"line", "where"} when this ask still needs words typed in a thread, else None. Advice only:
-    nothing here records or grants an approval."""
+    """{"line", "where"} when this ask may still need words typed in a thread, else None. `line` is "" when
+    the intent, the target or the thread is not certain. `orchestrator` is a verified live thread or None.
+    Advice only: nothing here records or grants an approval."""
+    question = str(item.get("question") or item.get("title") or "")
+    options = options_of(item, question)
+    asked = "\n".join([question, *(o["text"] for o in options)])
+    tokens = set(_REAPPROVE.findall(asked))
+    sentences = _SENTENCE_END.split(question)
+    if not tokens and ((item.get("decision") or {}).get("kind") == RECORDED_RELEASE or not (
+            _LAND_WORD.search(asked) or any(_RELEASE_ASK.match(s) for s in sentences))):
+        return None
+    verdict, words = _verdict(str(item.get("answer") or ""), options)
+    if verdict == "declined":
+        return None
     where = f"{ORCHESTRATOR_PLACE} ({orchestrator})" if orchestrator else ORCHESTRATOR_PLACE
-    options = [str(o.get("text") or "") for o in item.get("options") or [] if isinstance(o, dict)]
-    asked = "\n".join([str(item.get("question") or ""), *options])
-    if token := _REAPPROVE.search(asked):
-        return {"line": token.group(0), "where": where}
-    if (item.get("decision") or {}).get("kind") == RECORDED_RELEASE or not _LANDING.search(asked):
-        return None
-    answer = str(item.get("answer") or "")
-    if answer and (_DECLINED.match(answer) or not (_AGREED.match(answer) or _LANDING.search(answer))):
-        return None
-    branch = f" on branch {item['branch']}" if item.get("branch") else ""
-    return {"line": f"Yes: land #{item['id']}{branch}", "where": where}
+    line = ""
+    if orchestrator and verdict != "unclear":
+        if len(tokens) == 1:
+            line = tokens.pop()
+        elif not tokens and item.get("branch") and _means_landing(sentences, options, verdict, words):
+            line = f"Yes: land #{item['id']} on branch {item['branch']}"
+    return {"line": line, "where": where}
+
+
+def _means_landing(sentences, options, verdict, words):
+    if any(s.rstrip().endswith("?") and _LAND_ASK.match(s) and not _EITHER.search(s) for s in sentences):
+        return True
+    if verdict == "open":
+        return any(_approving(o["text"]) for o in options)
+    return _approving(words)
 
 
 _WORKTREE_REL = re.compile(r"/(?:\.t3/worktrees/[^/]+/[^/]+|\.claude/worktrees/[^/]+)/(.+)$", re.IGNORECASE)

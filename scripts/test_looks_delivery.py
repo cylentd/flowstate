@@ -120,3 +120,74 @@ def test_an_open_card_says_when_the_leads_wake_is_not_bound(home, wakes, bound, 
     wake_file(home, "demo-app", WAKE_PREFIX + "tok", thread=bound)
 
     assert looks_api.build_payload()["open"][0]["wake_note"] == note
+
+
+UNCONFIRMED = "Delivery to the Lead is not confirmed yet. Retrying; it may arrive twice."
+
+
+@pytest.fixture
+def lost_save(monkeypatch):
+    """The outcome save times out until `lost_save.undo()`."""
+    def timeout(*_):
+        raise TimeoutError("ledger lock")
+    with monkeypatch.context() as patch:
+        patch.setattr(looks_delivery, "save", timeout)
+        yield patch
+    looks_delivery.forget_unsaved()
+
+
+def test_an_answer_is_stored_with_its_delivery_still_to_do(home, wakes, monkeypatch):
+    put_with_live_leads(home, [item(1)])
+    monkeypatch.setattr(looks_delivery, "deliver", lambda *_: [])
+
+    batch((1, "yes"))
+
+    assert problems() == [UNCONFIRMED]
+
+
+def test_a_lost_outcome_save_is_retried_without_a_second_send(home, wakes, lost_save):
+    put_with_live_leads(home, [item(1)])
+    wake_file(home, "demo-app", WAKE_PREFIX + "tok")
+    out = batch((1, "yes"))
+    lost_save.undo()
+
+    looks_delivery.retry(later())
+
+    stored = json.loads(ledger_file(home).read_text(encoding="utf-8"))["items"][0]["delivery"]["legs"]
+    assert (out["woken"], len(wakes), stored) == (["demo-app"], 1, {"lead": ""})
+
+
+def test_a_restart_after_a_lost_outcome_save_sends_again(home, wakes, lost_save):
+    put_with_live_leads(home, [item(1)])
+    wake_file(home, "demo-app", WAKE_PREFIX + "tok")
+    batch((1, "yes"))
+    lost_save.undo()
+    looks_delivery.forget_unsaved()
+
+    looks_delivery.retry(later())
+
+    assert (len(wakes), problems()) == (2, [])
+
+
+def test_a_retry_id_collected_before_the_answer_was_acted_on_sends_nothing(home, wakes):
+    put_with_live_leads(home, [item(1)])
+    batch((1, "yes"))
+    data = json.loads(ledger_file(home).read_text(encoding="utf-8"))
+    data["items"][0]["acted_at"] = "9999-01-01T00:00:00Z"
+    ledger_file(home).write_text(json.dumps(data), encoding="utf-8")
+    wake_file(home, "demo-app", WAKE_PREFIX + "tok")
+
+    looks_delivery.deliver({1})
+
+    assert list(wakes) == []
+
+
+def test_an_unreadable_wake_url_marks_only_its_own_card(home, wakes):
+    put_with_live_leads(home, [item(1, repo="a"), item(2, repo="b")])
+    for repo in "ab":
+        wake_file(home, repo, WAKE_PREFIX + "tok")
+    (home / "store" / "wake" / "a.url").write_bytes(b"\xff\xfe\x00bad")
+
+    notes = {row["repo"]: row["wake_note"] for row in looks_api.build_payload()["open"]}
+
+    assert notes == {"a": "No wake is bound to the current Lead thread: an answer may not start its turn.", "b": ""}

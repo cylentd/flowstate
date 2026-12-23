@@ -9,7 +9,7 @@ Run `digest --repo K --session t3:<id>` first, alongside `ListAgents`. Proceed o
 ## Codex rotation ID
 
 1. If the transfer named a wake task, update that exact task with `schedule_task`, passing only `scheduledTaskId` and `bindToCurrentThread: true`. This preserves the enabled state and webhook URL. Run `rotate-lead --repo K bind ID --task TASK --bound-thread THREAD` with its receipt fields. If the receipt names a different task or thread, report the failure and leave the checkpoint pending.
-2. Run `rotate-lead --repo K restore ID`. On `restored`, reconcile the returned item IDs, open attempt IDs and next actions with the digest before continuing. Reuse the existing attempts. On `already-restored`, end this replay turn. If the first restore result was lost, inspect the ledger and existing attempts before the Orchestrator authorizes any retry of the work.
+2. Run `rotate-lead --repo K restore ID`. If it refuses for a missing wake, create the [wake trigger](t3-wake.md) and run it again. On `restored`, reconcile the returned item IDs, open attempt IDs and next actions with the digest before continuing. Reuse the existing attempts. On `already-restored`, end this replay turn. If the first restore result was lost, inspect the ledger and existing attempts before the Orchestrator authorizes any retry of the work.
 3. Keep the existing wake task even if it is paused. Skip the wake creation and deletion procedure below for this rotation.
 
 ## Claude handoff
