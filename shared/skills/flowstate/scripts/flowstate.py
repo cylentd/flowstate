@@ -206,8 +206,7 @@ def cmd_answers(args):
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return
     for row in rows:
-        print(f"#{row['id']} {row['answered_at']} via {row.get('answered_via', '')}: "
-              f"{row.get('title', '')} -> {row['answer']}")
+        print(answer_notify.answer_line(row))
 
 
 def cmd_questions(args):
