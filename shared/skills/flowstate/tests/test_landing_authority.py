@@ -166,6 +166,50 @@ def test_a_reporting_line_is_no_substitute_for_a_registered_ea_launch(landing):
     assert (done.code, "no Owner-authorized Orchestrator launch" in done.err) == (UNAUTHORIZED, True)
 
 
+def retired_ancestor(landing, **fields):
+    """Put a retired, EA-launched registration with no `role` above the live Orchestrator."""
+    def change(data):
+        live = data["coordinators"]["t3:orch"]
+        live.pop("root", None)
+        live["predecessor"] = "t3:old"
+        data.setdefault("settled", {})["t3:old"] = {"predecessor": "t3:ea", "coordinator_successor": "t3:orch", **fields}
+        data.setdefault("orchestrator_launches", {})["old"] = {
+            "status": "registered", "project": landing[2], "new": "t3:old", "by": "t3:ea", "authorized_by": "start"}
+
+    landing[0].edit(change)
+
+
+@pytest.mark.parametrize("actor", ["lead", "orch"])
+def test_a_live_orchestrator_registration_without_a_role_is_an_orchestrator(landing, actor):
+    evidence_for(landing)
+    landing[0].edit(lambda data: data["coordinators"]["t3:orch"].pop("role", None))
+    done = check(landing, actor)
+    assert done.code == 0, done.err
+
+
+def test_a_retired_registration_with_a_successor_and_no_role_is_an_orchestrator(landing):
+    evidence_for(landing)
+    retired_ancestor(landing, project_binding=landing[2])
+    done = check(landing)
+    assert done.code == 0, done.err
+
+
+@pytest.mark.parametrize("binding", [{}, {"project_binding": None}], ids=["missing", "null"])
+def test_a_retired_ancestor_without_a_project_binding_does_not_cross_projects(landing, binding):
+    evidence_for(landing)
+    retired_ancestor(landing, role="orchestrator", **binding)
+    done = check(landing)
+    assert done.code == 0, done.err
+
+
+@pytest.mark.parametrize("fields", [{"project_binding": "elsewhere"}, {"scope": "other"}], ids=["project", "scope"])
+def test_a_retired_ancestor_of_another_project_or_scope_is_refused(landing, fields):
+    evidence_for(landing)
+    retired_ancestor(landing, **fields)
+    done = check(landing)
+    assert (done.code, "different scope or project" in done.err) == (UNAUTHORIZED, True)
+
+
 def release(landing, candidate=None, *, repo="app", answer="Yes"):
     world, sha, *_ = landing
     item = world.ask("--decision", "prod-release", "--candidate", candidate or sha, repo=repo)
