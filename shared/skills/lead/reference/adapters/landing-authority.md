@@ -12,8 +12,10 @@ For a repository merge with no deployment effect, the verified Lead may use the 
 
 ## Stage approved work
 
+Nothing before production release is an Owner ask ([Asking Owner](../../../../instructions.md#asking-owner)). A branch push, a PR in the project's own repository and a merge to isolated staging are not tagged `external-message` or `prod-release`. If isolation or authority cannot be verified, do not merge: file it as a defect.
+
 1. Identify the exact source candidate, destination and actual CI and deploy paths. Inspect repo workflows, hosting targets and branch or ref triggers. Verify that publishing a review ref, advancing staging or merging into the target cannot publish to live users. Unknown isolation leaves that path blocked. A path that can publish automatically to production follows the production gate.
-2. Require an independent review of the exact candidate and base, green required CI, and the applicable product QA and taste verdict on the staged candidate or its equivalent isolated preview. Preserve the project's test disclosures and necessary dedicated approvals. A source or build input change invalidates affected evidence.
+2. Require an independent review of the exact candidate and base, green required CI, and the applicable product QA and taste verdict on the staged candidate or its equivalent isolated preview. Preserve the project's test disclosures and necessary dedicated approvals, and run its leak scan on a public repo. A source or build input change invalidates affected evidence.
 3. Run `flowstate.py landing-authority --repo KEY --action staging --target TARGET --candidate SHA` immediately before advancing staging. Require exit 0 and match the returned target and SHA to the pending operation. See [policy and gate evidence](../../../flowstate/reference/config.md#staging-and-production). Missing configuration or evidence blocks the deployment.
 4. The authorized Lead may advance isolated staging and pass the staging consent flag after those checks. An explicitly bound project Orchestrator may do so under the same checks when responsible for delivery. Follow the repo's landing tool and record destination, verified SHA and evidence. An isolated review or CI ref may be used earlier to obtain the required checks.
 
