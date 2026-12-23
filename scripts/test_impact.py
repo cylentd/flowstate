@@ -880,6 +880,8 @@ def test_ledger_cli_changes_select_legacy_entry_point_consumers(path):
     ("shared/skills/flowstate/scripts/flowstate_core/coordinator_handoffs.py",
      "shared/skills/flowstate/tests/test_coordinator_handoffs.py"),
     ("git-hooks/pre-push", "scripts/test_land.py"),
+    ("git-hooks/pre-push", "scripts/test_git_hooks.py"),
+    ("git-hooks/pre-commit", "scripts/test_git_hooks.py"),
     ("scripts/git-land.sh", "scripts/test_land.py"),
     ("scripts/stale_base.py", "scripts/test_land.py"),
     ("scripts/leak_scan.py", "shared/skills/bug-bounty/scripts/test_skill_hygiene.py"),

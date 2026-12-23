@@ -149,7 +149,9 @@
     "remote-test-offload": {"paths": ["scripts/remote_test_offload.py", "scripts/test_remote_test_offload.py"],
                             "suites": ["scripts/test_remote_test_offload.py", "scripts/test_land*.py"]},
     "git-land": {"paths": ["scripts/git-land.sh"], "suites": ["testsched"]},
-    "git-hooks": {"paths": ["git-hooks/"], "suites": ["git-hooks/test_*", "scripts/test_git_land.sh", "testsched"]},
+    "git-hooks": {"paths": ["git-hooks/"], "suites": ["git-hooks/test_*", "scripts/test_git_hooks.py",
+                                                      "scripts/test_git_land.sh", "testsched"]},
+    "git-hooks-test": {"paths": ["scripts/test_git_hooks.py"], "suites": ["scripts/test_git_hooks.py"]},
     "testsched": {"paths": ["testsched/"], "suites": ["testsched", "shared/hooks/test_browser_gate.py",
                                                   "scripts/test_land_review_rebase.py"]},
     "agent-framework": {"paths": ["packages/agent-framework/"], "suites": ["packages/agent-framework/tests/test_*.py"]}
