@@ -45,6 +45,21 @@
 .live .landed .track { visibility:hidden }
 .live button.outline:disabled { opacity:1; color:var(--muted); border-color:var(--rule) }
 .live .why { font-weight:400; color:var(--muted) }
+.live .leadBlock .heading .cannot { display:inline-flex; align-items:center; gap:6px; padding:2px 10px;
+  border:1px solid var(--warn); border-radius:var(--radius); color:var(--warn); font-weight:600 }
+.live .leadBlock .heading .cannot .glyph { color:var(--warn) }
+.live .summary h4 { margin:8px 0 2px; font-size:13px; color:var(--muted) }
+.live :is(.running-split,.fleet) { display:block }
+.live .summary :is(.run-silent,.run-no-owner) { margin-top:var(--gap) }
+.live .summary h4 .glyph { margin-right:6px }
+.live :is(.summary h4,.running-split span).warn,
+.live .state-count.warn,.live .state-count.warn .glyph { color:var(--warn) }
+.live .worker .started { white-space:nowrap }
+.live .issues li.stuck .issue>span.identity:first-child,.live .issues li.stuck .identity .glyph { color:var(--warn); font-weight:600 }
+.live .issues li.stuck .identity .glyph { margin-right:6px; vertical-align:-.2em }
+.live .issues li.stuck>button { flex:none; min-height:var(--hit); white-space:nowrap }
+.live .issues li.stuck>button .glyph { margin-left:5px }
+@media(max-width:1000px){ .live .dashboard-filter select { width:auto; min-width:max-content } }
 .live .issues>.why { display:block }
 .live .leadBlock .heading .why { margin-left:auto }
 .live .leadBlock .heading .why+button { margin-left:0 }
@@ -63,6 +78,8 @@
   .live .progress .other { margin-top:4px }
 }
 @media(max-width:1000px){
+  /* A block title: an inline one left an empty line between a decision and how long it has waited. */
+  .live .issue .identity { display:block }
   .live .issue b { font-weight:400; font-size:var(--small); text-wrap:wrap }
   .live .worker .state { display:block }
   .live .worker button { position:static; display:block; margin-left:auto }

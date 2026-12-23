@@ -48,6 +48,8 @@ let scope='flowstate', activeScope=scope, selected, data, index, groups, leaves
 let scopes=[], blocks=new Map(), issues=[], openIds=new Set(), days=[], maximum, day, liveAt
 let loading=false, paused=true, failure='', draftId, review, apiAt, expiry
 let changed=new Set()
+let split=new Map() // running item id -> moving, silent or no-owner
+let unsteady=new Set() // scopes whose feeds disagree on running work
 let inspected=false
 // How old a feed may be before actions pause, in seconds (the approved prototype's budget).
 const FRESH=30*60
@@ -107,6 +109,8 @@ function install(snapshot,live){
   groups=nextGroups
   leaves=groups.flatMap(g=>g.items)
   issues=ranked
+  unsteady=unsteadyScopes(rows,entries)
+  split=runningSplit(rows.filter(i=>!unsteady.has(i.scope)),live.alarms)
   scopes=[...new Set(rows.map(i=>i.scope))].sort()
   activity()
   if(!index.has(selected)||!included(index.get(selected).scope)) selectScope(scopes.includes(scope)?scope:'All scopes')
@@ -278,6 +282,10 @@ root.addEventListener('click',async e=>{
     return
   }
   if(command==='nudge') return draft(index.get(+value))
+  if(command==='stuck'){
+    activeScope=scopes[+value]
+    return navigate('status','block-'+value)
+  }
   if(command==='lead') return navigate('status','target-'+value)
   if(['item','issue','return'].includes(command)) return showItem(+value)
   if(command==='toggle') expanded.has(key)?expanded.delete(key):expanded.add(key)

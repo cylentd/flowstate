@@ -135,7 +135,7 @@ def test_a_nested_pick_keeps_its_goal_and_reaches_its_lead_and_back(opened):
     page.locator("#item-2").click()
     page.locator("#lead-2").click()
     expect(page.locator(".leadBlock.current .worker")).to_contain_text("#2 \u00b7 Running \u00b7 flowstate")
-    expect(page.locator(".leadBlock.current .worker")).to_contain_text("Unavailable")
+    expect(page.locator(".leadBlock.current .worker")).to_contain_text("Machine unknown")
     page.locator("#return-2").click()
     expect(page.locator("#selected-2")).to_be_focused()
 
@@ -323,10 +323,7 @@ def test_quota_distinguishes_the_repeated_hour_in_viewer_time(opened):
 
 def test_a_worker_and_lead_seen_on_this_pc_say_so(opened):
     from playwright.sync_api import expect
-    bodies = feeds()
-    started = bodies["snapshot"]["at"] - 600
-    bodies["snapshot"]["workers"] = [dict(scope="flowstate", id=2, started=started, local=True)]
-    page = opened("?view=status", bodies=bodies)
+    page = opened("?view=status", bodies=worker_feeds(local=True))
     expect(page.locator(".worker")).to_contain_text("PC \u00b7 checkout")
     expect(page.locator(".leadBlock .heading").first).to_contain_text("PC")
 
@@ -443,3 +440,236 @@ def test_coming_back_to_questions_restores_the_card_and_typed_answer(opened):
     page.go_back()
     expect(page.locator("#dash")).to_be_visible()
     assert holds(page) == []
+
+
+def worker_feeds(**worker):
+    bodies = feeds()
+    bodies["live"]["keys"][0]["workers"][0].update(worker)
+    return bodies
+
+
+@pytest.mark.parametrize("machine,shown", [("Mac", "Mac"), ("unknown", "Machine unknown")])
+def test_a_worker_row_names_its_recorded_machine(opened, machine, shown):
+    from playwright.sync_api import expect
+    page = opened("?view=status", bodies=worker_feeds(machine=machine))
+    expect(page.locator(".worker .machine-name")).to_have_text(shown)
+
+
+def test_a_lead_that_cannot_dispatch_says_why_beside_its_state(opened):
+    from playwright.sync_api import expect
+    bodies = feeds()
+    bodies["live"]["keys"][0]["lead"]["blocked"] = ["checkpoint not restored", HOSTILE]
+    page = opened("?view=status", bodies=bodies)
+    expect(page.locator(".leadBlock.current .heading .cannot")).to_have_text("Cannot dispatch · checkpoint not restored")
+
+
+def running_feeds():
+    bodies = feeds()
+    snap, live = bodies["snapshot"], bodies["live"]
+    snap["items"].extend(item(n, "running", snap["at"], parent=1) for n in (6, 7))
+    live["keys"][0]["running"].extend(dict(id=n, state="running") for n in (1, 6, 7))
+    live["alarms"] = [dict(kind="stale_running", item_id=6), dict(kind="unowned_running", item_id=7)]
+    return bodies
+
+
+def test_goal_rows_and_bottlenecks_count_the_same_three_running_groups(opened):
+    from playwright.sync_api import expect
+    page = opened(bodies=running_feeds())
+    for words in ("1 moving", "1 silent", "1 no owner"):
+        expect(page.locator("#toggle-g1")).to_contain_text(words)
+        expect(page.locator(".issues .running-split")).to_contain_text(words)
+
+
+@pytest.mark.parametrize("group,title,number", [("moving", "Moving · 1", 2), ("silent", "Silent · 1", 6),
+                                                ("no-owner", "No owner · 1", 7)])
+def test_the_lead_row_lists_each_running_item_under_its_group(opened, group, title, number):
+    from playwright.sync_api import expect
+    page = opened("?view=status", bodies=running_feeds())
+    box = page.locator(".leadBlock.current .run-" + group)
+    expect(box.locator("h4")).to_have_text(title)
+    expect(box).to_contain_text(f"#{number} ")
+
+
+@pytest.mark.parametrize("stopped, started", [([6], []), ([], [8])],
+                         ids=["stopped_after_the_snapshot", "started_after_the_snapshot"])
+def test_a_scope_whose_feeds_disagree_on_running_work_shows_no_split(opened, stopped, started):
+    from playwright.sync_api import expect
+    bodies = running_feeds()
+    running = bodies["live"]["keys"][0]["running"]
+    for number in stopped:
+        running.remove(dict(id=number, state="running"))
+    for number in started:
+        bodies["snapshot"]["items"].append(item(number, "queued", bodies["snapshot"]["at"], parent=1))
+        running.append(dict(id=number, state="running"))
+    page = opened(bodies=bodies)
+    expect(page.locator("#toggle-g1")).to_contain_text("Running unavailable")
+    expect(page.locator(".issues .running-split")).to_have_text("Running: unavailable while the feeds differ")
+    page.locator("#nav-status").click()
+    expect(page.locator(".leadBlock.current .summary>div").first).to_have_text("In progressUnavailable")
+
+
+def test_the_dashboard_summary_line_counts_remote_workers_only(opened):
+    from playwright.sync_api import expect
+    bodies = worker_feeds(machine="Mac")
+    block = bodies["live"]["keys"][0]
+    block["workers"].append(dict(task=2, stage="qa", started=block["workers"][0]["started"], machine="unknown"))
+    block["lead"]["blocked"] = ["retired"]
+    page = opened(bodies=bodies)
+    expect(page.locator(".issues .fleet")).to_have_text("Workers: 1 on Mac · 1 machine unknown")
+
+
+def blocked_feeds(bodies=None):
+    bodies = bodies or feeds()
+    bodies["live"]["keys"][0]["lead"]["blocked"] = ["checkpoint not restored"]
+    return bodies
+
+
+def test_a_lead_that_cannot_dispatch_is_its_own_warning_bottleneck(opened):
+    from playwright.sync_api import expect
+    page = opened(bodies=blocked_feeds(running_feeds()))
+    row = page.locator(".issues li.stuck")
+    expect(row.locator(".identity")).to_have_text("flowstate Lead · Cannot dispatch")
+    expect(row.locator("small")).to_have_text("checkpoint not restored")
+    expect(row.locator(".identity use")).to_have_attribute("href", "#glyph-warning")
+    amber = page.locator(".running-split .warn").first.evaluate("e => getComputedStyle(e).color")
+    expect(row.locator(".identity")).to_have_css("color", amber)
+
+
+@pytest.mark.parametrize("viewport", [DESKTOP, PHONE])
+def test_the_cannot_dispatch_bottleneck_opens_that_lead_status(opened, viewport):
+    from playwright.sync_api import expect
+    page = opened(bodies=blocked_feeds(), viewport=viewport)
+    page.get_by_role("button", name="Open flowstate Lead Status").click()
+    expect(page.locator("#dash h1")).to_have_text("Lead Status")
+    expect(page.locator(".leadBlock.current")).to_be_focused()
+
+
+def test_the_bottleneck_count_includes_the_cannot_dispatch_row(opened):
+    from playwright.sync_api import expect
+    page = opened(bodies=blocked_feeds())
+    expect(page.locator(".issues li")).to_have_count(3)
+    expect(page.locator("#jump-issues")).to_have_text("Bottlenecks · 3")
+
+
+def test_a_cannot_dispatch_row_alone_is_not_called_no_bottlenecks(opened):
+    from playwright.sync_api import expect
+    bodies = blocked_feeds()
+    bodies["snapshot"]["items"] = bodies["snapshot"]["items"][:2]
+    bodies["live"]["open"] = bodies["api"]["open"] = []
+    bodies["live"]["keys"][0]["next_ask"] = None
+    page = opened(bodies=bodies)
+    expect(page.locator(".issues li")).to_have_count(1)
+    expect(page.locator(".issues ol")).not_to_contain_text("No bottlenecks")
+
+
+@pytest.mark.parametrize("number", [6, 7, 2])
+def test_a_delivered_worker_says_only_that_its_report_arrived(opened, number):
+    from playwright.sync_api import expect
+    bodies = running_feeds()
+    bodies["live"]["keys"][0]["workers"][0].update(task=number, delivered=True)
+    page = opened("?view=status", bodies=bodies)
+    expect(page.locator(".worker .state")).to_have_text("Report delivered")
+    expect(page.locator(".worker .state")).to_have_class("state")
+
+
+@pytest.mark.parametrize("number", [6, 7])
+def test_a_worker_row_item_line_keeps_the_ledger_state(opened, number):
+    from playwright.sync_api import expect
+    bodies = running_feeds()
+    bodies["live"]["keys"][0]["workers"][0].update(task=number)
+    page = opened("?view=status", bodies=bodies)
+    expect(page.locator(".worker strong")).to_contain_text(f"Item #{number} · Running")
+    expect(page.locator(".worker .state")).to_have_class("state")
+
+
+@pytest.mark.parametrize("group,number,word", [("silent", 6, "Silent"), ("no-owner", 7, "No owner")])
+def test_quiet_item_lines_name_their_group_instead_of_running(opened, group, number, word):
+    from playwright.sync_api import expect
+    page = opened(bodies=running_feeds())
+    line = f"Item #{number} · {word} · flowstate"
+    expect(page.locator(f"#issue-{number} .identity")).to_contain_text(f"Item #{number} · {word}")
+    page.locator("#toggle-g1").click()
+    expect(page.locator(f"#goal-modal #item-{number} span").nth(1)).to_have_text(word)
+    page.locator("#close-goal").click()
+    page.locator("#nav-status").click()
+    expect(page.locator(f".leadBlock.current .run-{group} p")).to_contain_text(line)
+
+
+DOT_DROPS = """e => { const text = e.firstChild, dot = text.data.indexOf('·')
+  const top = at => { const range = document.createRange(); range.setStart(text, at); range.setEnd(text, at + 1)
+    return range.getBoundingClientRect().top }
+  return top(dot) - top(text.data.lastIndexOf('record', dot) + 5) }"""
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_no_owner_reason_never_starts_a_line_with_its_dot(opened, width):
+    page = opened("?view=status", bodies=running_feeds(), viewport={"width": width, "height": 900})
+    reason = page.locator(".leadBlock.current .run-no-owner .signal")
+    assert reason.evaluate(DOT_DROPS) == 0
+
+
+def test_the_phone_cannot_dispatch_title_never_starts_a_line_with_its_dot(opened):
+    page = opened(bodies=blocked_feeds(), viewport=PHONE)
+    title = page.locator(".issues li.stuck .identity")
+    assert title.evaluate("""e => { const text = [...e.childNodes].find(n => n.textContent.includes('·'))
+      const at = text.data.indexOf('·'), range = document.createRange()
+      const top = i => { range.setStart(text, i); range.setEnd(text, i + 1); return range.getBoundingClientRect().top }
+      return top(at) - top(text.data.lastIndexOf('Lead', at) + 3) }""") == 0
+
+
+def test_the_phone_waiting_line_stays_with_its_item(opened):
+    page = opened(viewport=PHONE)
+    context = page.locator("#issue-3 .context").bounding_box()
+    waiting = page.locator("#issue-3 small").bounding_box()
+    assert waiting["y"] - (context["y"] + context["height"]) <= 8
+
+
+def test_a_live_pc_lead_reads_lead_on_pc_and_its_block_is_a_warning(opened):
+    from playwright.sync_api import expect
+    bodies = feeds()
+    bodies["live"]["keys"][0]["lead"]["blocked"] = ["retired"]
+    page = opened("?view=status", bodies=bodies)
+    expect(page.locator(".leadBlock.current .lead-where")).to_have_text("Lead on PC")
+    expect(page.locator(".leadBlock.current .cannot use")).to_have_attribute("href", "#glyph-warning")
+
+
+@pytest.mark.parametrize("words,icon", [("1 moving", "running"), ("1 silent", "clock"), ("1 no owner", "no-owner")])
+def test_silent_and_ownerless_work_never_wear_the_moving_icon(opened, words, icon):
+    from playwright.sync_api import expect
+    page = opened(bodies=running_feeds())
+    expect(page.locator(f'#toggle-g1 .state-count[title="{words}"] use')).to_have_attribute("href", "#glyph-" + icon)
+
+
+PHONE_PICKER = """() => {
+  const select = document.querySelector('#scope'), probe = select.cloneNode(true)
+  probe.style.cssText = 'width:max-content;min-width:0;flex:none;position:absolute'
+  select.parentElement.append(probe)
+  const needed = probe.offsetWidth
+  probe.remove()
+  return {cut: needed - select.offsetWidth, gutter: innerWidth - select.getBoundingClientRect().right}
+}"""
+
+
+@pytest.mark.parametrize("view", ["dashboard", "status"])
+def test_the_phone_scope_picker_shows_all_scopes_inside_the_gutter(opened, view):
+    page = opened("?view=" + view, viewport=PHONE)
+    page.locator("#scope").select_option("All scopes")
+    layout = page.evaluate(PHONE_PICKER)
+    assert layout["cut"] <= 0
+    assert layout["gutter"] >= 16
+
+
+def test_a_phone_worker_card_adds_no_separator_after_its_goal(opened):
+    from playwright.sync_api import expect
+    page = opened("?view=status", viewport=PHONE)
+    context = page.locator(".worker .context")
+    expect(context).to_be_visible()
+    assert context.evaluate("e => getComputedStyle(e, '::after').content") == "none"
+
+
+def test_a_worker_start_time_stays_on_one_line(opened):
+    from playwright.sync_api import expect
+    page = opened("?view=status", viewport={"width": 1280, "height": 900})
+    started = page.locator(".worker .started")
+    expect(started).to_be_visible()
+    assert started.evaluate("e => e.getClientRects().length === 1 && e.offsetHeight < 30")
