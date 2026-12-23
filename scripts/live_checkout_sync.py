@@ -19,9 +19,7 @@ from pathlib import Path
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "testsched"))
-from install_settings import BASELINE, command_entries, load_object  # noqa: E402
 import land_worktree as lw  # noqa: E402
-from repo_home import repo_home  # noqa: E402
 from testsched.gitproc import git_raw, run_process  # noqa: E402
 
 DEFAULT_REF = "origin/main"
@@ -120,6 +118,7 @@ def dispatch_refresh(root):
 def installed_python(home):
     """The Python in the installed hook commands, or None when Flowstate is not installed here. The installer
     writes the Python that runs it into every hook command, so another one would rewrite them all."""
+    from install_settings import BASELINE, command_entries, load_object
     saved = home / ".flowstate" / BASELINE
     if not saved.is_file():
         return None
@@ -130,7 +129,7 @@ def installed_python(home):
 def run_installer(root, python):
     """Run install.py from the updated checkout. Returns the changes it made."""
     try:
-        result = run_process([python, os.path.join(root, "install.py")], default=subprocess.run, cwd=str(root),
+        result = run_process([python, os.path.join(root, "install.py")], default=subprocess.run, cwd=root,
                              capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
                              timeout=INSTALL_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
@@ -144,12 +143,14 @@ def run_installer(root, python):
 def refresh_install(root, log):
     """Bring this machine's installed files in step with its Flowstate checkout."""
     try:
-        home = Path.home()
+        # Loaded here so a problem in the installer's code cannot stop worker setup or the scheduled sync.
+        from repo_home import repo_home
+        home, root = Path.home(), os.path.abspath(root)
         python = installed_python(home) if repo_home(home).resolve() == Path(root).resolve() else None
         if python:
             changes = run_installer(root, python)
             say(f"Flowstate install: {'; '.join(changes) or 'up to date'}", log)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (ImportError, SyntaxError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         say(f"FLOWSTATE INSTALL OUT OF DATE: {root}: {exc}. Workers can start. Run install.py --check there.", log)
 
 

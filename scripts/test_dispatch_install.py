@@ -17,6 +17,8 @@ pathlib.Path.home().joinpath("ran").write_text(sys.executable, encoding="utf-8")
 print("OK  settings same")
 print("FIX codex AGENTS.md")
 """
+SYNC = Path(__file__).with_name("live_checkout_sync.py")
+SYSTEM_PYTHON = Path("/usr/bin/python3")  # Python 3.9 on macOS, older than the one the hooks use.
 FAILING = 'import sys\nsys.exit("install: AGENTS.md is occupied")\n'
 
 
@@ -61,6 +63,32 @@ def test_setup_runs_the_installer_when_the_checkout_was_already_updated_by_hand(
     git(live, "pull", "-q", "--ff-only", "origin", "main")
     code, output = prepare(live, capsys)
     assert code == 0 and "already level" in output and (home / "ran").exists()
+
+
+def test_setup_runs_the_installer_when_the_checkout_path_is_relative(pair, home, monkeypatch, capsys):  # noqa: F811
+    _, live, other = pair
+    publish(other, INSTALLER)
+    monkeypatch.chdir(live.parent)
+    code, output = prepare(live.name, capsys)
+    assert code == 0 and "FIX codex AGENTS.md" in output
+
+
+@pytest.mark.skipif(not SYSTEM_PYTHON.exists(), reason="no system Python")
+@pytest.mark.parametrize("mode, installs", [(["--before-dispatch"], True), ([], False)])
+def test_both_modes_work_with_the_system_python(pair, home, mode, installs):  # noqa: F811
+    _, live, other = pair
+    publish(other, INSTALLER)
+    done = subprocess.run([SYSTEM_PYTHON, SYNC, "--repo", live, *mode], capture_output=True, text=True)
+    assert (done.returncode, "FIX codex AGENTS.md" in done.stdout) == (0, installs), done.stderr
+
+
+def test_installer_code_that_cannot_load_does_not_block_workers(pair, home, monkeypatch, capsys):  # noqa: F811
+    _, live, other = pair
+    publish(other, INSTALLER)
+    monkeypatch.setitem(sys.modules, "install_settings", None)
+    code, output = prepare(live, capsys)
+    assert code == 0 and "Mac worker setup ready" in output
+    assert "FLOWSTATE INSTALL OUT OF DATE" in output and "install_settings" in output
 
 
 def test_failed_install_is_reported_and_does_not_block_workers(pair, home, capsys):  # noqa: F811
