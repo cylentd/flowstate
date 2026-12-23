@@ -25,7 +25,7 @@ from datetime import date, datetime, timezone
 from functools import cache
 
 from warn_log import append_event
-from worker_role import is_native_subagent, is_worker
+from worker_role import is_native_subagent, may_not_delegate
 from worker_routing_hook import (
     RESERVE_RULE, is_unregistered, mode_problem, t3_fable_problem, t3_plan_advice, t3_problem,
 )
@@ -113,7 +113,7 @@ def is_nested(payload: dict, thread: str, data_fn, read_first) -> bool:
                 return False
         except Exception:
             pass  # no readable ledger: fall back to the brief prefix
-    return is_worker(payload, read_first())
+    return may_not_delegate(payload, read_first)
 
 
 def _ea_launch_matches(data, token, info):
@@ -141,14 +141,12 @@ def _ea_launch_matches(data, token, info):
 def _ea_dispatch_problem(data_fn, token, tool, info, now):
     try:
         data = data_fn()
+        entry = (data.get("executives") or {}).get(token)
+        retired = (data.get("settled") or {}).get(token) or {}
+        if not entry and retired.get("role") != _registry().EA and not retired.get("ea_successor"):
+            return ""
     except Exception:
-        return ""  # Caller role is unknown; preserve the host adapter's fail-open contract.
-    if not isinstance(data, dict):
-        return ""  # Also unknown. The routing policy still applies.
-    entry = (data.get("executives") or {}).get(token)
-    retired = (data.get("settled") or {}).get(token) or {}
-    if not entry and retired.get("role") != _registry().EA and not retired.get("ea_successor"):
-        return ""
+        return ""  # An unreadable record leaves the caller's role unknown. The routing policy still applies.
     if tool != "t3_thread_launch" or not entry or retired or _registry().is_stale(entry.get("seen"), now):
         return EA_LAUNCH_ONLY
     try:
