@@ -8,6 +8,11 @@ from playwright.sync_api import expect
 from test_looks_dash_page import browser, feeds, item, opened, FIXTURE_ORIGIN, PHONE  # noqa: F401
 
 
+def wait_for_live(page):
+    # The live feed replaces the snapshot render; Refresh only exists once it has.
+    expect(page.locator("#refresh")).to_have_text("Refresh")
+
+
 @pytest.fixture
 def two_landed_today(opened):
     bodies = feeds()
@@ -40,6 +45,7 @@ def two_goals(opened):
         snap["items"].append(item(goal, "running", snap["at"], kind="goal"))
         snap["items"].extend(item(goal+n, state, snap["at"], parent=goal)
                              for n, state in enumerate(("landed", "queued", "running"), 1))
+        bodies["live"]["keys"][0]["running"].append(dict(id=goal+3, state="running"))
     return opened(bodies=bodies)
 
 
@@ -48,11 +54,12 @@ def test_each_goal_shows_its_scope_and_counts_before_unmapped_work(two_goals):
     expect(rows).to_have_count(4)
     expect(rows.last).to_contain_text("Unmapped work")
     expect(rows.first).to_contain_text("1 waiting on Owner")
-    for text in ("Goal #10", "flowstate", "1 running", "1 / 3", "33%"):
+    for text in ("Goal #10", "flowstate", "1 moving", "1 / 3", "33%"):
         expect(rows.nth(1)).to_contain_text(text)
 
 
 def test_a_goal_opens_its_items_from_the_keyboard_and_closes_back(two_goals):
+    wait_for_live(two_goals)
     goal = two_goals.locator(".progress .goal").nth(1)
     goal.press("Enter")
     expect(two_goals.locator("#item-13")).to_be_visible()
@@ -126,6 +133,7 @@ def test_epic_reference_is_not_presented_as_a_goal(opened):
 
 def test_one_item_shows_its_state_once_and_only_groups_show_percentages(opened):
     page = opened(viewport={"width": 360, "height": 800})
+    wait_for_live(page)
     page.locator("#issue-3").click()
     selected = page.locator(".picked article.selected")
     expect(selected).to_contain_text("Waiting on Owner")
@@ -162,6 +170,7 @@ def test_desktop_leads_with_goals_and_jumps_to_the_selected_work(opened):
 
 def test_goal_header_is_a_full_width_dialog_control(opened):
     page = opened()
+    wait_for_live(page)
     goal = page.locator("#toggle-g1")
     expect(goal).to_have_attribute("aria-haspopup", "dialog")
     box = goal.bounding_box()
@@ -171,6 +180,7 @@ def test_goal_header_is_a_full_width_dialog_control(opened):
 
 def test_goal_header_opens_from_the_right_edge_and_close_returns_focus(opened):
     page = opened()
+    wait_for_live(page)
     goal = page.locator("#toggle-g1")
     goal.click(position=dict(x=goal.bounding_box()["width"] - 6, y=12))
     expect(page.locator("#item-2")).to_be_visible()
@@ -184,6 +194,7 @@ def test_goal_header_opens_from_the_right_edge_and_close_returns_focus(opened):
 
 def test_goal_header_opens_from_the_left_edge_and_escape_returns_focus(opened):
     page = opened()
+    wait_for_live(page)
     goal = page.locator("#toggle-g1")
     goal.click(position=dict(x=6, y=12))
     expect(page.get_by_role("dialog", name="Goal #1 · flowstate")).to_be_visible()
@@ -198,6 +209,7 @@ def test_phone_can_open_quota_and_landings_from_progress(opened):
     bodies["snapshot"]["quota"] = dict(at=at, windows=[[62, at + 3600, 300]])
     bodies["snapshot"]["items"].append(item(6, "landed", at))
     page = opened(bodies=bodies, viewport=PHONE)
+    wait_for_live(page)
     expect(page.locator("#activity-summary")).to_contain_text("62%")
     expect(page.locator("#activity-summary")).to_contain_text("1 landed")
     page.locator("#activity-summary").press("Enter")
@@ -218,7 +230,7 @@ def test_single_scope_uses_one_project_label_and_leads_with_the_alarm(opened):
     bodies = feeds()
     bodies["live"]["alarms"] = [dict(kind="unowned_running", item_id=2)]
     page = opened(bodies=bodies)
-    expect(page.locator("#issue-2 .identity")).to_contain_text("Running without an owner")
+    expect(page.locator("#issue-2 .identity")).to_contain_text("Item #2 · No owner")
     assert page.locator(".issues").inner_text().count("flowstate") == 0
     picker = page.get_by_role("combobox", name="Dashboard scope")
     expect(picker).to_have_value("flowstate")
@@ -329,6 +341,7 @@ def test_goal_dialog_preserves_epic_progress_and_suppresses_private_fields(opene
     snap["items"].extend([item(8, "running", snap["at"], kind="epic", parent=1),
                           item(9, "landed", snap["at"], parent=8)])
     page = opened(bodies=bodies)
+    wait_for_live(page)
     page.locator("#toggle-g1").press("Space")
     modal = page.locator("#goal-modal")
     expect(modal).to_contain_text("1 of 3 landed")
@@ -362,6 +375,7 @@ def test_phone_summary_marks_an_old_quota_reading_as_stale(opened):
 
 def test_goal_dialog_returns_focus_after_the_layout_changes_under_it(opened):
     page = opened()
+    wait_for_live(page)
     page.locator("#toggle-g1").click()
     page.set_viewport_size(PHONE)
     expect(page.locator(".tabs.panel")).to_be_visible()

@@ -26,9 +26,9 @@ function pt(seconds){
     timeZoneName:showZone?'short':undefined})
 }
 // An item is its number, status and repo. No ledger text reaches this page (#1721).
-const about=i=>`${labels[i.state]} · ${esc(i.scope)}`
+const about=(i,word)=>`${word} · ${esc(i.scope)}`
 const kind=i=>i.kind==='goal'?'Goal':i.kind==='epic'?'Epic':'Item'
-const desc=i=>`${kind(i)} #${i.id} · ${about(i)}`
+const desc=(i,word=quietWord(i)||labels[i.state])=>`${kind(i)} #${i.id} · ${about(i,word)}`
 function context(i){
   const ref=index.get(i.goal)
   const parent=index.get(i.parent)??(ref?.kind==='epic'?ref:null)
@@ -42,21 +42,38 @@ function context(i){
 const work=i=>desc(i)+context(i)
 const labels={landed:'Landed',running:'Running',queued:'Queued',blocked:'Blocked','needs-david':'Waiting on Owner'}
 const leadState=s=>blocks.get(s)?.lead?.state
+const BLOCK_WORDS=['rotation pending','retired','checkpoint not restored','cannot dispatch']
+const blockedWords=s=>(blocks.get(s)?.lead?.blocked||[]).filter(w=>BLOCK_WORDS.includes(w))
+// [key, word, glyph]: only moving work wears the running glyph.
+const GROUPS=[['moving','Moving','running'],['silent','Silent','clock'],['no-owner','No owner','no-owner']]
+const warns=key=>key==='silent'||key==='no-owner'?' warn':''
+// Alarms arrive with the live feed; before it has, the split is unknown rather than all moving.
+const grouped=()=>Boolean(liveAt)
+function splitCounts(rows){
+  return GROUPS.map(([key,title,icon])=>({key,icon,n:rows.filter(i=>split.get(i.id)===key).length,title}))
+    .filter(g=>g.n).map(g=>({...g,words:g.n+' '+g.title.toLowerCase()}))
+}
+const groupOf=i=>grouped()?GROUPS.find(g=>g[0]===split.get(i.id)):undefined
+// Silent or No owner says more than Running; moving work keeps the ledger's word.
+const quietWord=i=>warns(groupOf(i)?.[0])?groupOf(i)[1]:''
+const stateWord=i=>quietWord(i)||labels[i.state]+(groupOf(i)?' · moving':'')
 const recipient=s=>leadState(s)==='live'?(fresh(data.at)&&data.machines?.[s]==='PC'?'PC':'Machine unavailable'):leadState(s)==='none'?'No current recipient':
   leadState(s)==='stale'?'Stale Lead':'Lead unavailable'
 const signal=i=>issues.find(x=>x.id===i.id)?.signals[0]||
   (i.state==='needs-david'?'Decision unavailable in Questions':labels[i.state])
 const decision=i=>openIds.has(i.id)
+function duration(since){
+  const minutes=Math.floor((now()-since)/60)
+  const hours=Math.floor(minutes/60)
+  return hours>=24?Math.floor(hours/24)+'d '+hours%24+'h':
+    hours?hours+'h'+(minutes%60?' '+minutes%60+'m':''):minutes+'m'
+}
 function timing(i,compact=false){
   const stamp=`<span class="when">${pt(i.at)}</span>`
   const silent=signal(i)==='No recent signal'
   const since=silent?i.at:decision(i)?i.asked:null
   if(!since||since>now()) return stamp
-  const minutes=Math.floor((now()-since)/60)
-  const hours=Math.floor(minutes/60)
-  const duration=hours>=24?Math.floor(hours/24)+'d '+hours%24+'h':
-    hours?hours+'h'+(minutes%60?' '+minutes%60+'m':''):minutes+'m'
-  return duration+(silent?' since update':' waiting')+(compact?'':' · '+stamp)
+  return duration(since)+(silent?' since update':' waiting')+(compact?'':' · '+stamp)
 }
 const statusLine=i=>`<span class="signal">${guidance(signal(i))}${decision(i)||signal(i)==='No recent signal'?' · '+timing(i,true):''}</span>`
 function action(i,where){
@@ -112,7 +129,7 @@ function goalContents(g){
       const linked=parent?.scope===i.scope?parent:(i.id!==e.id&&index.get(e.id))
       const link=linked&&linked.id!==g.id?' · '+kind(linked)+' #'+linked.id:''
       const note=i.id===e.id?summary:!leaves.has(i)?' · Parent item':''
-      return button('item-'+i.id,`<span>${kind(i)} #${i.id}${link}${note}</span><span>${labels[i.state]}</span><small>${pt(i.at)}</small>`,'work-line')
+      return button('item-'+i.id,`<span>${kind(i)} #${i.id}${link}${note}</span><span>${stateWord(i)}</span><small>${pt(i.at)}</small>`,'work-line')
     }).join('')
   }).join('')
   return `<div class="dialog-top"><h2 id="group-title">${name} · ${esc(g.scope)}</h2>
@@ -140,12 +157,19 @@ function goal(g){
   const key='toggle-g'+g.members[0].id
   const name=g.id?'Goal #'+g.id+' · '+labels[index.get(g.id).state]:esc(g.title)
   const counts=[], icons=[]
-  for(const state of states){
-    const n=g.items.filter(i=>i.state===state).length
-    if(!n) continue
-    const label=n+' '+(state==='needs-david'?'waiting on Owner':labels[state].toLowerCase())
+  const count=(icon,label,shown,cls='')=>{
     counts.push(label)
-    icons.push(`<span class="state-count" title="${label}">${glyph(state)}<span aria-hidden="true">${n}</span><span class="sr">${label}</span></span>`)
+    icons.push(`<span class="state-count${cls}" title="${label}">${glyph(icon)}<span aria-hidden="true">${shown}</span><span class="sr">${label}</span></span>`)
+  }
+  for(const state of states){
+    // The split counts every work item in the goal, parents included, as the Lead row and bottlenecks do.
+    if(state==='running'&&grouped()){
+      if(unsteady.has(g.scope)&&g.members.some(i=>i.state==='running')) count(state,'Running unavailable','Running unavailable')
+      for(const s of splitCounts(g.members)) count(s.icon,s.words,s.words,warns(s.key))
+      continue
+    }
+    const n=g.items.filter(i=>i.state===state).length
+    if(n) count(state,n+' '+(state==='needs-david'?'waiting on Owner':labels[state].toLowerCase()),n)
   }
   if(!g.id){
     const reason=g.title==='Unmapped work'?'No goal link':'Goal record unavailable'
@@ -171,12 +195,12 @@ function progress(){
 }
 function guidance(s){
   if(s==='Waiting on Owner') return 'Review in Questions'
-  if(s==='Running without an owner') return s+' on record · Assign an owner or requeue'
+  if(s==='Running without an owner') return s+' on record\u00a0· Assign an owner or requeue'
   return s
 }
 function issueRow(i){
   const unowned=i.state==='running'&&i.signals.includes('Running without an owner')
-  const state=unowned?'Running without an owner':labels[i.state]
+  const state=quietWord(i)||(unowned?'Running without an owner':labels[i.state])
   const repo=scope==='All scopes'?' · '+esc(i.scope):''
   const notes=i.signals.filter(s=>s!=='Blocked in ledger'&&s!=='Waiting on Owner')
     .map(s=>unowned&&s==='Running without an owner'?'Assign an owner or requeue':guidance(s))
@@ -189,13 +213,40 @@ function issueRow(i){
     ${button('issue-'+i.id,name+'<small>'+notes.join(' · ')+'</small>','issue')}
     ${action(i,'rank')}</li>`
 }
+const stuckScopes=()=>grouped()?[...blocks.keys()].filter(s=>included(s)&&blockedWords(s).length):[]
+// A Lead that cannot take more work holds up its whole scope, so it has its own row.
+function stuckRow(s){
+  const why=blockedWords(s).filter(w=>w!=='cannot dispatch').join(' · ')
+  const n=scopes.indexOf(s)
+  return `<li class="stuck"><span class="issue"><span class="identity">${glyph('warning')}${esc(s)} Lead\u00a0· Cannot dispatch</span>
+    ${why?`<small>${why}</small>`:''}</span>
+    ${n<0?'':button('stuck-'+n,'Lead Status'+glyph('arrow'),'outline',`aria-label="Open ${esc(s)} Lead Status"`)}</li>`
+}
 function bottlenecks(){
+  const stuck=stuckScopes().map(stuckRow).join('')
   const list=issues.filter(i=>included(i.scope))
   const off=[...new Set(list.filter(i=>!decision(i)&&i.state!=='needs-david').map(nudgeOff).filter(Boolean))]
   return `<section class="issues" id="bottlenecks" tabindex="-1" aria-label="Bottlenecks">${heading('Bottlenecks','issues')}
+    ${runningLine()}${fleetLine()}
     ${off.length?`<small class="why" id="why-rank">Nudge off: ${off.join('; ')}</small>`:''}<ol>
-    ${limited(list,'toggle-issues',issueRow)
-    ||(paused?'Evidence unavailable':'No bottlenecks')}</ol>${button('nav-statusMobile','Lead Status'+glyph('arrow'),'mobile')}</section>`
+    ${stuck}${limited(list,'toggle-issues',issueRow)
+    ||(stuck?'':paused?'Evidence unavailable':'No bottlenecks')}</ol>${button('nav-statusMobile','Lead Status'+glyph('arrow'),'mobile')}</section>`
+}
+function runningLine(){
+  if(!grouped()) return ''
+  const words=[...unsteady].some(included)?['unavailable while the feeds differ']:
+    splitCounts(data.items.filter(i=>included(i.scope))).map(s=>`<span class="${warns(s.key).trim()}">${s.words}</span>`)
+  return words.length?`<small class="running-split">Running: ${words.join(' · ')}</small>`:''
+}
+// Open workers away from this PC.
+function fleetLine(){
+  if(!grouped()) return ''
+  const shown=[...blocks.values()].filter(b=>included(b.key))
+  const names=shown.flatMap(b=>(b.workers||[]).map(machineName))
+  const count=name=>names.filter(n=>n===name).length
+  const workers=[[count('Mac'),' on Mac'],[count(MACHINE_UNKNOWN),' machine unknown']]
+    .filter(([n])=>n).map(([n,words])=>n+words)
+  return workers.length?`<small class="fleet">Workers: ${workers.join(' · ')}</small>`:''
 }
 function chart(s){
   const rows=leaves.filter(i=>i.scope===s&&i.state==='landed')
@@ -264,7 +315,7 @@ function dashboard(){
   const desktop=matchMedia(DESKTOP).matches
   const windows=quotaWindows()
   const cutoff=`<bdi class="cutoff">${days.at(-1).split(',')[0]} · Partial day</bdi>`
-  const count=issues.filter(i=>included(i.scope)).length
+  const count=issues.filter(i=>included(i.scope)).length+stuckScopes().length
   const jump=button('jump-issues','Bottlenecks · '+(paused?'Check status':count)+glyph('arrow'),'','aria-controls="bottlenecks"')
   return `<div class="scope-tools">${scopePicker()}<div class="ribbon"><span aria-hidden="true"></span></div>${desktop?jump:''}</div>
     ${desktop?'':overview()+activitySummary(windows)}<div class="tabs panel" role="group" aria-label="Jump to section">${['Progress','Bottlenecks','Activity'].map(p=>
@@ -273,35 +324,53 @@ function dashboard(){
     <section class="activity">${heading('Items landed','landed',cutoff)}
     ${limited(scopes.filter(included),'toggle-scopes',chart,3)}</section></div></div>`
 }
+const MACHINE_UNKNOWN='Machine unknown'
+// A recorded environment wins; without one, only the row's own checkout on this PC names a machine.
+function machineName(w){
+  if(w.machine) return w.machine==='unknown'?MACHINE_UNKNOWN:esc(w.machine)
+  return w.local===true&&fresh(liveAt)?'PC · checkout':MACHINE_UNKNOWN
+}
+function inProgress(s,current){
+  const line=i=>`<p>${work(i)}${signal(i)!=='Running'?statusLine(i):''}</p>`
+  const key='toggle-now'+scopes.indexOf(s)
+  if(!grouped()) return limited(current,key,line,2)
+  const sections=GROUPS.map(([group,title,icon])=>{
+    const rows=current.filter(i=>split.get(i.id)===group)
+    return rows.length?`<div class="run-${group}"><h4 class="${warns(group).trim()}">${warns(group)?glyph(icon):''}${title} · ${rows.length}</h4>${limited(rows,key+group,line,2)}</div>`:''
+  }).join('')
+  const rest=current.filter(i=>!split.has(i.id))
+  return sections+(rest.length?`<div><h4>Goals and epics · ${rest.length}</h4>${limited(rest,key+'rest',line,1)}</div>`:'')
+}
 function lead(s){
   const b=blocks.get(s)
   const rows=data.items.filter(i=>i.scope===s)
   const target=rows.find(i=>i.id===selected)||choose(s)
   const asks=rows.filter(decision)
-  const current=b?.running.filter(i=>i.state==='running').map(i=>index.get(i.id)).filter(i=>i?.scope===s)
+  // The snapshot is the one membership set, as for goals and bottlenecks; a live read that differs voids it.
+  const current=b&&!unsteady.has(s)?rows.filter(i=>i.state==='running'):null
   const queue=rows.filter(i=>i.state==='queued')
   let linked=false
   const back=target?button('return-'+target.id,'Goal progress'+glyph('arrow')):''
   const workers=b?.workers?.map((w,n)=>{
     const item=index.get(Number(w.task))
     const i=item?.scope===s?item:null
-    const matches=data.workers.filter(x=>x.scope===s&&x.id===i?.id&&x.started===w.started)
-    const local=fresh(data.at)&&matches.length===1&&matches[0].local
     // The first worker on the selected item carries its status and the way back.
     const here=!linked&&i&&i.id===target?.id
     linked||=here
     const since=i&&(decision(i)||signal(i)==='No recent signal')?' · '+timing(i,true):''
     return `<div class="worker" tabindex="-1" id="worker-${scopes.indexOf(s)}-${n}">
     <span>${['build','review','qa','design'].includes(w.stage)?esc(w.stage):'Worker'}</span>
-    <span>${local?'PC · checkout':'Unavailable'}</span><strong ${here?`id="target-${i.id}" tabindex="-1"`:''}>${i?work(i):'Item unavailable'}</strong>
-    <span>Started ${pt(w.started)}</span>
-    <span class="state">${i?signal(i)+since:'Unavailable'}</span>${here?back:''}</div>`
+    <span class="machine-name">${machineName(w)}</span><strong ${here?`id="target-${i.id}" tabindex="-1"`:''}>${i?desc(i,labels[i.state])+context(i):'Item unavailable'}</strong>
+    <span class="started">Started ${pt(w.started)}</span>
+    <span class="state">${w.delivered?'Report delivered':i?signal(i)+since:'Unavailable'}</span>${here?back:''}</div>`
   })
-  return `<section class="leadBlock ${s===activeScope?'current':''}">
-    <div class="heading"><h2>${esc(s)} Lead</h2><span>${leadState(s)==='live'?'Live · ':''}${recipient(s)}</span>
+  const why=blockedWords(s).map(w=>`<span class="cannot">${glyph('warning')}Cannot dispatch${w==='cannot dispatch'?'':' · '+w}</span>`).join('')
+  const to=recipient(s)
+  const where=leadState(s)!=='live'?to:to==='PC'?'Lead on PC':'Live · '+to
+  return `<section class="leadBlock ${s===activeScope?'current':''}" id="block-${scopes.indexOf(s)}" tabindex="-1">
+    <div class="heading"><h2>${esc(s)} Lead</h2><span class="lead-where">${where}</span>${why}
     ${target&&!decision(target)?action(target,'lead'):''}</div>
-    <div class="summary"><div><small>In progress</small>${!current||current.length!==b.running.filter(i=>i.state==='running').length?'Unavailable':
-      limited(current,'toggle-now'+scopes.indexOf(s),i=>`<p>${work(i)}${signal(i)!=='Running'?statusLine(i):''}</p>`,2)||'None'}</div>
+    <div class="summary"><div><small>In progress</small>${current?inProgress(s,current)||'None':'Unavailable'}</div>
     <div><small>Queued · ${esc(b?.queued_count??'Unavailable')}</small>${b?.queued_count===queue.length?limited(queue,'toggle-q'+scopes.indexOf(s),i=>'<p>'+work(i)+'</p>',1)||'None':'Details unavailable'}</div>
     <div class="${asks.length?'rust':''}"><small>Waiting on Owner</small>${!b||changed.has(s)||!liveReady()?'Unavailable':asks.map(i=>`<p>${work(i)}<span class="signal">${timing(i,true)}</span>${action(i,'lead')}</p>`).join('')||'None'}</div></div>
     <h3 class="mobile">Workers</h3><div class="columns"><small>WORKER</small><small>MACHINE</small><small>ITEM</small><small>START</small><small>STATUS</small></div>
