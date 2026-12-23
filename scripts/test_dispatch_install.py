@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import install_settings
 from test_live_checkout_sync import commit, git, pair, sync  # noqa: F401
 from testsched.gitproc import using_process_runner
 
@@ -85,7 +86,7 @@ def test_both_modes_work_with_the_system_python(pair, home, mode, installs):  # 
 def test_installer_code_that_cannot_load_does_not_block_workers(pair, home, monkeypatch, capsys):  # noqa: F811
     _, live, other = pair
     publish(other, INSTALLER)
-    monkeypatch.setitem(sys.modules, "install_settings", None)
+    monkeypatch.delattr(install_settings, "BASELINE")
     code, output = prepare(live, capsys)
     assert code == 0 and "Mac worker setup ready" in output
     assert "FLOWSTATE INSTALL OUT OF DATE" in output and "install_settings" in output
