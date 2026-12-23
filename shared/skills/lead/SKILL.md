@@ -28,6 +28,8 @@ With the argument `greet`: read [reference/greeting.md](reference/greeting.md) f
 
 For UI work, carry the [UI scope](../flowstate/SKILL.md#ui-scope) into the designer's brief and the acceptance check, whichever host runs them. For a substantial redesign, hand the builder and reviewer the link to the inspected visual target.
 
+Assign a Visual Direction Lead for multi-area games and substantial visual redesigns before briefing the Art Director or Implementation Leads. Use the [Visual Direction Lead playbook](../visual-direction-lead/SKILL.md) to brief the role or run its continuity method inline for smaller visual tasks.
+
 **5-Stage Feature Pipeline:** every new player-facing feature, UI surface, or minigame flows through 5 explicit stages (small bug fixes, refactors, and pure data work skip Stages 2–4):
 1. **Game Loop & Feel Brief** (Design: core loop, controls, what makes it fun/tactile).
 2. **Visual Keyframe / Comp** (Art Director / Designer: 1–2 concrete target images desktop + phone, **approved before gameplay/UI code**).
