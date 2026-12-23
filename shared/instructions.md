@@ -97,7 +97,7 @@ Start each feature in its own worktree from the remote default branch. Commit at
 
 When landing or revising a landing pipeline, follow <FLOWSTATE_HOME>/shared/landing.md. It covers scope, risk-based suite selection, preflight, the bounded runner, five-minute checkpoints, and Git recovery. A global rule does not configure repo CI. Review the whole diff; use the repo's land script, otherwise git land. Remove the finished worktree. Landing does not authorize unrelated cleanup or production changes.
 
-Keep personal-tool ignores in the global ignore. Store test captures outside Git in ~/.agent-land/captures; commit only receipts and shipped assets. Refresh clean checkouts by fast-forward only; leave dirty or diverged ones alone.
+Keep personal-tool ignores in the global ignore. Store test captures outside Git in ~/.agent-land/captures; commit only receipts and shipped assets. Captures are temporary. When disk space runs low or Owner asks for a cleanup, read <FLOWSTATE_HOME>/claude/docs/reference/disk-cleanup.md: save a small dated timeline set to Google Drive first, then clear the old captures. Refresh clean checkouts by fast-forward only; leave dirty or diverged ones alone.
 
 ## Architecture: build it so it can be changed
 

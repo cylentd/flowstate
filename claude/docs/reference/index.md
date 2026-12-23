@@ -16,6 +16,7 @@ Last verified: 2026-10-29 (memory restructure). Rows keep the date of the fact, 
 | `modern-css-motion.md` | Native CSS motion notes; check before reaching for a JS library. | see doc |
 | `~/.agents/references/domains/index.md` | Curated library and GitHub repo shelves across nine engineering domains (promoted to portable Agent Framework). | 2026-12-03 |
 | `espn-site-api.md` | ESPN site API shapes. | see doc |
+| `disk-cleanup.md` | Freeing disk space: save a small project timeline to Google Drive, then clear old captures; worktree, temp and cache rules. | 2026-12-23 |
 | `look-tests.md` | Briefing a visual prototype Owner judges by eye: spec table, geometry by test, taste by slider, no gates per round. Proposed from one case, not yet run. | 2026-11-16 |
 | `ui-taste.md` | Owner's UI rules and taste observations. | 2026-10-29 |
 | `claude-code-ecosystem.md` | Claude Code primitives map. **Stale**: re-verify before relying. | 2026-07-20 |
