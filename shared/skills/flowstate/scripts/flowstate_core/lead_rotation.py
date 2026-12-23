@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from ticket import new_lock
 
-from . import codex_context, ledger_io
+from . import codex_context, ledger_io, wake_binding
 from .aliases import canon
 from .conductor_registry import (
     WORKER_PREFIX, Fail, coordinator_for, current_t3_thread, hand_off, lead_for, one_thread_token, registration,
@@ -193,6 +193,13 @@ def restore(data, scope, caller, key, now):
     return {"status": "restored", "work": row.get("transfer_work", row["work"])}
 
 
+def require_wake(data, scope, caller, key):
+    """A successor that restores without a usable wake would miss every page answer, without saying so."""
+    row = record(data, scope, key, caller, "new")
+    if not row.get("restored") and (missing := wake_binding.lines(scope, caller)):
+        raise Fail(f"{missing[0]}; then restore again, or pass --without-wake if T3 gives no webhook URL", 2)
+
+
 def restore_in_place(data, scope, caller, key, now, session):
     row = record(data, scope, key, caller, "old")
     require_lead(data, scope, caller, now)
@@ -331,7 +338,11 @@ def command(args, locked, load, save):
             session = codex_context.session(codex_context.projection_path(), caller.removeprefix("t3:"))
             result = restore_in_place(data, scope, caller, args.id, now, session)
         else:
+            if not args.without_wake:
+                require_wake(data, scope, caller, args.id)
             result = restore(data, scope, caller, args.id, now)
+            if args.without_wake and wake_binding.lines(scope, caller):
+                result["wake"] = "not bound"
         if result["status"] in {"rotate", "transferred", "restored", "wake-bound", "abandoned"}:
             save(data)
     print(json.dumps(result))
@@ -351,6 +362,8 @@ def register(sub, locked, load, save):
     wake.add_argument("id")
     wake.add_argument("--task", required=True)
     wake.add_argument("--bound-thread", required=True)
-    actions.add_parser("restore").add_argument("id")
+    back = actions.add_parser("restore")
+    back.add_argument("id")
+    back.add_argument("--without-wake", action="store_true", help="only when T3 gives no webhook URL")
     actions.add_parser("restore-in-place").add_argument("id")
     parser.set_defaults(func=lambda args: command(args, locked, load, save))

@@ -16,6 +16,7 @@ from .conductor_registry import (
 from .executive import bind_project, report_to, require_vacant_project, scope_project
 from .scope_conformance import emit_registration_warnings
 from .self_pull import answer_lines
+from . import wake_binding
 from .store import project_identity
 
 NO_LEAD_HINT = 'send the report to the thread that dispatched you, or have the Orchestrator launch a Lead'
@@ -49,6 +50,8 @@ def register(sub, locked, load, save, now):
                 require_project_path(data, token, scope)
                 bind_scope(data, scope, token)
             save(data)
+        for line in wake_binding.lines(wake_binding.orchestrator_key(token), token):
+            print(line, file=sys.stderr)
 
     def run_launch(args):
         with locked():
@@ -61,7 +64,7 @@ def register(sub, locked, load, save, now):
             repo_path = args.path or (data["conductors"].get(scope) or {}).get("path")
             save(data)
         print(f"scope {scope}")
-        for line in settle_lines(data, old_session) + answer_lines(data, scope):
+        for line in settle_lines(data, old_session) + answer_lines(data, scope) + wake_binding.lines(scope, args.to):
             print(line)
         emit_registration_warnings(repo_path, sys.stderr)
         preflight.emit_context_bloat_warnings(repo_path, sys.stderr)

@@ -87,6 +87,8 @@ def answer(data, item, args, stamp, env=None):
     authorize_answer(data, item, canon(data, item["repo"]), args.via, caller)
     store_answer(item, args.text, args.via, stamp)
     audit(data, caller, "answered", item["id"], args.text, stamp)
+    if stage := getattr(args, "stage", None):  # the look page records its pending delivery in the caller's save
+        stage(data, item)
 
 
 def relay(data, item, caller, args, stamp):
