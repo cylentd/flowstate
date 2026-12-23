@@ -33,6 +33,7 @@ from pathlib import Path
 
 from looks_text import (  # noqa: F401  (re-exported for callers and tests)
     DEFAULT_PRIORITY, STALE_DAYS, capture_entry, capture_label, capture_viewport, is_stale, keep_within_cap, labels_of,
+    next_step,
     NOTE_LEAD_LINES, note_parts, note_points, note_text, options_of, parse_options, priority_of, question_text, queue_order,
     store_rel, visible_note_points)
 
@@ -279,6 +280,8 @@ def build_age(item, now):
 
 
 def build_item(item, data, now):
+    import looks_delivery
+    scope = ledger().canon(data, item["repo"])
     age = build_age(item, now)
     files = capture_paths(item, data)
     labels = labels_of(item.get("capture_labels"), lambda path: in_store(path, item, data))
@@ -297,6 +300,9 @@ def build_item(item, data, now):
         "updated": item.get("updated", ""), "stale": is_stale(age),
         "age_hours": round(age, AGE_DIGITS), "answer": item.get("answer", ""),
         "answered_via": item.get("answered_via", ""), "answered_at": item.get("answered_at", ""),
+        "delivery_problem": looks_delivery.problems(data, item) if item.get("answer") else [],
+        "wake_note": looks_delivery.wake_note(data, item["repo"]) if is_open(item) else "",
+        "next_step": next_step(item, looks_delivery.orchestrator_of(data, scope)),
         "captures": [capture_entry(f"/__looks/img?id={item['id']}&n={n}", f, labels) for n, f in enumerate(files)],
     }
 
@@ -340,7 +346,8 @@ def answer(item_id, text):
     if type(item_id) is not int or not isinstance(text, str) or not text.strip():
         return STATUS_BAD, {"ok": False, "error": "need an integer id and non-empty text"}
     led = ledger()
-    args = argparse.Namespace(id=item_id, text=text, via=VIA, env={})  # The page is the user, not the thread that started it.
+    # The page is the user, not the thread that started it. looks_delivery sends the notices and keeps the outcome.
+    args = argparse.Namespace(id=item_id, text=text, via=VIA, env={}, notify=False)
     with _answer_lock, contextlib.redirect_stdout(io.StringIO()):
         try:
             code = led.cmd_answer(args) or 0
@@ -378,12 +385,13 @@ def wake_store(repo):
     return Path(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
 
 
-def wake_url(repo, *, thread=None):
-    """Return the relay URL when valid and bound to the requested thread, if supplied."""
-    if not re.fullmatch(r"\w[\w.-]*", repo):  # no leading dot: never ..
+def wake_url(name, *, thread=None, repo=None):
+    """Return the URL in wake/<name>.url when valid and bound to the requested thread, if supplied.
+    `repo` picks the store when `name` is not a scope key (an Orchestrator's wake)."""
+    if not re.fullmatch(r"\w[\w.-]*", name):  # no leading dot: never ..
         return None
-    store = wake_store(repo)
-    path = store and store / "wake" / f"{repo}.url"
+    store = wake_store(repo or name)
+    path = store and store / "wake" / f"{name}.url"
     if not path or not path.is_file():
         return None
     if thread is not None:
@@ -396,54 +404,31 @@ def wake_url(repo, *, thread=None):
     with open(path, encoding="utf-8") as handle:
         url = handle.readline().strip()
     if not url.startswith(WAKE_URL_PREFIX):
-        print(f"looks: wake url for {repo} is not on {WAKE_URL_PREFIX}, skipped", file=sys.stderr)
+        print(f"looks: wake url for {name} is not on {WAKE_URL_PREFIX}, skipped", file=sys.stderr)
         return None
     return url
 
 
-def wake(repo, count):
-    """Wake the current T3 Lead, and report whether the transport acknowledged the wake."""
-    try:  # best effort: the answer is already recorded, so an unreadable file or bad reply only logs
-        led = ledger()
-        data = led.load()
-        scope = led.canon(data, repo)
-        recipient = led.answer_notify.live_lead(data, scope)
-        if not recipient or not recipient.startswith("t3:"):
-            return False
-        thread = recipient.removeprefix("t3:")
-        url = wake_url(scope, thread=thread)
-        if not url:
-            status, detail = led.answer_notify.send_handoff(
-                thread, f"Flowstate page answers arrived for {scope}. Check the ledger for unacted answers.")
-            if status != "sent":
-                print(f"looks: wake {scope} unavailable ({status}): {detail}", file=sys.stderr)
-            return status == "sent"
-        status = wake_post(url, {"repo": scope, "count": count})
-    except Exception as err:  # an HTTPError carries the relay's status in .code
-        print(f"looks: wake {repo} failed: {getattr(err, 'code', type(err).__name__)}", file=sys.stderr)
-        return False
-    if STATUS_OK <= status < STATUS_REDIRECT:
-        return True
-    print(f"looks: wake {repo} got status {status}", file=sys.stderr)
-    return False
-
-
 def answer_batch(entries):
-    """Answer each entry on its own, then wake each repo that took one: results, woken, and
+    """Answer each entry on its own, then deliver the ones taken: results, woken (repos whose Lead got it), and
     `single` (the first entry's own answer() reply, for the old one-answer body)."""
-    repos = {i["id"]: i["repo"] for i in ledger().load()["items"]}
-    results, taken, replies = [], {}, []
+    import looks_delivery
+    results, taken, replies = [], set(), []
     for entry in entries:
         code, body = answer(entry.get("id"), entry.get("text"))
         replies.append((code, body))
         row = {"id": entry.get("id"), "status": code}
         if code != STATUS_OK:
             row["error"] = body.get("error") or "already answered"
-        elif entry["id"] in repos:
-            taken[repos[entry["id"]]] = 1 + taken.get(repos[entry["id"]], 0)
+        else:
+            taken.add(entry["id"])
         results.append(row)
-    return {"results": results, "single": replies[0],
-            "woken": [repo for repo, count in taken.items() if wake(repo, count)]}
+    try:  # the answer is already recorded; a failed delivery never changes its result
+        woken = looks_delivery.deliver(taken)
+    except Exception as err:
+        print(f"looks: delivery failed: {type(err).__name__}", file=sys.stderr)
+        woken = []
+    return {"results": results, "single": replies[0], "woken": woken}
 
 
 # --- HTTP ----------------------------------------------------------------------------------------

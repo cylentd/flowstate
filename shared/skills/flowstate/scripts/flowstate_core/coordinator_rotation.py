@@ -16,6 +16,7 @@ from .holds import active, legacy_holds
 from .ledger_brief import open_questions
 from .portfolio import find, require_own_store
 from .store import project_identity
+from . import wake_binding
 
 HANDOFF_RULES = (
     "Auto-dispatch idle Leads immediately for unblocked/approved work; never ask the Owner to nudge.",
@@ -238,6 +239,9 @@ def command(args, locked, load, save):
                 save(data, expire_attempts=False)
         if args.action == "check" and (event := f"rotation-{result.get('id')}") in (data.get("ea_events") or {}):
             deliver(event, datetime.now(timezone.utc).isoformat(), locked, load, save)
+    if args.action in ("transfer", "claim") and (successor := result.get("new")):
+        for line in wake_binding.lines(wake_binding.orchestrator_key(successor), successor):
+            print(line, file=sys.stderr)
     print(json.dumps(result))
 
 

@@ -30,6 +30,7 @@
     pointList } = window.Looks;
   const Cart = window.LooksCart;
   const Viewer = window.LooksViewer;
+  const Notices = window.LooksNotices;
   // The dashboard views (body data-view) may hold no free text, so this view reads and draws only while it shows.
   const onQuestions = () => (document.body.dataset.view || "questions") === "questions";
   function draftOf(i) { return state.drafts[i.id] || null; }
@@ -153,6 +154,7 @@
     $("count").replaceChildren(...line);
     $("bar-done").style.width = total ? `${((total - left) / total) * 100}%` : "0";
     renderCart();
+    Notices.render($("notices"), state.answered);
   }
 
   // The send bar: fixed to the bottom while any draft exists. The page pads by its measured height.
@@ -288,6 +290,7 @@
       item.lead_points?.length ? pointList(item.lead_points, links, "lead") : null,
       renderShots(item),
       renderOptions(item, links, cardPreview),
+      Notices.lines(item),
       renderDraftLine(item),
       state.error ? el("p", { class: "error", role: "alert" }, state.error) : null,
       renderSteps(list, pos)));
@@ -327,8 +330,8 @@
   // Leaving Questions empties everything drawn from its feed; drafts and typed text stay in state.
   function blank() {
     Viewer.clear();
-    ["tabs", "games", "count", "focus", "queue-title", "queue", "sent-title", "sent"].forEach((id) => $(id).replaceChildren());
-    ["tabs", "games", "queue-wrap", "cart", "toast"].forEach((id) => { $(id).hidden = true; });
+    ["notices", "tabs", "games", "count", "focus", "queue-title", "queue", "sent-title", "sent"].forEach((id) => $(id).replaceChildren());
+    ["notices", "tabs", "games", "queue-wrap", "cart", "toast"].forEach((id) => { $(id).hidden = true; });
     document.body.classList.remove("has-cart");
   }
   let shown = onQuestions();
@@ -440,6 +443,7 @@
     if (!(current() && inTab(current()))) { fixTab(true); state.currentId = (ordered()[0] || {}).id ?? null; }
     render();
     toast(...Cart.sentToast(out, Object.keys(state.drafts).length));
+    if (!MOCK) load();   // the server says what arrived and what still needs typed words
   }
 
   // Drop the draft and move the item from open to the Sent list.

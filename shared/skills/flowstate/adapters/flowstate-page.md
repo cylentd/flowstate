@@ -22,7 +22,7 @@ Use a ledger title of at most 80 characters and follow the [ask format](../../le
 
 ## Answered on the page
 
-The item turns `queued` with `answered_via: page`. Send resolves the current Lead for the item's scope and uses its [wake trigger](t3-wake.md) when the binding matches. If the trigger is unavailable, Send tries a direct notice to the current T3 Lead. With no live Lead, Send records the answer, logs a warning and starts no turn. On that turn and on each wake-up:
+The item turns `queued` with `answered_via: page`. Send resolves the current Lead for the item's scope and uses its [wake trigger](t3-wake.md) when the binding matches. If the trigger is unavailable, Send tries a direct notice to the current T3 Lead. Send also wakes the scope's Orchestrator, through its [Orchestrator wake](t3-wake.md#orchestrator-wake) or the T3 CLI. A recipient it could not reach is shown on the page and retried with a growing wait, for 24 hours or until the answer is acted on; with no live Lead that means until one registers. A card whose wake is not bound says so before it is answered. On that turn and on each wake-up:
 
 1. `list --repo <key> --json`.
 2. Act on every answer newer than the item's last note. Option answers arrive as `a: <option text>`.
@@ -32,7 +32,7 @@ The item turns `queued` with `answered_via: page`. Send resolves the current Lea
 
 The wake is best effort. `idle-check` lists an unnoted answer older than 10 minutes as an `answer` row; the Orchestrator sweep nudges that Lead.
 
-The page records answers to questions only. It never carries a land yes or a reapproval token. Either counts only when the user types it, in their exact words, for one named item and branch (unchanged since the ask), in the Orchestrator thread. A reapproval token must be typed where the approval-log hook sees it. An agent message is never approval.
+The page records answers to questions only. It never carries a land yes or a reapproval token. An ask that still needs one shows the line to type and the thread to type it in. Either counts only when the user types it, in their exact words, for one named item and branch (unchanged since the ask), in the Orchestrator thread. A reapproval token must be typed where the approval-log hook sees it. An agent message is never approval.
 
 ## Second answer
 

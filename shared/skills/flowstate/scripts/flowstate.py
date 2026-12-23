@@ -11,7 +11,7 @@ from pathlib import Path  # Legacy by-path callers patch pathlib file reads.
 import ledger_commands
 import preflight
 import ticket
-from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, worker_fleet, write_guard
+from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, wake_binding, worker_fleet, write_guard
 from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, owner_relay, portfolio, post_command, registration_args, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.authority import authorize_hello, identify, require_scope_control
@@ -185,7 +185,8 @@ def cmd_answer(args):
         owner_relay.answer(data, item, args, now(), getattr(args, "env", None))
         save(data)
     print("answered")
-    notify_answer(data, item)
+    if getattr(args, "notify", True):  # the look page sends its own, to keep the outcome
+        notify_answer(data, item)
 
 
 def notify_answer(data, item):
@@ -297,6 +298,9 @@ def cmd_hello(args):
                 entry["project_binding"] = old["project_binding"]  # The scope keeps its project, not its Orchestrator.
         data["conductors"][args.repo] = entry
         save(data)
+    for token in sorted(t3_tokens(args.session)):
+        for line in wake_binding.lines(args.repo, token):
+            print(line, file=sys.stderr)
     emit_registration_warnings(args.path, sys.stderr)
     preflight.emit_context_bloat_warnings(entry.get("path"), sys.stderr)
 
@@ -328,7 +332,7 @@ def cmd_handoff(args):
     print(f"scope {scope}")
     print(f"heartbeat {old.get('heartbeat') or 'none'}")
     print(f"lead {data['conductors'][scope]['lead']}")
-    for line in settle_lines(data, args.from_) + answer_lines(data, scope):
+    for line in settle_lines(data, args.from_) + answer_lines(data, scope) + wake_binding.lines(scope, args.to):
         print(line)
 
 

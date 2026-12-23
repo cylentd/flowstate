@@ -250,7 +250,7 @@ def test_a_page_sized_module_burst_gets_every_response(idle_server, burst_module
 def test_the_version_hash_covers_devserver_and_looks_api(tmp_path, monkeypatch):
     import hashlib
     here = os.path.dirname(os.path.abspath(devserver.__file__))
-    names = ("devserver.py", "looks_api.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py",
+    names = ("devserver.py", "looks_api.py", "looks_delivery.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py",
              "looks_public.py")
     both = b"".join(open(os.path.join(here, n), "rb").read() for n in names)
     assert devserver.code_version() == hashlib.sha256(both).hexdigest()[:12]

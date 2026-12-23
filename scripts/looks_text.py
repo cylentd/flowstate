@@ -238,6 +238,32 @@ def visible_note_points(note):
     return [first[tag] for tag in ("why", "cost") if tag in first]
 
 
+# What the page may never record (flowstate-page.md, "Answered on the page"): a land yes or a reapproval token.
+_LANDING = re.compile(r"\b(?:merge|land|release)\b", re.IGNORECASE)
+_REAPPROVE = re.compile(r"\breapprove [0-9a-f]{12}\b")  # freeze_approvals.py: TOKEN_LEN hex characters
+_DECLINED = re.compile(r"\s*(?:\w+:\s*)?(?:no\b|not\b|reject|hold|wait|keep|do not|don't|redo)", re.IGNORECASE)
+_AGREED = re.compile(r"\s*(?:approved?|yes)\b", re.IGNORECASE)
+RECORDED_RELEASE = "prod-release"  # owner_relay accepts this decision's plain approval from the page
+ORCHESTRATOR_PLACE = "the Orchestrator thread"
+
+
+def next_step(item, orchestrator):
+    """{"line", "where"} when this ask still needs words typed in a thread, else None. Advice only:
+    nothing here records or grants an approval."""
+    where = f"{ORCHESTRATOR_PLACE} ({orchestrator})" if orchestrator else ORCHESTRATOR_PLACE
+    options = [str(o.get("text") or "") for o in item.get("options") or [] if isinstance(o, dict)]
+    asked = "\n".join([str(item.get("question") or ""), *options])
+    if token := _REAPPROVE.search(asked):
+        return {"line": token.group(0), "where": where}
+    if (item.get("decision") or {}).get("kind") == RECORDED_RELEASE or not _LANDING.search(asked):
+        return None
+    answer = str(item.get("answer") or "")
+    if answer and (_DECLINED.match(answer) or not (_AGREED.match(answer) or _LANDING.search(answer))):
+        return None
+    branch = f" on branch {item['branch']}" if item.get("branch") else ""
+    return {"line": f"Yes: land #{item['id']}{branch}", "where": where}
+
+
 _WORKTREE_REL = re.compile(r"/(?:\.t3/worktrees/[^/]+/[^/]+|\.claude/worktrees/[^/]+)/(.+)$", re.IGNORECASE)
 
 
