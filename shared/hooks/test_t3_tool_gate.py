@@ -325,7 +325,7 @@ def test_fable_target_on_parent_session_launch_does_not_require_worker_grant(too
 
 def test_fable_delegate_fails_closed_when_worker_classification_fails(monkeypatch):
     from unittest.mock import Mock
-    monkeypatch.setattr("t3_tool_gate.is_worker", Mock(side_effect=OSError("unreadable transcript")))
+    monkeypatch.setattr("t3_tool_gate.may_not_delegate", Mock(side_effect=OSError("unreadable transcript")))
     target = dict(CLAUDE_TARGET, model="claude-fable-5-2")
     assert delegate("design", target) == ("deny", "The Fable grant could not be verified. Queue the stage.")
 

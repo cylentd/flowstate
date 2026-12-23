@@ -32,6 +32,8 @@ POLICY = {"modes": {"budget": {
 }}}
 WORKER = "thread:delegated-task:abc"
 BRIEF = "Act as the implementation sub-agent for this task."
+FROM_THREAD = '[T3 Code: the agent in T3 thread "mcp:launch:abc" sent this message, not the user.]'
+FROM_TOOLS = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
 ASTRA = {"providerInstanceId": "codex", "model": "gpt-6.3-astra"}
 ROLE_DENIED = "role 'general' is not allowed for 'codex'"
 BUILDER = {"subagent_type": "builder", "model": "sonnet", "description": "Build the parser", "prompt": "Build it."}
@@ -89,6 +91,21 @@ def test_worker_still_cannot_delegate(thread, first, payload):
     assert kind == "deny" and "only the parent delegates" in text
 
 
+@pytest.mark.parametrize("sender", [FROM_THREAD, FROM_TOOLS])
+def test_worker_whose_brief_names_its_sender_still_cannot_delegate(home, sender):
+    first = f"{sender}\n\n{BRIEF}"
+    transcript = home / "transcript.jsonl"
+    transcript.write_text(json.dumps({"type": "user", "message": {"content": first}}), encoding="utf-8")
+    kind, text = delegate(first=first)
+    assert kind == "deny" and "only the parent delegates" in text
+    assert "native Claude is reserved" in native(home, "mine", {"transcript_path": str(transcript)})
+
+
+def test_launched_session_that_only_mentions_sub_agents_may_delegate():
+    first = f"{FROM_THREAD}\n\nAct as the project owner.\nUse a sub-agent when it helps."
+    assert delegate(first=first) == ("allow", "")
+
+
 @pytest.mark.parametrize("content", [None, "{broken", "[]", "{}"])
 def test_ledger_that_cannot_prove_the_thread_is_unregistered_keeps_the_policy(home, content):
     ledger = home / "ledger.json"
@@ -108,6 +125,8 @@ def test_ledger_that_cannot_prove_the_thread_is_unregistered_keeps_the_policy(ho
     {"conductors": {}, "settled": []},
     {"conductors": {}, "coordinators": False},
     {"conductors": {}, "executives": None},
+    {"conductors": {}, "executives": ["t3:mine"]},
+    {"conductors": {}, "settled": {"t3:mine": "retired"}},
 ])
 def test_broken_registration_record_keeps_the_policy(ledger):
     kind, text = delegate(load=lambda: ledger)

@@ -15,7 +15,7 @@ from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_OPUS_MODELS, PROVIDER_INSTANCES,
 )
 from flowstate.scripts.flowstate_core.store import store_dir  # noqa: E402
-from worker_role import is_any_worker  # noqa: E402
+from worker_role import may_not_delegate  # noqa: E402
 
 RESERVE_RULE = 'worker_routing_mode'
 RESERVE_CLAUDE = ('reserve: native Claude workers are available only for an authorized Fable design, '
@@ -31,7 +31,7 @@ def is_unregistered(payload, thread, load, read_first):
     policy does not apply (Owner, 2026-12-22). Workers, stale or retired registrations, Leads marked by
     CLAUDE_CONDUCTOR, a session with no thread id to look up and an unreadable ledger are all False."""
     try:
-        if not thread or os.environ.get('CLAUDE_CONDUCTOR', '').strip() or is_any_worker(payload, read_first):
+        if not thread or os.environ.get('CLAUDE_CONDUCTOR', '').strip() or may_not_delegate(payload, read_first):
             return False
         data = load()
         caller = identify(data, {'T3CODE_THREAD_ID': thread})

@@ -55,8 +55,9 @@ def test_newest_reading_wins_and_a_finished_window_is_ignored(tmp_path):
     assert (states(tmp_path)["codex"], states(tmp_path, RESET + timedelta(minutes=1))["codex"]) == ("low", "ok")
 
 
-def two_windows(home, *reports):
-    """One Codex log holding these (5-hour used, weekly used) reports in time order; None leaves a window out."""
+def two_windows(home, *reports, output=""):
+    """One Codex log holding these (5-hour used, weekly used) reports in time order; None leaves a window out.
+    `output` is other text logged between them."""
     folder = home / ".codex" / "sessions" / "2026" / "12" / "23"
     folder.mkdir(parents=True)
     reset = int(RESET.timestamp())
@@ -66,13 +67,25 @@ def two_windows(home, *reports):
                    for name, length, value in zip(("primary", "secondary"), (300, 10080), used) if value is not None}
         events.append({"timestamp": (NOW + timedelta(minutes=minute)).isoformat(),
                        "payload": {"rate_limits": {"limit_id": "codex", **windows}}})
-    (folder / "rollout-a.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+    gap = "\n" + json.dumps({"output": output}) + "\n"
+    (folder / "rollout-a.jsonl").write_text(gap.join(map(json.dumps, events)), encoding="utf-8")
 
 
 @pytest.mark.parametrize("newer, state", [((None, None), "out"), ((20, None), "out"), ((20, 30), "ok")])
 def test_partial_codex_report_keeps_the_window_it_leaves_out(tmp_path, newer, state):
     two_windows(tmp_path, (100, 100), newer)
     assert states(tmp_path)["codex"] == state
+
+
+def test_partial_codex_report_after_long_output_keeps_the_window_it_leaves_out(tmp_path):
+    two_windows(tmp_path, (20, 100), (20, None), output="x" * 600_000)
+    assert states(tmp_path)["codex"] == "out"
+
+
+@pytest.mark.parametrize("used", [False, -1, float("nan"), "5"])
+def test_malformed_percent_does_not_replace_the_last_good_reading(tmp_path, used):
+    two_windows(tmp_path, (20, 100), (20, used))
+    assert states(tmp_path)["codex"] == "out"
 
 
 @pytest.mark.parametrize("later", [None, "broken", {"window_minutes": 300}])

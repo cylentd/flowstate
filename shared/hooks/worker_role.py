@@ -7,8 +7,11 @@ Two kinds of worker:
 
 is_worker is the T3 kind only, because tool_budget skips native subagents (their type caps maxTurns).
 is_any_worker is both kinds, for rules that apply to every worker (shell_rules).
+may_not_delegate is both kinds, and also reads a brief below the line in which T3 names its sender
+(the dispatch gates).
 """
 import json
+import re
 
 # 20: the first user message is within the first lines of a transcript; never read further.
 TRANSCRIPT_LINES = 20
@@ -16,6 +19,11 @@ MODEL_SCAN_LINES = 100  # first non-sidechain assistant message appears near the
 SYNTHETIC_MODEL = "<synthetic>"
 BRIEF_PREFIX = "Act as the "
 BRIEF_MARK = "sub-agent"
+T3_ATTRIBUTION_LINE = re.compile(
+    r'^\[T3 Code: the agent in T3 thread "[^"\s]+" sent this message, not the user\.\]$'
+)
+# Added to agent-made messages with no sender thread (T3 `withMessageSenderNote`). Exact text only.
+T3_TOOLS_LINE = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
 
 
 def is_native_subagent(payload: dict) -> bool:
@@ -35,6 +43,25 @@ def is_any_worker(payload: dict, read_first_text) -> bool:
     if is_native_subagent(payload):
         return True
     return is_worker(payload, read_first_text())
+
+
+def may_not_delegate(payload: dict, read_first_text) -> bool:
+    """Any worker, including one from another machine: it has an ordinary thread id, and T3 names the sender above
+    its brief. There only the brief's first line counts, because a launched Lead's brief may mention sub-agents."""
+    if is_native_subagent(payload):
+        return True
+    text = read_first_text() or ""
+    return is_worker(payload, text) or is_worker(payload, brief_first_line(text))
+
+
+def brief_first_line(first_text: str) -> str:
+    """First line of the brief, skipping at most one anchored T3 attribution line and following blanks.
+    Only LF or CRLF ends a skipped line; any other break character hides what follows it (#2124)."""
+    lines = re.split(r"\r?\n", first_text)
+    line = lines[0]
+    if line == T3_TOOLS_LINE or T3_ATTRIBUTION_LINE.match(line):
+        line = next((rest for rest in lines[1:] if rest.strip(" \t")), "")
+    return (line.splitlines() or [""])[0]
 
 
 def first_user_text(path: str | None) -> str | None:

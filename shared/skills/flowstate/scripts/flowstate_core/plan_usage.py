@@ -14,7 +14,7 @@ OK, LOW, OUT = 'ok', 'low', 'out'
 STATES = (OK, LOW, OUT)
 PERCENT = 100
 RECENT_LOGS = 20  # as scripts/looks_snapshot.py: enough to find the latest reading among parallel sessions
-# Read the recent end of each log, then further back until a report names a window. Reading 20 whole logs took 7 s
+# Read the recent end of each log, then further back until a report is complete. Reading 20 whole logs took 7 s
 # (2026-12-23), so the search has a limit.
 TAIL_BYTES = 512 * 1024
 MAX_TAIL_BYTES = 32 * 1024 * 1024
@@ -112,7 +112,7 @@ def mark(home, plan, state, *, until, left=None, now=None, check=None):
         if check and not check(reopens(home, plan, state, until, now or datetime.now(timezone.utc))):
             return
         data = marks(home)
-        row =dict(state=state, until=until.astimezone(timezone.utc).isoformat(timespec='seconds'), left=left,
+        row = dict(state=state, until=until.astimezone(timezone.utc).isoformat(timespec='seconds'), left=left,
                    after=covered(home, plan, state, until))
         data[plan] = {key: value for key, value in row.items() if value is not None}
         with NamedTemporaryFile(dir=path.parent, suffix='.tmp', delete=False, mode='w', encoding='utf-8') as stream:
@@ -121,14 +121,20 @@ def mark(home, plan, state, *, until, left=None, now=None, check=None):
 
 
 def log_events(path):
-    """The recent quota reports in one Codex session log, back to at least one with a readable window."""
+    """The recent quota reports in one Codex session log, back to at least one that is complete."""
     size, tail = path.stat().st_size, TAIL_BYTES
     while True:
         events = list(tail_events(path, size - tail))
-        if tail >= min(size, MAX_TAIL_BYTES) or any(
-                read_window(rates.get(name)) for _, rates in events for name in WINDOWS):
+        if tail >= min(size, MAX_TAIL_BYTES) or any(complete(rates) for _, rates in events):
             return events
         tail *= TAIL_GROWTH
+
+
+def complete(rates):
+    """True when a report accounts for every window. Codex writes null for one the plan does not have (all 16,720
+    reports in 60 logs, 2026-12-23). A window that is absent or malformed may be used up in an older report."""
+    found = [read_window(rates.get(name)) for name in WINDOWS]
+    return any(found) and all(row or name in rates and rates[name] is None for name, row in zip(WINDOWS, found))
 
 
 def tail_events(path, start):
@@ -150,7 +156,10 @@ def tail_events(path, start):
 def read_window(window):
     """(percent left, reset) for one reported window, or None when it is missing or malformed."""
     try:
-        return PERCENT - window['used_percent'], datetime.fromtimestamp(window['resets_at'], timezone.utc)
+        used = window['used_percent']
+        if isinstance(used, bool) or not used >= 0:  # `not >=` also refuses NaN
+            return None
+        return PERCENT - used, datetime.fromtimestamp(window['resets_at'], timezone.utc)
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
 
