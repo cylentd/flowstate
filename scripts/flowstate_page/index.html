@@ -9,14 +9,47 @@
 <link rel="stylesheet" href="looks-dash.css" media="not all" data-dash>
 <link rel="stylesheet" href="looks-dash-phone.css" media="not all" data-dash>
 <link rel="stylesheet" href="looks-dash-live.css" media="not all" data-dash>
+<link rel="stylesheet" href="looks-shell.css">
+<link rel="stylesheet" href="looks-ribbon.css">
 </head>
 <body data-view="questions">
+<svg aria-hidden="true" width="0" height="0" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="glyph-questions" viewBox="0 0 24 24"><path d="M7 18l-4 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7ZM9.5 8a2.5 2.5 0 1 1 4 2L12 11v.5M12 14.5h.01"/></symbol>
+  <symbol id="glyph-dashboard" viewBox="0 0 24 24"><path d="M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z"/></symbol>
+  <symbol id="glyph-status" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+  <symbol id="glyph-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.4 6M20 4v6h-6"/></symbol>
+  <symbol id="glyph-nudge" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4v-3ZM10 20q2 2 4 0"/></symbol>
+  <symbol id="glyph-goal" viewBox="0 0 24 24"><path d="M5 21V4q3-2 7 0t8 0v10q-4 2-8 0t-7 0"/></symbol>
+  <symbol id="glyph-issues" viewBox="0 0 24 24"><path d="M3 4h18l-7 9v6l-4 2v-8L3 4Z"/></symbol>
+  <symbol id="glyph-quota" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 15l5-6M6 13h1m5-6v1"/></symbol>
+  <symbol id="glyph-landed" viewBox="0 0 24 24"><path d="M4 16v4h16v-4M7 9l5 5 5-5M12 14V3"/></symbol>
+  <symbol id="glyph-info" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5M12 7.5h.01"/></symbol>
+  <symbol id="glyph-clock" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2"/></symbol>
+  <symbol id="glyph-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+  <symbol id="glyph-answer" viewBox="0 0 24 24"><path d="M9 5l-6 6 6 6M3 11h11q7 0 7 8"/></symbol>
+  <symbol id="glyph-list" viewBox="0 0 24 24"><path d="M4 6h.01M4 12h.01M4 18h.01M9 6h11M9 12h11M9 18h11"/></symbol>
+  <symbol id="glyph-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="glyph-running" viewBox="0 0 24 24"><path d="M6 4v16l14-8Z"/></symbol>
+  <symbol id="glyph-needs-david" viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 6 0 0 1 11-5M19 6v8m0 4v1"/></symbol>
+  <symbol id="glyph-queued" viewBox="0 0 24 24"><path d="M3 6h18M3 12h14M3 18h10"/></symbol>
+  <symbol id="glyph-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></symbol>
+</svg>
+<svg aria-hidden="true" class="currents" viewBox="0 0 1440 960" preserveAspectRatio="none">
+  <defs>
+    <path id="current" d="M-40 245C185 225 160 665 494 639S941 97 1185 250S1365 574 1490 441"/>
+    <g id="ripple"><use href="#current"/><use href="#current" y="10"/><use href="#current" y="20"/></g>
+  </defs>
+  <use href="#ripple"/><use href="#ripple" y="30"/><use href="#ripple" y="60"/>
+  <use href="#ripple" y="90"/><use href="#ripple" y="120"/><use href="#ripple" y="150"/>
+</svg>
 <header class="top">
+  <div class="mast"><strong><i></i>Flowstate</strong>
   <nav class="views" aria-label="View">
-    <button class="chip" id="view-dashboard" type="button" data-view="dashboard" aria-pressed="false">Project Dashboard</button>
-    <button class="chip" id="view-status" type="button" data-view="status" aria-pressed="false">Lead Status</button>
-    <button class="chip" id="view-questions" type="button" data-view="questions" aria-pressed="true">Questions</button>
-  </nav>
+    <button class="chip" id="view-questions" type="button" data-view="questions" aria-pressed="true"><svg class="glyph" aria-hidden="true"><use href="#glyph-questions"/></svg>Questions</button>
+    <button class="chip" id="view-dashboard" type="button" data-view="dashboard" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#glyph-dashboard"/></svg>Project Dashboard</button>
+    <button class="chip" id="view-status" type="button" data-view="status" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#glyph-status"/></svg>Lead Status</button>
+  </nav></div>
+  <div class="page"><h1>Questions</h1></div>
   <nav class="tabs" id="tabs" aria-label="Projects" hidden></nav>
   <nav class="tabs games" id="games" aria-label="Games in this project" hidden></nav>
   <p class="count" id="count" aria-live="polite">Loading</p>
@@ -40,6 +73,7 @@
 
 <div id="dash" hidden>
   <div id="app"></div>
+  <dialog id="goal-modal" aria-labelledby="group-title"></dialog>
   <dialog aria-labelledby="preview"></dialog>
 </div>
 
@@ -70,6 +104,7 @@
 <script src="looks-viewer.js"></script>
 <script src="looks-dash-model.js"></script>
 <script src="looks-dash-views.js"></script>
+<script src="looks-ribbon.js"></script>
 <script src="looks-dash.js"></script>
 <script src="looks.js"></script>
 </body>

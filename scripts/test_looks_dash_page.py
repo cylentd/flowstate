@@ -60,8 +60,8 @@ def answering(bodies, name):
 @pytest.fixture
 def opened(browser):
     with ExitStack() as pages:
-        def make(query="?view=dashboard", bodies=None, viewport=DESKTOP):
-            page = pages.enter_context(fixture_page(browser, viewport=viewport))
+        def make(query="?view=dashboard", bodies=None, viewport=DESKTOP, timezone_id=None):
+            page = pages.enter_context(fixture_page(browser, viewport=viewport, timezone_id=timezone_id))
             page.bodies = copy.deepcopy(bodies or feeds())
             for name in page.bodies:
                 page.route(FIXTURE_ORIGIN + "/__looks/" + name, answering(page.bodies, name))
@@ -131,13 +131,13 @@ def test_picking_a_scope_shows_its_work_only(opened):
 def test_a_nested_pick_keeps_its_goal_and_reaches_its_lead_and_back(opened):
     from playwright.sync_api import expect
     page = opened()
-    page.locator("#toggle-alltoggle-g1").click()
+    page.locator("#toggle-g1").click()
     page.locator("#item-2").click()
     page.locator("#lead-2").click()
     expect(page.locator(".leadBlock.current .worker")).to_contain_text("#2 \u00b7 Running \u00b7 flowstate")
     expect(page.locator(".leadBlock.current .worker")).to_contain_text("Unavailable")
     page.locator("#return-2").click()
-    expect(page.locator("#item-2")).to_be_focused()
+    expect(page.locator("#selected-2")).to_be_focused()
 
 
 def test_nudge_only_drafts_and_sends_nothing(opened):
@@ -169,7 +169,8 @@ def test_ledger_text_is_not_drawn_and_a_hostile_repo_name_stays_text(opened):
     bodies["snapshot"]["items"][3].update(scope=HOSTILE, title="Hostile title")
     page = opened(bodies=bodies)
     page.locator("#scope").select_option(HOSTILE)
-    expect(page.locator(".issues")).to_contain_text(HOSTILE)
+    expect(page.locator("#scope option:checked")).to_have_text(HOSTILE)
+    expect(page.locator(".goal-scope")).to_have_text(HOSTILE)
     expect(page.locator("#dash")).not_to_contain_text("Hostile title")
     assert page.evaluate("window.pwned") is None
     assert page.locator("#dash img").count() == 0
@@ -228,12 +229,14 @@ def test_each_view_fits_with_full_size_targets(opened, viewport, view):
 def test_resizing_across_the_breakpoint_rerenders_without_a_reload(opened):
     from playwright.sync_api import expect
     page = opened()
-    expect(page.locator("#toggle-alltoggle-g1")).to_have_count(1)
+    expect(page.locator("#toggle-g1")).to_have_attribute("aria-haspopup", "dialog")
     page.evaluate("window.kept = 1")
     page.set_viewport_size(PHONE)
     expect(page.locator(".tabs.panel")).to_be_visible()
     expect(page.locator("#toggle-alltoggle-g1")).to_have_count(0)
-    expect(page.locator(".progress")).to_contain_text("#2Running \u00b7 flowstate")
+    page.locator("#toggle-g1").click()
+    expect(page.locator("#goal-modal #item-2")).to_contain_text("Running")
+    expect(page.locator("#goal-modal")).to_contain_text("flowstate")
     assert page.evaluate("window.kept") == 1
 
 
@@ -243,7 +246,12 @@ def test_switching_views_adds_no_second_listener(opened):
     for target in ("#nav-status", "#nav-questions", "#view-dashboard"):
         page.locator(target).click()
     page.locator("#toggle-g1").click()
-    expect(page.locator("#toggle-g1")).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#goal-modal")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#goal-modal")).to_be_hidden()
+    expect(page.locator("#toggle-g1")).to_be_focused()
+    page.locator('.bar[aria-label^="flowstate"]').last.click()
+    expect(page.locator(".receipts")).to_be_visible()
 
 
 def test_the_questions_stylesheet_does_not_crush_the_landed_chart(opened):
@@ -261,7 +269,7 @@ def test_a_selected_goal_with_no_children_renders_on_desktop(opened):
     page = opened(bodies=bodies)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.locator("#issue-9").click()
-    expect(page.locator("#item-9")).to_contain_text("#9 \u00b7 Blocked \u00b7 flowstate")
+    expect(page.locator("#selected-9")).to_contain_text("#9 \u00b7 Blocked \u00b7 flowstate")
     assert errors == []
 
 
@@ -294,11 +302,23 @@ def test_quota_shows_what_is_left_its_reset_and_drops_passed_windows(opened):
     from playwright.sync_api import expect
     bodies = feeds()
     bodies["snapshot"]["quota"] = dict(at=bodies["snapshot"]["at"], windows=[[62, 2000000000, 300], [5, 1000, 300]])
-    page = opened(bodies=bodies)
-    expect(page.locator("#toggle-quota")).to_contain_text("62%")
-    expect(page.locator("#toggle-quota")).to_contain_text("May 17, 20:33")
+    page = opened(bodies=bodies, timezone_id="America/Los_Angeles")
+    expect(page.locator(".quota .window")).to_contain_text("62%")
+    expect(page.locator(".quota .window")).to_contain_text("May 17, 8:33 PM")
+    assert "PDT" in page.locator(".quota .window").inner_text() + page.locator(".local-zone:visible").inner_text()
     expect(page.locator(".quota")).to_contain_text("Observed")
     expect(page.locator(".quota")).not_to_contain_text("5%")
+
+
+def test_quota_distinguishes_the_repeated_hour_in_viewer_time(opened):
+    from datetime import datetime
+    from playwright.sync_api import expect
+    before = int(datetime.fromisoformat("2031-11-02T05:30:00+00:00").timestamp())
+    bodies = feeds()
+    bodies["snapshot"]["quota"] = dict(at=before, windows=[[71, before+3600, 300]])
+    page = opened(bodies=bodies, timezone_id="America/New_York")
+    expect(page.locator(".quota")).to_contain_text("Observed Nov 2, 1:30 AM EDT")
+    expect(page.locator(".quota")).to_contain_text("Nov 2, 1:30 AM EST")
 
 
 def test_a_worker_and_lead_seen_on_this_pc_say_so(opened):

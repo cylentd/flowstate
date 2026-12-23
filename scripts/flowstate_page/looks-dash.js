@@ -14,33 +14,50 @@ const page=()=>viewNow()==='status'?'status':'dashboard'
 const DESKTOP='(min-width: 1001px)'
 const el=id=>document.getElementById(id)
 const root=el('dash')
-const dialog=root.querySelector('dialog')
+const dialog=root.querySelector('dialog[aria-labelledby="preview"]')
+const goalModal=el('goal-modal')
+let goalTrigger
+goalModal.addEventListener('close',()=>{
+  if(goalModal.open) return
+  goalModal.replaceChildren()
+  // A re-render replaces the button that opened it, so the browser cannot hand focus back.
+  if(document.activeElement===document.body) el(goalTrigger)?.focus({preventScroll:true})
+})
+function openGoal(trigger){
+  goalTrigger=trigger.id
+  const g=groups.find(group=>'toggle-g'+group.members[0].id===trigger.id)
+  if(!g||!included(g.scope)) return
+  trigger.focus({preventScroll:true})
+  goalModal.innerHTML=goalContents(g)
+  goalModal.showModal()
+  goalModal.scrollTop=0
+}
+function jumpSection(name){
+  const target=root.querySelector({Progress:'.progress',Bottlenecks:'.issues',Activity:'.quota'}[name])
+  target.tabIndex=-1
+  target.focus({preventScroll:true})
+  target.scrollIntoView({block:'start'})
+}
 let questionsHash=''
 const expanded=new Set(), drafts=new Map(), positions={}, focus={}
 const included=s=>scope==='All scopes'||s===scope
 const choose=s=>issues.find(i=>i.scope===s&&i.priority===1)||
   data.items.findLast(i=>i.scope===s&&i.state==='running')||issues.find(i=>i.scope===s)||
   data.items.findLast(i=>i.scope===s)
-let scope='flowstate', activeScope=scope, panel='Progress', selected, data, index, groups, leaves
+let scope='flowstate', activeScope=scope, selected, data, index, groups, leaves
 let scopes=[], blocks=new Map(), issues=[], openIds=new Set(), days=[], maximum, day, liveAt
 let loading=false, paused=true, failure='', draftId, review, apiAt, expiry
 let changed=new Set()
+let inspected=false
 // How old a feed may be before actions pause, in seconds (the approved prototype's budget).
 const FRESH=30*60
 const now=()=>Date.now()/1000
 function reveal(id){
   selected=id
   activeScope=index.get(id).scope
-  const g=groups.find(g=>g.members.some(i=>i.id===id))
-  if(!g) return
-  expanded.add('toggle-g'+g.members[0].id)
-  const e=g.epics.find(e=>e.id===id||e.members.some(i=>i.id===id))
-  if(!e) return
-  const key=e.id||e.members[0].id
-  expanded.add('toggle-e'+key)
-  if(index.get(id).state==='landed') expanded.add('toggle-d'+key)
 }
 function selectScope(value){
+  inspected=false
   scope=value
   day=null
   activeScope=scope==='All scopes'?issues[0]?.scope||scopes[0]:scope
@@ -79,6 +96,7 @@ function install(snapshot,live){
   const nextGroups=tree(rows)
   const verified=verifyAsks(rows,live.open,entries,live.answered)
   const ranked=rank(rows,live.open.filter(q=>verified.ids.has(q.id)),live.alarms,snapshot.workers)
+  goalModal.close() // It may have been opened from the rows being replaced.
   data=snapshot
   apiAt=liveAt=Date.parse(live.generated)/1000
   const stats=live.review
@@ -128,20 +146,34 @@ const liveReady=()=>!loading&&!failure&&fresh(liveAt)&&fresh(apiAt)
 const canAnswer=i=>liveReady()&&!changed.has(i.scope)&&openIds.has(i.id)
 function render(id,move=false){
   if(viewNow()==='questions') return
+  if(goalModal.open&&(loading||failure||!fresh(data?.at)||!liveReady())){
+    goalModal.close()
+    goalModal.replaceChildren()
+    id=document.activeElement.id
+  }
   const stale=data&&!loading&&!fresh(data.at)
   const mismatch=[...changed].some(included)
   paused=!!(!liveReady()||stale||mismatch)
   // The header button is the one Retry control; the alert only names the problem.
   const alert=failure||(!loading&&!liveReady()?'Live feeds stale':
     mismatch?'Ledger changed':stale?'Stale snapshot · Nudge paused':'')
-  const note=data?`<div class="stamp">Tree & quota · ${pt(data.at)} · Lead Status · ${pt(liveAt)} · Questions · ${pt(apiAt)}</div>`:''
+  const times=pt(data?.at)===pt(liveAt)?glyph('clock')+'<span class="sr">Updated </span>'+pt(liveAt):
+    `Snapshot ${pt(data?.at)} · Lead & Questions ${pt(liveAt)}`
+  const note=data?`<span class="stamp">${times} · ${localZone()}</span>`:''
   clearTimeout(expiry)
-  const deadlines=[data?.at,apiAt,liveAt].filter(fresh)
-  if(deadlines.length) expiry=setTimeout(()=>render(document.activeElement.id),Math.ceil((Math.min(...deadlines)+FRESH-now())*1000))
-  el('app').innerHTML=header()+`<main class="wrap ${page()}"><div class="notes">${note}
+  const deadlines=[data?.at,apiAt,liveAt,data?.quota?.at].filter(fresh).map(at=>at+FRESH)
+  for(const [,reset] of data?.quota?.windows||[]){
+    if(Number.isSafeInteger(reset)&&reset>now()&&reset<=now()+FRESH) deadlines.push(reset)
+  }
+  if(deadlines.length) expiry=setTimeout(()=>render(document.activeElement.id),Math.ceil((Math.min(...deadlines)-now())*1000))
+  el('app').innerHTML=header(note)+`<main class="wrap ${page()}"><div class="notes">${page()==='dashboard'&&matchMedia(DESKTOP).matches?'':note}
     ${alert?`<aside role="alert">${alert}</aside>`:''}</div>
     ${data?(page()==='status'?status():dashboard()):loading?'Loading ledger…':''}
+    ${data?`<small class="privacy">${glyph('lock')}Titles stay private</small>`:''}
     ${scope==='All scopes'&&Number.isInteger(review?.count)?`<footer>${scope} · First review passes ${review.count} / ${review.sample_count} · ${review.unknown_count} unknown</footer>`:''}</main>`
+  mountRibbon(root.querySelector('.ribbon'))
+  // Keep one Answer action when the same decision is already ranked.
+  if(el('answer-'+selected+'-rank')) el('answer-'+selected+'-tree')?.classList.add('also-ranked')
   el(id)?.focus({preventScroll:true})
   if(move) el(id)?.scrollIntoView({block:'nearest'})
 }
@@ -186,10 +218,10 @@ function answerInQuestions(id){
   window.Looks.openStatusDecision('#'+id)
 }
 function showItem(id){
+  inspected=true
   reveal(id)
-  panel='Progress'
-  navigate('dashboard','item-'+id)
-  el('item-'+id)?.parentElement.scrollIntoView({block:'nearest'})
+  navigate('dashboard','selected-'+id)
+  el('selected-'+id)?.parentElement.scrollIntoView({block:'nearest'})
 }
 function draft(i){
   if(paused||!fresh(data.at)||!liveReady()||leadState(i.scope)!=='live') return
@@ -204,6 +236,7 @@ function draft(i){
 dialog.oninput=()=>drafts.set(draftId,el('draft').value)
 dialog.onclose=()=>dialog.replaceChildren()
 root.addEventListener('focusin',e=>{if(e.target.closest('main')&&e.target.id) focus[page()]=e.target.id})
+
 root.addEventListener('change',e=>{
   if(e.target.id!=='scope'||!data) return
   selectScope(e.target.value)
@@ -228,6 +261,13 @@ root.addEventListener('click',async e=>{
   const key=b.id
   const [command,value]=key.split('-')
   if(command==='refresh') return refresh()
+  if(key==='jump-issues') return jumpSection('Bottlenecks')
+  if(b.matches('.goal')) return openGoal(b)
+  if(goalModal.contains(b)){
+    goalModal.close()
+    goalModal.replaceChildren()
+    if(key==='close-goal') return
+  }
   if(command==='nav') return navigate(value==='statusMobile'?'status':value)
   if(command==='cancel') return dialog.close()
   if(command==='copy'){
@@ -241,14 +281,15 @@ root.addEventListener('click',async e=>{
   if(command==='lead') return navigate('status','target-'+value)
   if(['item','issue','return'].includes(command)) return showItem(+value)
   if(command==='toggle') expanded.has(key)?expanded.delete(key):expanded.add(key)
-  if(command==='panel') panel=value
+  if(key==='activity-summary') return el('panel-Activity').click()
+  if(command==='panel') return jumpSection(value)
   if(command==='machine') activeScope=scopes[+value]
   if(command==='bar') day=day===key?null:key
   render(key)
-  if(command==='panel') scrollTo(0,0)
   if(command==='bar') document.querySelector('.receipts')?.scrollIntoView({block:'nearest'})
 })
 root.addEventListener('keydown',e=>{
+  if(goalModal.open) return
   if(e.key==='Escape'&&day&&!dialog.open) return el(day)?.click()
   const tab=e.target.closest('[role=tab]')
   if(!tab||!['ArrowLeft','ArrowRight'].includes(e.key)) return
@@ -275,7 +316,7 @@ for(const name of VIEWS){
   el('view-'+name).onclick=()=>navigate(name)
   el('view-'+name).hidden=mocked
 }
-window.addEventListener('popstate',()=>{dialog.close();show()})
+window.addEventListener('popstate',()=>{goalModal.close();dialog.close();show()})
 // An old link followed in place changes only the hash, so it renders and fetches here.
 window.addEventListener('hashchange',()=>{
   const aliased=adoptAlias()

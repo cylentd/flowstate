@@ -1,18 +1,27 @@
 function tree(rows){
   const byId=new Map(rows.map(i=>[i.id,i]))
-  const parents=new Set(rows.map(i=>i.parent))
+  const parents=new Set()
+  // A numeric goal field can reference an epic. Follow its own hierarchy within this scope.
+  function epicLink(i){
+    const ref=byId.get(i.goal)
+    return ref?.scope===i.scope && ref.kind==='epic' && ref!==i?ref:null
+  }
+  function parentOf(i){
+    const p=byId.get(i.parent)
+    return p?.scope===i.scope?p:epicLink(i)
+  }
+  for(const i of rows) if(parentOf(i)) parents.add(parentOf(i).id)
   const groups=new Map()
   for(const i of rows){
     let goal,epic,label
     const seen=new Set()
-    for(let p=i;p && p.scope===i.scope && !seen.has(p.id);p=byId.get(p.parent)){
+    for(let p=i;p && p.scope===i.scope && !seen.has(p.id);p=parentOf(p)){
       seen.add(p.id)
       if(p.kind==='goal') goal=p
       if(p.kind==='epic') epic??=p
-      label??=p.goal
+      if(!epicLink(p) && Number.isSafeInteger(p.goal)) label??=p.goal
     }
     const ref=byId.get(label)
-    if(ref?.scope===i.scope && ref.kind==='epic') epic??=ref
     if(ref?.scope===i.scope && ref.kind==='goal') goal??=ref
     const title=label!=null?'Goal #'+label:'Unmapped work' // heads a group whose goal is not a listed item
     const key=JSON.stringify([i.scope,goal?.id||title])

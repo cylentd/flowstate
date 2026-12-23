@@ -42,7 +42,7 @@ def serve_assets(page, base):
         route.fulfill(path=path)
 
     for asset in Path(__file__).with_name("flowstate_page").iterdir():
-        if asset.suffix in {".html", ".js", ".css"}:
+        if asset.suffix in {".html", ".js", ".css"} or asset.name in {"ribbon.webp", "ribbon.webm"}:
             asset_url = base + asset.name
             page.route(lambda url, expected=asset_url: url.partition("?")[0] == expected,
                        partial(serve, asset))
