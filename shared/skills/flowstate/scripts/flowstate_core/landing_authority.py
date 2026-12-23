@@ -54,12 +54,14 @@ def check_chain(data, caller, scope, project):
     child, child_role = None, None
     for index, token in enumerate(chain):
         entry = registration(scoped, token)
-        role = entry.get("role", LEAD)
+        # Registrations written before roles were recorded still show what they were.
+        orchestrated = token in (data.get("coordinators") or {}) or "coordinator_successor" in entry
+        role = entry.get("role", ORCHESTRATOR if orchestrated else LEAD)
         if role == EA:
             if index != len(chain) - 1 or child_role != ORCHESTRATOR:
                 refuse("landing grant chain contains an unexpected EA registration")
             check_ea_launch(scoped, project, child, token)
-        elif entry.get("project_binding") != project or entry.get("scope", scope) != scope:
+        elif entry.get("project_binding") not in (None, project) or entry.get("scope", scope) != scope:
             refuse("landing grant chain crosses a different scope or project")
         if index == 0 and role != caller.role:
             refuse("landing grant chain does not match the caller's registered role")
