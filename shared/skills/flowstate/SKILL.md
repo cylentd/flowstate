@@ -5,7 +5,7 @@ description: Start Flowstate for this project with /flowstate, or open the portf
 
 # Flowstate
 
-An exact, direct user turn `/flowstate ea` selects the portfolio [Executive Assistant](../ea/SKILL.md) before repo routing. Use the [T3 EA adapter](adapters/t3-ea.md) to verify entry. With no supported host, report the missing host proof and leave the ledger alone.
+An exact, direct user turn `/flowstate ea` in a top-level user-created thread selects the portfolio [Executive Assistant](../ea/SKILL.md) before repo routing. A verified EA successor can also enter before repo routing when the live mapped EA launched and sent the handoff and Owner directly authorized the successor. Use the [T3 EA adapter](adapters/t3-ea.md) for both routes. If host proof is missing, report what failed and leave the ledger alone.
 
 On entering a delivery role, emit a standalone assistant message exactly `Flowstate role: Orchestrator` for cross-scope orchestration or `Flowstate role: Lead` for single-scope delivery. Repeat only if the role changes. The observer uses this declaration, not the entry command; it grants no authority.
 

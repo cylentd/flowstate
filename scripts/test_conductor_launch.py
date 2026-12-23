@@ -9,7 +9,7 @@ SCRIPT = Path(__file__).with_name("conductor-ledger.py")
 
 
 def _run(tmp_path, *args):
-    env = dict(os.environ, AGENT_CONDUCTOR_DIR=str(tmp_path))
+    env = dict(os.environ, AGENT_CONDUCTOR_DIR=str(tmp_path), HOME=str(tmp_path), USERPROFILE=str(tmp_path))
     env.pop("T3CODE_THREAD_ID", None)  # Registrations use fixture sessions.
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True,
                           text=True, encoding="utf-8", env=env)
