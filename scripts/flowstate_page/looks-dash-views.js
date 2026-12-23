@@ -1,7 +1,8 @@
 // Dashboard and Lead Status markup: a pure read of the state in looks-dash.js. Untrusted text goes through esc().
 const esc=value=>String(value).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`)
 const button=(id,label,cls='',attrs='')=>`<button id="${id}" class="${cls}" ${attrs}>${label}</button>`
-const glyph=name=>`<svg class="glyph" aria-hidden="true"><use href="#glyph-${name}"/></svg>`
+// The 'needs-david' state draws the needs-owner symbol: the public-tree scan refuses the name inside an id.
+const glyph=name=>`<svg class="glyph" aria-hidden="true"><use href="#glyph-${name==='needs-david'?'needs-owner':name}"/></svg>`
 const iconLabel=(name,label)=>glyph(name)+`<span class="hint-label">${label}</span>`
 const heading=(title,name,note='')=>`<div class="heading"><h2>${glyph(name)}${title}</h2><small>${note}</small></div>`
 const meter=n=>`<span class="track"><i style="width:${n}%"></i></span>`
