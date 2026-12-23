@@ -13,6 +13,7 @@ import json
 # 20: the first user message is within the first lines of a transcript; never read further.
 TRANSCRIPT_LINES = 20
 MODEL_SCAN_LINES = 100  # first non-sidechain assistant message appears near the top of the transcript
+SYNTHETIC_MODEL = "<synthetic>"
 BRIEF_PREFIX = "Act as the "
 BRIEF_MARK = "sub-agent"
 
@@ -60,6 +61,41 @@ def first_user_text(path: str | None) -> str | None:
     except OSError:
         return None
     return None
+
+
+def assistant_models(path: str | None) -> set[str]:
+    """Every model id on non-sidechain assistant rows, the whole transcript (`/model` can switch).
+    "<synthetic>" marks a message the CLI wrote itself, not a model. Fails closed: empty when the file
+    is unreadable or any row leaves open which model ran (#2124)."""
+    models: set[str] = set()
+    if not path:
+        return set()
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    models.update(_row_models(json.loads(line)))
+    except (OSError, ValueError):  # ValueError covers bad JSON, bad UTF-8 and an ambiguous row
+        return set()
+    return models - {SYNTHETIC_MODEL}
+
+
+def _row_models(rec) -> set[str]:
+    """The model this row puts on record, empty for a row that is not a main-thread assistant turn."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("type"), str):
+        raise ValueError("row with no type")
+    if rec["type"] != "assistant":
+        return set()
+    sidechain = rec.get("isSidechain", False)
+    if not isinstance(sidechain, bool):
+        raise ValueError("isSidechain is not true or false")
+    if sidechain:
+        return set()
+    message = rec.get("message")
+    model = message.get("model") if isinstance(message, dict) else None
+    if not isinstance(model, str) or not model:
+        raise ValueError("assistant row with no model")
+    return {model}
 
 
 def first_assistant_model(path: str | None) -> str | None:

@@ -466,3 +466,153 @@ def test_delegated_taste_reviewer_with_t3_attribution_rejects_non_opus_model(tmp
     assert decision == "deny"
     assert "Opus" in reason
     assert taste_permits(tmp_path) == []
+
+
+# -- taste-record from a main taste-reviewer session (#2124) ---------------------------------------
+
+GATE_ADAPTER = os.path.join(os.path.dirname(ADAPTER), "shell-gate.py")
+
+
+def session_run(tmp_path, adapter, models, **extra):
+    """Run taste-record through an adapter, over a transcript with one assistant turn per model."""
+    lines = [{"type": "user", "message": {"content": "Review the captures"}}]
+    lines += [{"type": "assistant", "message": {"model": model}} for model in models]
+    transcript = tmp_path / "session.jsonl"
+    transcript.write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+    return taste_run(tmp_path, adapter, transcript_path=str(transcript), **extra)
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+@pytest.mark.parametrize("models", [
+    ["claude-sonnet-5-5"],
+    ["claude-haiku-5-5"],
+    [],
+    ["claude-opus-5-5", "claude-sonnet-5-5"],
+    ["claude-sonnet-5-5", "claude-opus-5-5"],
+])
+def test_agent_session_is_denied_unless_every_turn_is_opus(tmp_path, adapter, models):
+    r = session_run(tmp_path, adapter, models, agent_type="taste-reviewer")
+    out = json.loads(r.stdout)["hookSpecificOutput"]
+    assert (out["permissionDecision"], "Opus" in out["permissionDecisionReason"]) == ("deny", True)
+    assert taste_permits(tmp_path) == []
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+def test_agent_session_on_opus_is_allowed_and_leaves_a_permit(tmp_path, adapter):
+    r = session_run(tmp_path, adapter, ["claude-opus-5-5", "<synthetic>"], agent_type="taste-reviewer")
+    assert (r.returncode, r.stdout) == (0, "")
+    (permit,) = taste_permits(tmp_path)
+    assert (permit["agent_id"], permit["agent_type"]) == (None, "taste-reviewer")
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+@pytest.mark.parametrize("extra", [{}, {"agent_type": "builder"}], ids=["lead", "builder"])
+def test_opus_session_that_is_not_the_taste_reviewer_is_denied(tmp_path, adapter, extra):
+    r = session_run(tmp_path, adapter, ["claude-opus-5-5"], **extra)
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert taste_permits(tmp_path) == []
+
+
+# -- newer T3 attribution line (#2124) -------------------------------------------------------------
+
+T3_TOOLS_ATTR = (
+    "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+)
+
+
+def test_delegated_taste_reviewer_allows_the_newer_attribution_line(tmp_path, monkeypatch):
+    assert taste_decide(tmp_path, monkeypatch, f"{T3_TOOLS_ATTR}\n\n{REVIEW_TASTE_BRIEF}") == ("allow", "")
+
+
+@pytest.mark.parametrize("opening", [
+    f"{T3_TOOLS_ATTR}\n\n{T3_TOOLS_ATTR}",
+    f"{T3_TOOLS_ATTR}\n\n{T3_ATTR}",
+    f"{T3_TOOLS_ATTR} extra",
+    f" {T3_TOOLS_ATTR}",
+    T3_TOOLS_ATTR.replace("tools", "apps"),
+    f"{T3_TOOLS_ATTR}\n\nPreamble line",
+])
+def test_delegated_taste_reviewer_rejects_near_misses_of_the_newer_line(tmp_path, monkeypatch, opening):
+    decision, _ = taste_decide(tmp_path, monkeypatch, f"{opening}\n\n{REVIEW_TASTE_BRIEF}")
+    assert (decision, taste_permits(tmp_path)) == ("deny", [])
+
+
+# -- fail closed on ambiguous evidence (#2124 round 1) ---------------------------------------------
+
+OPUS_ROW = b'{"type": "assistant", "isSidechain": false, "message": {"model": "claude-opus-5-5"}}'
+
+
+def rows_run(tmp_path, adapter, *rows):
+    """Run taste-record through an adapter, over a transcript with exactly these raw rows."""
+    transcript = tmp_path / "session.jsonl"
+    transcript.write_bytes(b"\n".join(rows) + b"\n")
+    return taste_run(tmp_path, adapter, transcript_path=str(transcript), agent_type="taste-reviewer")
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+@pytest.mark.parametrize("row", [
+    b'{"type": "assistant", "message": {"model": "claude-son',
+    b'{"type": "assistant", "message": {"model": null}}',
+    b'{"type": "assistant", "message": {}}',
+    b'{"type": "assistant", "message": {"model": ""}}',
+    b'{"type": "assistant", "message": null}',
+    b'{"type": "assistant", "isSidechain": "false", "message": {"model": "claude-sonnet-5-5"}}',
+    b'{"message": {"model": "claude-sonnet-5-5"}}',
+    b'[1]',
+    b'{"type": "user", "message": "\xff"}',
+], ids=["truncated", "null-model", "no-model", "empty-model", "null-message", "string-sidechain",
+        "no-type", "not-an-object", "bad-utf8"])
+def test_agent_session_with_an_ambiguous_row_is_denied(tmp_path, adapter, row):
+    r = rows_run(tmp_path, adapter, OPUS_ROW, row)
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert taste_permits(tmp_path) == []
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+def test_agent_session_with_the_harmless_rows_of_a_real_transcript_is_allowed(tmp_path, adapter):
+    r = rows_run(
+        tmp_path, adapter,
+        b'{"type": "custom-title", "customTitle": "t"}',
+        b'{"type": "user", "isSidechain": false, "message": {"content": "Review"}}',
+        b'{"type": "attachment", "isSidechain": false}',
+        OPUS_ROW,
+        b'{"type": "assistant", "isSidechain": true, "message": {"model": "claude-sonnet-5-5"}}',
+        b'{"type": "assistant", "isSidechain": false, "message": {"model": "<synthetic>"}}',
+        b'{"type": "assistant", "message": {"model": "claude-opus-5-6"}}',
+        b"",
+    )
+    assert (r.returncode, r.stdout) == (0, "")
+
+
+LOOKALIKE_MODELS = ["not-opus", "opus-not", "claude-sonnet-opus", "claude-opus-5-5-not", "my-claude-opus-5-5"]
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+@pytest.mark.parametrize("model", LOOKALIKE_MODELS)
+def test_agent_session_on_a_model_that_only_contains_opus_is_denied(tmp_path, adapter, model):
+    r = session_run(tmp_path, adapter, [model], agent_type="taste-reviewer")
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert taste_permits(tmp_path) == []
+
+
+@pytest.mark.parametrize("model", LOOKALIKE_MODELS)
+def test_delegated_taste_reviewer_on_a_model_that_only_contains_opus_is_denied(tmp_path, monkeypatch, model):
+    decision, reason = taste_decide(tmp_path, monkeypatch, REVIEW_TASTE_BRIEF, model=model)
+    assert (decision, "Opus" in reason, taste_permits(tmp_path)) == ("deny", True, [])
+
+
+@pytest.mark.parametrize("brief", [
+    f"{T3_ATTR}\v{REVIEW_TASTE_BRIEF}",
+    f"{T3_TOOLS_ATTR}\v{REVIEW_TASTE_BRIEF}",
+    f"{T3_ATTR}\f{REVIEW_TASTE_BRIEF}",
+    f"{T3_ATTR}\r{REVIEW_TASTE_BRIEF}",
+    f"{T3_ATTR}\u2028{REVIEW_TASTE_BRIEF}",
+    f"{T3_ATTR}\n\v{REVIEW_TASTE_BRIEF}",
+    f"{T3_ATTR}\n\v\n{REVIEW_TASTE_BRIEF}",
+    f"{T3_ATTR}\v\n{REVIEW_TASTE_BRIEF}",
+    "Act as the review \vsub-agent for this task.\nRole: taste-reviewer\n",
+], ids=["vt", "tools-line-vt", "ff", "cr", "u2028", "vt-before-opening", "vt-blank-line", "vt-trailing",
+        "vt-inside-opening"])
+def test_delegated_taste_reviewer_rejects_other_line_breaks(tmp_path, monkeypatch, brief):
+    decision, _ = taste_decide(tmp_path, monkeypatch, brief)
+    assert (decision, taste_permits(tmp_path)) == ("deny", [])

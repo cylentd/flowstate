@@ -51,8 +51,11 @@ REVIEW_BRIEF_PREFIX = "Act as the review "
 T3_ATTRIBUTION_LINE = re.compile(
     r'^\[T3 Code: the agent in T3 thread "[^"\s]+" sent this message, not the user\.\]$'
 )
+# Added to agent-made messages with no sender thread (T3 `withMessageSenderNote`). Exact text only.
+T3_TOOLS_LINE = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
 TASTE_ROLE_LINE = re.compile(r"^Role:[ \t]+taste-reviewer[ \t]*\r?$", re.MULTILINE)
-OPUS_MODEL_MARK = "opus"
+# A whole Claude Opus ID, as transcripts record it: claude-opus-5-5, claude-opus-5-6, a dated form.
+OPUS_MODEL_ID = re.compile(r"claude-opus-[0-9]+(?:-[0-9]+)*")
 TASTE_NOT_REVIEWER = ("Only the taste-reviewer agent may run taste-record, because it writes the taste receipt. "
                       "Run the taste-reviewer agent on the captures (or for non-Claude Leads, delegate_task to "
                       "claudeAgent claude-opus-5-5 with role='review' and 'Role: taste-reviewer' on its own line) "
@@ -63,11 +66,14 @@ TASTE_UNKNOWN_CALLER = ("Cannot verify who runs taste-record: the hook input has
                         "and let it record.")
 TASTE_NOT_OPUS = ("Delegated taste-reviewer must run on Opus (claude-opus-5-5). Re-dispatch via delegate_task "
                   "to claudeAgent claude-opus-5-5 with role='review' and 'Role: taste-reviewer' on its own line.")
+TASTE_SESSION_NOT_OPUS = ("A taste-reviewer session must run on Opus for every turn (claude-opus-5-5). Start a "
+                          "new one with `claude --agent taste-reviewer --model claude-opus-5-5`.")
 TASTE_NO_PERMIT = ("Could not write the taste-record permit. Run the taste-reviewer agent again once "
                    "~/.flowstate is writable.")
 RULE_IDS = {DEVSERVER: "dev_server", PUBLISH: "worker_publish", NESTED_AGENT: "nested_agent",
             TASTE_NOT_REVIEWER: "taste_not_reviewer", TASTE_UNKNOWN_CALLER: "taste_unknown_caller",
-            TASTE_NOT_OPUS: "taste_not_opus", TASTE_NO_PERMIT: "taste_no_permit"}
+            TASTE_NOT_OPUS: "taste_not_opus", TASTE_SESSION_NOT_OPUS: "taste_not_opus",
+            TASTE_NO_PERMIT: "taste_no_permit"}
 
 ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
 PYTHON = re.compile(r"^py(thon[\d.]*)?w?$")
@@ -294,17 +300,23 @@ def _read_caller_field(value) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _all_opus(read_models) -> bool:
+    """True when the session has at least one model on record and every one is Opus."""
+    try:
+        models = read_models()
+        return bool(models) and all(OPUS_MODEL_ID.fullmatch(model) for model in models)
+    except Exception:
+        return False
+
+
 def _brief_first_line(first_text: str) -> str:
-    """First line of the brief, skipping at most one anchored T3 attribution line and following blanks."""
-    lines = first_text.splitlines()
-    if not lines:
-        return ""
-    if not T3_ATTRIBUTION_LINE.match(lines[0]):
-        return lines[0]
-    for line in lines[1:]:
-        if line.strip():
-            return line
-    return ""
+    """First line of the brief, skipping at most one anchored T3 attribution line and following blanks.
+    Only LF or CRLF ends a skipped line; any other break character hides what follows it (#2124)."""
+    lines = re.split(r"\r?\n", first_text)
+    line = lines[0]
+    if line == T3_TOOLS_LINE or T3_ATTRIBUTION_LINE.match(line):
+        line = next((rest for rest in lines[1:] if rest.strip(" \t")), "")
+    return (line.splitlines() or [""])[0]
 
 
 def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
@@ -314,6 +326,9 @@ def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
     if agent_type:
         if agent_type != TASTE_REVIEWER:
             return None, TASTE_NOT_REVIEWER
+        # No agent_id: a whole `claude --agent taste-reviewer` session, on whatever model it chose (#2124).
+        if not agent_id and not _all_opus(caller.get("session_models")):
+            return None, TASTE_SESSION_NOT_OPUS
         return {"agent_id": agent_id, "agent_type": agent_type}, ""
     if agent_id:
         return None, TASTE_UNKNOWN_CALLER
@@ -326,7 +341,7 @@ def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
             and TASTE_ROLE_LINE.search(first_text)):
         return None, TASTE_NOT_REVIEWER
     model = _read_caller_field(caller.get("model"))
-    if OPUS_MODEL_MARK not in model.lower():
+    if not OPUS_MODEL_ID.fullmatch(model):
         return None, TASTE_NOT_OPUS
     return {"agent_id": thread_id, "agent_type": TASTE_REVIEWER, "via": "t3-delegate", "model": model}, ""
 
@@ -335,7 +350,8 @@ def decide(cmd: str, is_worker_fn, today: date | None = None,
            *, session: str | None = None, caller: dict | None = None) -> tuple[str, str]:
     """(kind, text), kind allow/warn/deny. is_worker_fn runs only when a worker-only rule matched.
     caller holds the hook input's agent_id and agent_type, plus optional T3 delegation metadata
-    (thread_id, first_text, model); a taste-record call needs the taste-reviewer."""
+    (thread_id, first_text, model) and session_models (callable, read for a `--agent` session);
+    a taste-record call needs the taste-reviewer."""
     today = today or date.today()
     caller = caller or {}
     for scope, msg in check(cmd):
