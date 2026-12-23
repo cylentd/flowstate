@@ -1,5 +1,7 @@
 """Select the checkout across the agent-config to Flowstate rename."""
 
+from __future__ import annotations  # The macOS system Python is 3.9.
+
 import argparse
 import json
 import os

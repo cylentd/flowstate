@@ -34,7 +34,7 @@ jobs:
     name: PR Scoped Checks (macOS)
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
-    timeout-minutes: 15
+    timeout-minutes: 25  # A change that selects every suite took over 15 minutes on a busy Mac (2026-12-23).
 
     steps:
       - uses: actions/checkout@v4

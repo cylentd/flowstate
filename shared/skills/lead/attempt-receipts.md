@@ -41,6 +41,10 @@ an in-progress Git operation, a detached, feature, ahead or diverged checkout, o
 blocks dispatch. Untracked files block only when the fast-forward would overwrite them. A refusal
 leaves the checkout's branch and files as they were.
 
+For the Flowstate checkout the Mac is installed from, the command also runs `install.py`, so settings and
+generated files follow the update. `FLOWSTATE INSTALL OUT OF DATE` means that step failed. Workers can still
+start. Run `install.py --check` on the Mac, report what it lists and fix it before the next update.
+
 **Worker commands come from the default branch.** Sync the Mac Flowstate checkout this way too.
 The worker runs `attempt-remote-check` and `attempt-remote-deliver` with that checkout's
 `shared/skills/flowstate/scripts/flowstate.py`, by full path, and points `--checkout` at its own
