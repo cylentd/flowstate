@@ -22,7 +22,6 @@ from datetime import date
 
 from compound_check import strip_quotes
 from warn_log import append_event
-from worker_role import brief_first_line
 
 # Owner 2026-11-29, warn 7 days: 2026-11-29 plus 7 days.
 ENFORCE_FROM = date(2026, 12, 7)
@@ -49,6 +48,11 @@ TASTE_COMMAND = "taste-record"
 TASTE_LEDGER = os.path.join("~", ".flowstate", "taste-ledger.jsonl")
 DELEGATED_THREAD_PREFIX = "thread:delegated-task:"
 REVIEW_BRIEF_PREFIX = "Act as the review "
+T3_ATTRIBUTION_LINE = re.compile(
+    r'^\[T3 Code: the agent in T3 thread "[^"\s]+" sent this message, not the user\.\]$'
+)
+# Added to agent-made messages with no sender thread (T3 `withMessageSenderNote`). Exact text only.
+T3_TOOLS_LINE = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
 TASTE_ROLE_LINE = re.compile(r"^Role:[ \t]+taste-reviewer[ \t]*\r?$", re.MULTILINE)
 # A whole Claude Opus ID, as transcripts record it: claude-opus-5-5, claude-opus-5-6, a dated form.
 OPUS_MODEL_ID = re.compile(r"claude-opus-[0-9]+(?:-[0-9]+)*")
@@ -305,6 +309,16 @@ def _all_opus(read_models) -> bool:
         return False
 
 
+def _brief_first_line(first_text: str) -> str:
+    """First line of the brief, skipping at most one anchored T3 attribution line and following blanks.
+    Only LF or CRLF ends a skipped line; any other break character hides what follows it (#2124)."""
+    lines = re.split(r"\r?\n", first_text)
+    line = lines[0]
+    if line == T3_TOOLS_LINE or T3_ATTRIBUTION_LINE.match(line):
+        line = next((rest for rest in lines[1:] if rest.strip(" \t")), "")
+    return (line.splitlines() or [""])[0]
+
+
 def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
     """Return (permit_fields, '') when caller may run taste-record, else (None, deny_msg)."""
     agent_type = caller.get("agent_type")
@@ -322,7 +336,7 @@ def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
     if not thread_id.startswith(DELEGATED_THREAD_PREFIX):
         return None, TASTE_UNKNOWN_CALLER
     first_text = _read_caller_field(caller.get("first_text"))
-    first_line = brief_first_line(first_text)
+    first_line = _brief_first_line(first_text)
     if not (first_line.startswith(REVIEW_BRIEF_PREFIX) and "sub-agent" in first_line
             and TASTE_ROLE_LINE.search(first_text)):
         return None, TASTE_NOT_REVIEWER
