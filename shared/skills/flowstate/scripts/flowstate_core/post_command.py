@@ -2,6 +2,7 @@
 from flowstate_core import coordinator_seen, lead_rotation, ledger_compact
 from flowstate_core.constants import LEDGER_FREE_COMMANDS
 from flowstate_core.remote_attempt_worker import COMMANDS as REMOTE_WORKER_COMMANDS
+from flowstate_core.taste_migration import COMMAND as TASTE_MIGRATE
 
 
 def new_batch_state():
@@ -21,6 +22,7 @@ def _command_flags(args, child_batch):
     skip_renew = (
         args.command in REMOTE_WORKER_COMMANDS
         or args.command in LEDGER_FREE_COMMANDS
+        or args.command == TASTE_MIGRATE
         or (args.command == "rekey" and args.dry_run)
         or (args.command == "compact-ledger" and args.dry_run)
     )
