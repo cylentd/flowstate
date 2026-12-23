@@ -1,5 +1,7 @@
 # Model routing for dispatch and subagents
 
+**In `plans` mode, ignore the route tables below.** `modes.plans` in `routing.json` is the only list of routes. Run `flowstate.py route <job>` before each dispatch and use what it prints. [Plan routing](skills/flowstate/reference/config.md#plan-routing)
+
 Choose the vendor first, then the model for the task. This is a dispatch policy, not a claim that models from different vendors perform equally.
 
 Use [orchestration budgets](orchestration-budget.md) alongside this routing table. A suitable model does not authorize another call: estimate calls, batch corrections, track attempts and follow the corrective-review progress and escalation rules; stop on provider quota failure. Do not downgrade independent judgment to a mechanical tier to fit the budget.

@@ -18,7 +18,7 @@ EXIT_REFUSED = 5  # Distinct from 2 (invalid item), 3 (already answered) and 4 (
 WORKER_ALLOWED_COMMANDS = frozenset({
     "list", "who", "brief", "questions", "answers", "tree", "greet", "aged-questions", "store-path",
     "chain", "orchestrator-for", "orchestrator-reports", "coordinator-for", "coordinator-reports", "lead-for",
-    "digest", "routing-status", "worker-hosts", "select-worker-host",
+    "digest", "routing-status", "route", "worker-hosts", "select-worker-host",
     "idle-check",  # read-only: lists idle live Leads (#1498)
     "attempt-check", "attempt-deliver", "attempt-report", "attempt-split", "attempt-verify",
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger
@@ -34,6 +34,8 @@ PRIVILEGED_COMMANDS = frozenset({
     "landing-authority", "portfolio-add", "relay-owner",
 })
 
+ROUTING_WRITES = ("routing-set", "plan-set")  # per user, so a private ledger store does not isolate them
+
 
 def command_name(args):
     """The guard's key for parsed arguments, including guarded subcommands."""
@@ -45,8 +47,8 @@ def refusal(command, env):
     """The refusal message for a worker's mutating command with no private store, else None."""
     if not env.get("T3CODE_THREAD_ID", "").startswith(WORKER_THREAD_PREFIX):
         return None
-    if command == "routing-set":
-        return "flowstate: only the Lead or user may change the per-user worker routing mode."
+    if command in ROUTING_WRITES:
+        return "flowstate: only the Lead or user may change the per-user worker routing."
     if command in PRIVILEGED_COMMANDS:
         return f"flowstate: a delegated worker may never run '{command}'. Report the need to the Lead."
     if command in WORKER_ALLOWED_COMMANDS or any(env.get(name) for name in STORE_OVERRIDES):
@@ -60,7 +62,7 @@ def guard(command, env, today, err):
     message = refusal(command, env)
     if message is None:
         return None
-    if today < ENFORCE_FROM and command != "routing-set" and command not in PRIVILEGED_COMMANDS:
+    if today < ENFORCE_FROM and command not in ROUTING_WRITES and command not in PRIVILEGED_COMMANDS:
         print(f"{message} (warning only; this write is blocked from {ENFORCE_FROM.isoformat()})", file=err)
         return None
     print(message, file=err)
