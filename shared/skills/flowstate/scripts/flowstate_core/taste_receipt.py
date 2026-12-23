@@ -215,7 +215,14 @@ def correct_round(data, item_id, round_no, captures, reason):
     item["taste_rounds"] = round_no
 
 
-def verified_receipt(capture_paths):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return fields
+
+
+def verified_receipt(capture_paths, *, complete=False):
     """Validate the original reviewer seal and capture bytes before using any round correction."""
     files = expand(capture_paths)
     hint = "run the taste-reviewer on the captures, or pass --taste-exempt REASON for non-visual captures"
@@ -229,7 +236,7 @@ def verified_receipt(capture_paths):
         refuse(f"no {RECEIPT_NAME} next to the captures; {hint}")
     try:
         with open(path, encoding="utf-8") as handle:
-            receipt = json.load(handle)
+            receipt = json.load(handle, object_pairs_hook=unique_fields if complete else None)
         recorded, verdict, round_no = receipt["captures"], receipt["verdict"], receipt["round"]
     except (OSError, ValueError, KeyError, TypeError):
         refuse(f"{path} is unreadable; re-run taste-record")
@@ -240,9 +247,15 @@ def verified_receipt(capture_paths):
     attest = receipt.get("attest") if isinstance(receipt.get("attest"), dict) else {}
     body = {key: value for key, value in receipt.items() if key != "attest"}
     entries = ledger_entries(strict=True)
-    permit = next((e for e in entries if e.get("id") == attest.get("id") and "agent_type" in e), {})
+    permits = [e for e in entries if e.get("id") == attest.get("id") and "agent_type" in e]
+    permit = next(iter(permits), {})
     consumed = [e.get("seal") for e in entries if e.get("consumed") == attest.get("id")]
     sealed = seal(body, str(attest.get("id")))
+    if complete:
+        if set(recorded) != {os.path.basename(file) for file in files}:
+            refuse(f"{path} requires every capture in the sealed receipt")
+        if len(permits) != 1 or not isinstance(attest.get("id"), str) or not attest["id"].strip():
+            refuse(f"{path} requires one unambiguous taste-reviewer permit")
     if not (receipt.get("reviewer") == TASTE_REVIEWER and permit.get("agent_type") == TASTE_REVIEWER
             and consumed == [sealed] and attest.get("seal") == sealed):
         refuse(f"{path} was not written by the {TASTE_REVIEWER} agent (hand-written, edited, or another reviewer); "
