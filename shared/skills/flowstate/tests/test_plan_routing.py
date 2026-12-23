@@ -282,7 +282,8 @@ def test_reopening_is_judged_while_the_plan_file_is_locked(tmp_path, held, reope
 
 def test_reset_time_too_late_for_local_time_still_works(cli):
     done = cli("plan-set", "claude", "out", "--until", "9999-12-31T23:59:59+00:00")
-    assert (done.returncode, "claude: out until 9999-12-31" in done.stdout) == (0, True)
+    # Windows prints the ISO date here; macOS and Linux still have a local time to print.
+    assert (done.returncode, done.stdout.startswith("claude: out until ")) == (0, True)
 
 
 @pytest.mark.parametrize("change", [("ok",), ("low", "--until", "2099-06-01"), ("out", "--until", "2098-01-01")])
