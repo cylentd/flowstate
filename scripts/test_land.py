@@ -11,6 +11,8 @@ import pytest
 import land as land_entry
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "shared/skills/testing/scripts"))
+import verdict  # noqa: E402
 POWERSHELL = shutil.which("powershell") or shutil.which("pwsh")
 RUNNERS = ["python", "powershell"] if POWERSHELL else ["python"]
 CONFIG = {
@@ -437,3 +439,107 @@ def test_AC_1329_1_host_merge_is_verified_when_host_omits_sha(github_fixture, ca
                             "--expected-branch", "task", "--yes"]) == 0
     assert f"Verified on origin/main: {head}" in capsys.readouterr().out
     assert sha(worktree.parent / "main") == head
+
+
+FIRST_TRAILERS = ["Test-Exempt: docs only", "Assertion-Removed: the case moved",
+                  "Co-Authored-By: One <one@example.test>"]
+SECOND_TRAILERS = ["Test-Tightened: scripts/test_x.py exact value", "Test-Reapproved: scripts/test_y.py renamed",
+                   "Co-Authored-By: Two <two@example.test>"]
+
+
+def commit_file(worktree, name, message):
+    (worktree / name).write_text(name, encoding="utf-8")
+    git(worktree, "add", name)
+    git(worktree, "commit", "-qm", message)
+    return sha(worktree)
+
+
+def two_more_commits(worktree):
+    commit_file(worktree, "one.txt", "one\n\nWhy one.\n\n" + "\n".join(FIRST_TRAILERS))
+    return commit_file(worktree, "two.txt", "two\n\nWhy two.\n\n" + "\n".join(SECOND_TRAILERS))
+
+
+def test_prepare_pr_squashes_to_one_commit_with_the_same_tree(github_fixture, capsys):
+    origin, worktree, _ = github_fixture
+    old, base = two_more_commits(worktree), sha(origin, "main")
+    tree = sha(worktree, "HEAD^{tree}")
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 0
+
+    assert (sha(worktree, "HEAD^"), sha(worktree, "HEAD^{tree}")) == (base, tree)
+    assert git(worktree, "for-each-ref", "--contains", old, "refs/flowstate/pre-squash").stdout
+    assert old in capsys.readouterr().out
+
+
+def test_prepare_pr_squash_keeps_messages_and_trailers(github_fixture):
+    _, worktree, _ = github_fixture
+    two_more_commits(worktree)
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 0
+
+    message = git(worktree, "log", "-1", "--format=%B").stdout
+    trailers = git(worktree, "log", "-1", "--format=%(trailers:only)").stdout.strip().split("\n")
+    assert trailers == FIRST_TRAILERS + SECOND_TRAILERS
+    assert message.startswith("task\n") and "Why one." in message and "Why two." in message
+
+
+SHARED_REASON = "\n  same reason for both"
+
+
+def test_prepare_pr_squash_keeps_repeated_continuation_lines(github_fixture):
+    _, worktree, _ = github_fixture
+    first, second = (f"Test-Tightened: scripts/test_{name}.py{SHARED_REASON}" for name in "xy")
+    commit_file(worktree, "one.txt", f"one\n\n{first}")
+    commit_file(worktree, "two.txt", f"two\n\n{second}\n{first}")
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 0
+
+    trailers = git(worktree, "log", "-1", "--format=%(trailers:only)").stdout.strip()
+    assert trailers == f"{first}\n{second}"
+
+
+def test_prepare_pr_squash_keeps_the_review_verdict_key(github_fixture):
+    _, worktree, _ = github_fixture
+    two_more_commits(worktree)
+    reviewed = verdict.diff_key(worktree, "origin/main")
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 0
+
+    assert verdict.diff_key(worktree, "origin/main") == reviewed
+
+
+def test_prepare_pr_refuses_to_squash_a_pushed_branch(github_fixture, capsys):
+    origin, worktree, _ = github_fixture
+    old = two_more_commits(worktree)
+    git(worktree, "push", "-q", "origin", "HEAD:refs/heads/task")
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 1
+
+    assert (sha(worktree), sha(origin, "task")) == (old, old)
+    assert "git switch -c task-squashed" in capsys.readouterr().err
+
+
+def test_prepare_pr_squashes_on_a_new_branch_cut_from_a_pushed_one(github_fixture):
+    origin, worktree, _ = github_fixture
+    old = two_more_commits(worktree)
+    git(worktree, "push", "-q", "origin", "HEAD:refs/heads/task")
+    git(worktree, "switch", "-qc", "task-squashed")
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 0
+
+    assert (sha(worktree, "HEAD^"), sha(origin, "task")) == (sha(origin, "main"), old)
+
+
+def test_prepare_pr_checks_for_a_stale_squash_before_squashing(github_fixture):
+    _, worktree, _ = github_fixture
+    main = worktree.parent / "main"
+    commit_file(main, "main-added.txt", "main moves")
+    git(main, "push", "-q", "origin", "HEAD:main")
+    git(worktree, "fetch", "-q", "origin", "main")
+    git(worktree, "reset", "-q", "--soft", "origin/main")
+    git(worktree, "commit", "-qm", "stale squash")
+    old = commit_file(worktree, "later.txt", "later work")
+
+    assert land_entry.main(["--prepare-pr", "--yes"]) == 5
+
+    assert sha(worktree) == old

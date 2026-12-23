@@ -1,6 +1,7 @@
 """Verify a single Flowstate task worktree and land its pinned revision."""
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 from testsched import postland_state, stack
 from testsched.gitproc import git_raw, run
@@ -77,6 +78,13 @@ def require_snapshot(repo, branch, base, head):
         raise ValueError("the verified head moved during checks. Reverify before landing")
 
 
+def stale_base_status(repo):
+    code, output = run(["python", "scripts/stale_base.py", "--base", BASE], repo)
+    if output:
+        print(output.strip(), flush=True)
+    return code
+
+
 def check_worktree(repo, checks, stage, branch, base, head):
     require_snapshot(repo, branch, base, head)
     status = checks()
@@ -84,9 +92,7 @@ def check_worktree(repo, checks, stage, branch, base, head):
         return status
     stage("stale base")
     require_snapshot(repo, branch, base, head)
-    code, output = run(["python", "scripts/stale_base.py", "--base", BASE], repo)
-    if output:
-        print(output.strip(), flush=True)
+    code = stale_base_status(repo)
     if code:
         return code
     require_snapshot(repo, branch, base, head)
@@ -193,10 +199,61 @@ def direct(repo, branch, checks, stage, before_push=None):
     return 0, LandedSource(branch, head, verify_remote(repo, head), direct=True)
 
 
-def prepare_pr(repo, branch, checks, stage):
+def needs_squash(repo, base, head):
+    return git(repo, "show", "-s", "--format=%P", head) != base and ancestor(repo, base, head)
+
+
+def require_unpushed(repo, branch, base):
+    """Refuse when the squash could reach origin only by force: its branch holds commits outside base."""
+    listed = git(repo, "ls-remote", "origin", f"refs/heads/{branch}").split()
+    if not listed:
+        return
+    remote = listed[0]
+    known = git_raw(repo, "cat-file", "-e", f"{remote}^{{commit}}")[0] == 0
+    if not known or not ancestor(repo, remote, base):
+        raise ValueError(f"origin/{branch} is already pushed, and squashing it would need a force push. "
+                         f"Run `git switch -c {branch}-squashed`, prepare the PR from that branch "
+                         "and close the old PR")
+
+
+def squash_message(repo, base, head):
+    """Every commit message, oldest first, with all their trailers gathered into one final block."""
+    bodies, trailers = [], {}
+    for commit in git(repo, "rev-list", "--reverse", "--topo-order", f"{base}..{head}").splitlines():
+        body, block, found = (git(repo, "show", "-s", f"--format={fmt}", commit)
+                              for fmt in ("%B", "%(trailers)", "%(trailers:only)"))
+        if block == found:  # A pure trailer block moves to the end; a mixed one also stays in place.
+            body = body.removesuffix(block).strip()
+        bodies.append(body)
+        # Split before each unindented line, so a trailer keeps its continuation lines.
+        trailers.update(dict.fromkeys(filter(None, re.split(r"\n(?!\s)", found.strip()))))
+    return "\n\n".join(filter(None, [*bodies, "\n".join(trailers)])) + "\n"
+
+
+def squash(repo, branch, base, head):
+    """Replace base..head with one commit of the same tree. The old head stays under a local ref."""
+    require_unpushed(repo, branch, base)
+    signed = git_raw(repo, "config", "--bool", "commit.gpgsign")[1].strip() == "true"
+    squashed = git(repo, "commit-tree", *(["-S"] if signed else []), f"{head}^{{tree}}", "-p", base,
+                   "-m", squash_message(repo, base, head))
+    kept = f"refs/flowstate/pre-squash/{head}"
+    git(repo, "update-ref", kept, head)
+    require_checkout(repo, branch, head)
+    git(repo, "update-ref", "-m", "land: squash for PR", f"refs/heads/{branch}", squashed, head)
+    print(f"Squashed {branch} into {squashed}. Previous head: {head} (kept at {kept})", flush=True)
+    return squashed
+
+
+def prepare_pr(repo, branch, checks, stage, squash_commits=False):
     stage("fetch")
     base = stack.fetch(repo, branch=BASE)
     head = snapshot(repo, branch, base)
+    if squash_commits and needs_squash(repo, base, head):
+        stage("stale base")  # Before the rewrite: the guard finds a stale squash by its original commit.
+        status = stale_base_status(repo)
+        if status:
+            return status, base, head
+        head = squash(repo, branch, base, head)
     if git(repo, "show", "-s", "--format=%P", head) != base:
         raise ValueError("the PR needs one commit directly on origin/main. Update and reverify the task branch")
     status = check_worktree(repo, checks, stage, branch, base, head)
