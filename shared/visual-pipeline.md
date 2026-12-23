@@ -4,7 +4,7 @@ For any agent work whose result is judged by looking: 3D and shader art, UI, gam
 
 ## Why this exists
 
-On 2026-11-19 a Plush Valley art unit ran on Fable and used 28% of a five-hour limit in 18 minutes:
+On 2026-11-19 a game art unit ran on Fable and used 28% of a five-hour limit in 18 minutes:
 
 | Fact | Number |
 |---|---|
@@ -44,9 +44,15 @@ Every new player-facing feature, UI surface, or minigame flows through 5 explici
 4. **Art & Juice Pass** (Art/2D/3D Specialist): match the approved keyframe, then earn an independent **Opus `taste-reviewer` PASS** inspecting actual PNGs. **Self-graded `GATE.md` L7 passes are banned.**
 5. **Wire & Ship** (Scope Lead): tests, journeys, `verdict.py` PASS, and land **ON by default**.
 
+## Visual direction across a journey
+
+Assign a **Visual Direction Lead** for multi-area games and substantial visual redesigns. Smaller visual tasks can use the inline single-Lead method when a continuity pass is useful. The [Visual Direction Lead playbook](skills/visual-direction-lead/SKILL.md) covers both modes.
+
+The Visual Direction Lead owns the shared visual brief, sequence storyboard and continuity across areas, transitions and iterations. The Art Director turns that direction into place or feature specs, keyframes and look changes each round. Implementation Leads build to those specs and supply actual journey captures. The independent `taste-reviewer` judges the captures and seals the round's `taste.json` receipt. Owner gives final taste approval.
+
 ## Art direction
 
-Aesthetic targets get a spec before code (#1519; the Plush Valley cherry #1484 failed 4 rounds on a wrong target word and a dome of primitives, with no one directing up front). Order:
+Aesthetic targets get a spec before code (#1519). Follow this sequence:
 
 1. art-director spec: the `art-director` agent writes `art-spec.md` from the owner's words and references.
 2. keyframes: the Lead gets keyframes or a sketch from the designer.
