@@ -19,7 +19,7 @@ $port = 8000
 $dir = Join-Path $env:USERPROFILE ".agents\devserver"
 $logFile = Join-Path $env:USERPROFILE ".agent-jobs\devserver.log"
 # Every file the server runs from; devserver.py's CODE_FILES lists the same names in the same order.
-$codeFiles = @("devserver.py", "looks_api.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py", "looks_public.py")
+$codeFiles = @("devserver.py", "looks_api.py", "looks_delivery.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py", "looks_public.py")
 $flowstatePageDir = Join-Path $env:USERPROFILE ".agent-config-code\scripts\flowstate_page"
 $mounts = Join-Path $dir "mounts.json"
 

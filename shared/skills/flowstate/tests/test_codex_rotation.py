@@ -329,6 +329,7 @@ def test_cli_rebinds_existing_wake_route_and_consumes_checkpoint_once(prepared, 
     wake.mkdir()
     (wake / "demo.task").write_text("wake-1", encoding="utf-8")
     (wake / "demo.thread").write_text("old\n", encoding="utf-8")
+    (wake / "demo.url").write_text("https://relay.t3.codes/x\n", encoding="utf-8")
     plan = cli("old", "prepare")
     transfer = cli("old", "transfer", plan["id"], "--to", "t3:new")
     assert transfer == cli("old", "transfer", plan["id"], "--to", "t3:new")
