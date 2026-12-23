@@ -55,6 +55,15 @@ Every Bash call is one simple command. A compound command matches no permission 
 - Backslash-escaped operators are literal and pass: `find . -exec cmd {} \;`, `find \( -name a -o -name b \)`. Quoted strings pass too.
 - Exception: the hook allows one chained shape, `git add <path> && git commit -m "..." && git push`, when the user asked to commit. It checks shape only, not whether the user asked, so that half stays on you.
 
+## Asking Owner
+
+Assume honest mistakes, not hostile agents. Add no safeguard or ask aimed at deliberate forgery, and simplify or delete rule text where you can. (Owner, 2026-12-23)
+
+- **Before release is not a question.** A branch push, a PR in the project's own repository and a merge to a staging target that cannot reach live users need no ask, and are not tagged `external-message` or `prod-release`. First the exact commit passes independent review, required checks and the safety checks that apply (test disclosures, a leak scan on a public repo, QA and taste). An isolated review or CI ref may be pushed earlier to get them, after the leak scan on a public repo. If isolation or authority cannot be verified, do not merge: file it as a defect.
+- **Starting work is not a question.** Inside an approved goal, the routing policy and capacity limits, dispatching workers, reviewers, QA and Mac jobs needs no ask and is not tagged `routing-mode`. Owner's standing request covers a Lead rotating at its context threshold, including the new T3 thread.
+- **A named model is approved.** An Owner message telling an agent to use a named model or vendor approves it for that one task, with no second question. It changes no routing file and does not carry over.
+- **Still ask** for production release, destructive actions, new spend or a higher limit, messages to outside people, look and product direction, replacing an Orchestrator or EA, changing routing settings, exceeding a limit, and anything else that widens what agents may do. Test-approval and agent-governing rules still apply.
+
 ## Delegation and context
 
 Start with a bounded search, excerpt or summary. Read small results inline, even across several files. Delegate a broad investigation when the evidence itself would crowd out the task; ask for conclusions and paths, not raw logs.

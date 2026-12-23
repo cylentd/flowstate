@@ -32,7 +32,7 @@ With a recorded EA reporting line, record a stable event with `ea-report --event
 
 On an active work turn, check the host's `runCount` and current billed context from `po_observe.py` for this session. Run `rotate-orchestrator check --context-tokens TOKENS --run-count RUNS --summary "Handoff summary"` with the observed counts. It prepares or refreshes one checkpoint at 100 runs or 150k context and queues one event when the Orchestrator reports to an EA. Include next action, pending decisions, terminal handoffs, unresolved briefs and any known paused wake task ID. Keep working under the current registration until transfer. For an explicit checkpoint request, use `rotate-orchestrator prepare --summary "Handoff summary"` and return its ID.
 
-Launch a top-level successor only on a turn where the user directly asks for a new thread. A scheduled wake, Lead handoff or checkpoint request never authorizes a launch.
+Launch a top-level successor only on a turn where the user directly asks for a new thread. A scheduled wake, Lead handoff or checkpoint request never authorizes replacing the Orchestrator. A Lead's own rotation needs no request ([T3 rotation](t3-rotation.md)).
 
 The [EA adapter](t3-ea.md#run-on-events) owns launches for managed project rotations. In standalone mode surface the pending checkpoint ID to Owner once.
 

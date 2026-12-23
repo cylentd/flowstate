@@ -4,7 +4,7 @@ Part of the [T3 adapter](t3.md). K is this thread's ledger key ([t3-start.md](t3
 
 Registering a Lead with `--rotate` (or launching it via `flowstate.py launch`, which enables `--rotate` by default) opts it into saving a rotation checkpoint in the ledger at the context threshold. A Lead in the compact-once trial compacts the first time ([context rotation](../../lead/reference/adapters/context-rotation.md)).
 
-T3 requires the user's request for a new thread before a top-level launch. When that request exists, the Lead can run the authorized steps directly in the same turn. If a launch is still needed and the request is missing, save the checkpoint and record a terminal `orchestrator-report` naming the pending launch and handoff path ([Claude standing Lead](#claude-standing-lead)) before ending the turn.
+Owner's standing request covers a Lead rotating at its context threshold, including the new top-level thread a successor needs: launch it without asking. If the launch tool is missing or refuses, save the checkpoint and record a terminal `orchestrator-report` naming the pending launch and handoff path ([Claude standing Lead](#claude-standing-lead)) before ending the turn. Replacing an Orchestrator or EA still needs Owner's request.
 
 ## Codex and Antigravity standing Leads
 
@@ -27,15 +27,15 @@ The live Orchestrator explicitly bound to K can run `rotate-lead --repo K cancel
 
 ### Transfer to a successor
 
-1. When prepare returns `launch_request_id`, use the user's request to launch an idle top-level thread in this project. Pass `launch_request_id` as `clientRequestId`, omit the message and attachments, and inherit the runtime mode. Reuse the launch request ID if the receipt is lost. [Lead model route](../../../model-routing.md#flowstate-lead-launches)
-2. After the authorized launch, the predecessor or the live Orchestrator explicitly bound to K runs `rotate-lead --repo K transfer ID --to t3:<successor-id>`. This moves the predecessor's registration, items and ticket leases. Either caller can send the queued startup message below using the returned `send_request_id` as `clientRequestId`. Include the returned wake task ID if present. The successor rebinds that same task and preserves its paused state. If a receipt is lost, retry with the same successor and send request ID. On refusal, report the rotation ID and failure to the current Orchestrator.
+1. When prepare returns `launch_request_id`, launch an idle top-level thread in this project. Pass `launch_request_id` as `clientRequestId`, omit the message and attachments, and inherit the runtime mode. Reuse the launch request ID if the receipt is lost. [Lead model route](../../../model-routing.md#flowstate-lead-launches)
+2. After the launch, the predecessor or the live Orchestrator explicitly bound to K runs `rotate-lead --repo K transfer ID --to t3:<successor-id>`. This moves the predecessor's registration, items and ticket leases. Either caller can send the queued startup message below using the returned `send_request_id` as `clientRequestId`. Include the returned wake task ID if present. The successor rebinds that same task and preserves its paused state. If a receipt is lost, retry with the same successor and send request ID. On refusal, report the rotation ID and failure to the current Orchestrator.
 3. After T3 accepts the send, settle the predecessor using `t3_thread_organize` with `action: "settle"`. When the Orchestrator completes the transfer, pass the predecessor's raw T3 `threadId` without the `t3:` prefix. When the predecessor completes the transfer, omit `threadId` to settle at turn end. Then run `thread-settled TOKEN` for the predecessor; the launch, handoff and transfer output prints the exact settle call, and `idle-check` flags the thread until you do. Follow the late-delivery rule below for future messages.
 
 > Resume Flowstate Lead K from rotation ID, successor of t3:<old-id>. Read adapters/t3-successor.md.
 
 ## Claude standing Lead
 
-**When you cannot launch the successor** (no user request for a new thread, step 2 below is unavailable), ending the turn with "the Orchestrator rotates this Lead" tells nobody: the scope sits idle until someone notices. Before ending the turn, write the handoff (step 1) and record a terminal report: `orchestrator-report ID --text "Result" --handoff RUN --next-action "Launch the successor with handoff <path>"`. The command queues it to the live Orchestrator and keeps it in the ledger. The `lead_reply.py` guard accepts rotation wording only after that report, or a recorded successor transfer, exists, and blocks the reply otherwise.
+**When you cannot launch the successor** (the launch tool is missing or refuses, so step 2 below is unavailable), ending the turn with "the Orchestrator rotates this Lead" tells nobody: the scope sits idle until someone notices. Before ending the turn, write the handoff (step 1) and record a terminal report: `orchestrator-report ID --text "Result" --handoff RUN --next-action "Launch the successor with handoff <path>"`. The command queues it to the live Orchestrator and keeps it in the ledger. The `lead_reply.py` guard accepts rotation wording only after that report, or a recorded successor transfer, exists, and blocks the reply otherwise.
 
 **Old thread:**
 

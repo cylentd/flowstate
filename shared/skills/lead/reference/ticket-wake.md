@@ -42,7 +42,7 @@ Before a land, check authority:
 ticket authority <id> --session S --landing
 ```
 
-Exit 0 confirms a live lease held by S under a live root for the authorized landing scope. On another exit, park a `LAND` ask and stop.
+Exit 0 confirms a live lease held by S under a live root for the authorized landing scope. On another exit, do not merge: file the missing authority as a defect and stop.
 
 Follow the [T3 landing steps](../../flowstate/adapters/t3-landing.md). If the wake resumes under a new lease, check authority again before acting on the PR. Once the remote object is verified, run `flowstate.py set <id> --state landed`, record the branch and commit, and remove the finished worktree.
 
