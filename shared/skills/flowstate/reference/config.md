@@ -87,6 +87,27 @@ In both modes, pair `attempt-start --kind design` with T3 role `design` for visu
 
 Before a reserve dispatch, create the receipt with `attempt-start` and put `Worker attempt: ID` on its own line in the task or prompt. For review or test validation, pass `--builder-attempt ID` for the verified author attempt on the same unit. Start a fresh Astra delegate with role `review` at Medium effort. Give it the requirements and evidence to inspect in its own context. Keep the normal independent gates in place even when the builder also used GPT.
 
+### Plan routing
+
+`routing-set plans` routes by how much of each subscription plan is left (Owner, 2026-12-23). `modes.plans` in `~/.flowstate/routing.json`, or `shared/routing.json` when that file is absent, lists ranked routes per job. Routes in one rank are equally good, and the Lead picks by task.
+
+| Plan state | When | Effect |
+|---|---|---|
+| ok | Above `taper_percent`, or no reading | Takes its best jobs |
+| low | At or below `taper_percent`, on any plan size | Keeps `taper_jobs` only; takes others when no healthy plan can |
+| out | Nothing left, or a usage-limit error | Skipped until its reset |
+
+```powershell
+python $flow route build
+python $flow route review --builder codex
+python $flow plan-set claude out --until 2026-12-24T09:00
+python $flow plan-set claude ok --left 40 --until 2026-12-27T16:00
+```
+
+`route` prints the routes to use now, then each plan. Codex reports its quota in its session logs. Set Claude and Gemini with `plan-set`; a mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when Codex still reports quota above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
+
+The hooks refuse a plan that is out, a low plan on a job another plan can take, an unnamed model, a worker that starts agents, a broken `plans.json` and Fable without a grant. Any other route gets a note naming the preferred one. They check worker dispatches only, so run `route lead` before launching a Lead.
+
 ### Fable grants
 
 The registered live Orchestrator writes the grant. Leads request a grant for a specific item and a fresh attempt ID without spaces. [Escalation criteria](../../../model-routing.md#vendor-selection-and-safeguards)

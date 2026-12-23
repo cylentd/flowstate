@@ -10,6 +10,8 @@ A PreToolUse hook, `~/.claude/hooks/block-full-suite.py` (rules in `shared/hooks
 
 Agent calls pass through `~/.claude/hooks/agent-gate.py` (rules in `~/.agents/hooks/agent_gate.py`). It refuses a generic agent with no `model`, a generic agent on Opus/Fable whose description names no judgment task, and a generic agent whose description opens with a lookup verb and whose prompt asks for no writes. Each refusal costs one retry. Test: `python ~/.agents/hooks/test_agent_gate.py`.
 
+Worker routing (`routing.json`, the routing mode, the role rules in the T3 gate and the generic-agent rules in the Agent gate) binds only sessions registered with Flowstate (Owner, 2026-12-22). `is_unregistered` in `shared/hooks/worker_routing_hook.py` exempts a T3 thread only when the ledger proves it was never registered. Workers, stale or retired registrations, a session with `CLAUDE_CONDUCTOR` set, a session with no `T3CODE_THREAD_ID` (a plain terminal, which has nothing to look up) and an unreadable ledger keep the rules. An exempt session must still name the model, and Fable keeps every rule. Test: `python -m pytest shared/hooks/test_unregistered_sessions.py`. In `plans` mode both gates follow the [plan states](../../../shared/skills/flowstate/reference/config.md#plan-routing). Test: `python -m pytest shared/hooks/test_plan_gates.py`.
+
 A Stop hook, `~/.claude/hooks/clear-guard.py` (rules in `~/.agents/hooks/clear_check.py`), blocks a reply that says `/clear` with a quoted reply phrase unless an open ledger item saves that phrase. Test: `python -m pytest ~/.agents/hooks/test_clear_check.py -q`.
 
 Three hooks from plan #852 warn only until 2026-12-07 (`ENFORCE_FROM`), then block:

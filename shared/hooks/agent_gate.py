@@ -11,12 +11,18 @@ starts at ~58k tokens of context against ~22k for a read-only type. Three refusa
 3. A generic agent whose description starts with a lookup verb (find, search, where...) and whose prompt
    asks for no writes. Lookups go to `researcher` or `Explore`.
 
+A session outside Flowstate skips refusals 2 and 3 and the worker routing policy. It only has to name the model
+on a generic agent. Fable keeps every rule (Owner, 2026-12-22).
+
 Typed agents (builder, reviewer, designer...) carry their model in frontmatter and pass. `fork` ignores
-model and passes. Fails open on any error. Claude adapter: claude/hooks/agent-gate.py.
+model and passes. In `plans` mode a worker may not start agents. An error allows the call, except for Fable.
+Claude adapter: claude/hooks/agent-gate.py.
 """
 import re
 
-from worker_routing_hook import mode_problem, native_fable_problem, native_problem
+from worker_routing_hook import (
+    fable_grant, mode_problem, native_fable_problem, native_plan_problem, native_problem, plans_active,
+)
 
 ROUTINE_PREFIX = '[routine]'
 ROUTINE_MODELS = {'haiku', 'sonnet'}
@@ -44,20 +50,34 @@ OPUS_BUILD = ("A generic frontier agent needs a description that names the judgm
               "implementation.")
 LOOKUP_TYPE = ("Read-only lookup on the generic agent type, which starts at ~58k tokens of context. Use "
                "subagent_type researcher (no shell) or Explore (has shell) instead; both start near 22k.")
+NESTED = "Workers never start agents; only the parent delegates. Queue the out-of-scope work in your report."
+FABLE_UNVERIFIED = "The Fable grant could not be verified. Queue the stage."
 
 
-def decide(tool_input):
-    """None to allow, else the deny reason."""
+def decide(tool_input, *, unregistered=False, nested=False):
+    """None to allow, else the deny reason. `unregistered`: the adapter proved the session is outside Flowstate.
+    `nested`: the caller is itself a worker."""
     kind = (tool_input.get("subagent_type") or "").strip()
     raw_model = tool_input.get("model") or ""
     model = raw_model.strip().lower()
     desc = (tool_input.get("description") or "").lstrip()
     prompt = tool_input.get("prompt") or ""
+    if unregistered and not fable_grant.is_fable(raw_model):
+        return MODEL_UNSET if kind in GENERIC and not model else None
+    if plans_active():
+        return ((NESTED if nested else '') or native_plan_problem(kind) or normal_problem(kind, model, desc, prompt)
+                or native_fable_problem(raw_model, prompt) or None)
     mode = mode_problem()
     if mode is not None:
         routine_denial = ROUTINE_DENY if desc.lower().startswith(ROUTINE_PREFIX) else ''
         return mode or native_problem(kind, model, prompt, routine_denial=routine_denial, raw_model=raw_model) or None
     return normal_problem(kind, model, desc, prompt) or native_fable_problem(raw_model, prompt) or None
+
+
+def unverified(payload):
+    """The answer when `decide` itself failed: refuse Fable, allow the rest."""
+    call = payload.get("tool_input") if isinstance(payload, dict) else None
+    return FABLE_UNVERIFIED if isinstance(call, dict) and fable_grant.is_fable(call.get("model")) else None
 
 
 def normal_problem(kind, model, desc, prompt):

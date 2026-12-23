@@ -9,6 +9,8 @@
    rationale and independent review plan. Test, research and general
    accept those Claude models only with `Fallback:` (case-insensitive). Design routing separately
    refuses Sol. These rules take effect immediately after the nested-dispatch check.
+4. Rule 3 and routing.json bind registered sessions. A thread the ledger proves unregistered may delegate to
+   any named provider, model and role, except Fable, which keeps every rule (Owner, 2026-12-22).
 
 Rollout for rules 1 and 2 (Owner, 2026-11-29: warn 7 days): before ENFORCE_FROM a match is allowed with a warning,
 from it the call is denied. `decide` takes the clock, so tests cover both sides. The date is a
@@ -24,7 +26,9 @@ from functools import cache
 
 from warn_log import append_event
 from worker_role import is_native_subagent, is_worker
-from worker_routing_hook import RESERVE_RULE, mode_problem, t3_fable_problem, t3_problem
+from worker_routing_hook import (
+    RESERVE_RULE, is_unregistered, mode_problem, t3_fable_problem, t3_plan_advice, t3_problem,
+)
 
 SKILLS_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills")
 if SKILLS_DIR not in sys.path:
@@ -47,6 +51,7 @@ THREAD_PREFIX = "t3:"
 ROUTED_TOOL = "delegate_task"
 RULE_ROUTING = "claude_routine_worker"
 DESIGN_RULE = "design_worker_model"
+ADVICE_RULE = "plan_route_advice"  # only ever a warning
 IMPLEMENTATION = "implementation"
 ROUTINE_ROLES = {IMPLEMENTATION, "test", "research", "general"}
 CLAUDE_PROVIDER = "claudeAgent"
@@ -60,6 +65,8 @@ BUILD_TIER = ("Implementation on Claude requires claude-haiku-5-5, claude-sonnet
 FALLBACK_TIER = ("Role {role} falls back to claude-haiku-5-5 or claude-sonnet-5-5 only, not "
                  "{model!r}: attempt-fallback maps Luna to Haiku and Sol to Sonnet.")
 
+MODEL_UNNAMED = ("Set `target.providerInstanceId` and `target.model` on this delegate_task call. This session is not "
+                 "registered with Flowstate, so it may use any provider and model except Fable, but it must name one.")
 NESTED_DISPATCH = ("Workers never delegate or launch threads ({tool}); only the parent delegates. "
                    "Queue the out-of-scope work in your report.")
 RUNNING_TASK = (" A running task started by the retired thread reports through `attempt-deliver` into the "
@@ -97,7 +104,7 @@ def _is_registered(data: dict, token: str) -> bool:
                 or token in (data.get("executives") or {}))
 
 
-def _worker(payload: dict, thread: str, data_fn, read_first) -> bool:
+def is_nested(payload: dict, thread: str, data_fn, read_first) -> bool:
     """Use direct host worker markers first. Fall back to the brief for unregistered threads."""
     if is_native_subagent(payload) or thread.startswith(_registry().WORKER_PREFIX):
         return True
@@ -137,6 +144,8 @@ def _ea_dispatch_problem(data_fn, token, tool, info, now):
         data = data_fn()
     except Exception:
         return ""  # Caller role is unknown; preserve the host adapter's fail-open contract.
+    if not isinstance(data, dict):
+        return ""  # Also unknown. The routing policy still applies.
     entry = (data.get("executives") or {}).get(token)
     retired = (data.get("settled") or {}).get(token) or {}
     if not entry and retired.get("role") != _registry().EA and not retired.get("ea_successor"):
@@ -198,7 +207,7 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
     """(rule, deny text) for this tool call, or ('', '') when no rule applies."""
     tool = _tool(payload)
     if tool in DELEGATE_TOOLS:
-        nested = _worker(payload, thread, data_fn, read_first)
+        nested = is_nested(payload, thread, data_fn, read_first)
         if nested and today >= ENFORCE_FROM:
             return "nested_dispatch", NESTED_DISPATCH.format(tool=tool)
         tool_input = payload.get("tool_input") or {}
@@ -206,6 +215,11 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
             if problem := _ea_dispatch_problem(data_fn, THREAD_PREFIX + thread, tool, tool_input, now):
                 return EA_RULE, problem
         if tool == ROUTED_TOOL:
+            target = tool_input.get("target") if isinstance(tool_input, dict) else None
+            model = target.get("model") if isinstance(target, dict) else None
+            free = not is_fable(model) and is_unregistered(payload, thread, data_fn, read_first)
+            if free and isinstance(model, str) and model.strip():
+                return "", ""
             try:
                 active = worker_routing.active_mode()
             except worker_routing.Fail:
@@ -214,9 +228,11 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
                 return RESERVE_RULE, problem
             mode = mode_problem()
             if mode is not None:
-                problem = mode or t3_problem(tool_input, data_fn, nested=bool(nested))
+                problem = MODEL_UNNAMED if free else mode or t3_problem(tool_input, data_fn, nested=bool(nested))
                 if problem:
                     return RESERVE_RULE, problem
+                if not nested and (note := t3_plan_advice(tool_input)):
+                    return ADVICE_RULE, note
             else:
                 target = tool_input.get("target") or {}
                 if problem := design_model_problem(tool_input.get("role"), target.get("model")):
@@ -261,6 +277,9 @@ def decide(payload: dict, thread: str, data_fn, read_first, today: date | None =
         target = str(tool_input.get("role")) if isinstance(tool_input, dict) else ""
     else:
         target = tool
+    if rule == ADVICE_RULE:
+        append_event("t3_tool_gate", "warn", rule, thread or payload.get("session_id"), str(tool_input.get("role")))
+        return "warn", text
     blocked = today >= ENFORCE_FROM or rule in (RULE_ROUTING, RESERVE_RULE, DESIGN_RULE, EA_RULE)
     append_event("t3_tool_gate", "block" if blocked else "warn", rule,
                  thread or payload.get("session_id"), target)

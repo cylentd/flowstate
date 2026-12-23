@@ -77,6 +77,10 @@ def compare(requested, recorded, fields):
 
 
 def policy_check(route, mode, policy=None):
+    if mode == worker_routing.PLANS:
+        if problem := worker_routing.plan_problem(route['role'], route['provider'], route['model']):
+            raise refusal('plan-unavailable', problem)
+        return check_effort(route, {})
     if policy is None:
         try:
             policy = worker_routing.routing_policy(mode)

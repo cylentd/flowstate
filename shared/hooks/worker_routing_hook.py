@@ -1,4 +1,5 @@
 """Map the installed dispatch hooks to the per-user Flowstate worker policy."""
+import os
 import sys
 from pathlib import Path
 
@@ -6,19 +7,37 @@ SKILLS = str(Path(__file__).resolve().parents[1] / 'skills')
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 
-from flowstate.scripts.flowstate_core import fable_grant, ledger_io, worker_routing  # noqa: E402
+from flowstate.scripts.flowstate_core import fable_grant, ledger_io, plan_routing, worker_routing  # noqa: E402
+from flowstate.scripts.flowstate_core.authority import UNREGISTERED, identify  # noqa: E402
+from flowstate.scripts.flowstate_core.conductor_registry import never_registered  # noqa: E402
 from flowstate.scripts.flowstate_core.constants import TASTE_REVIEWER  # noqa: E402
 from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_OPUS_MODELS, PROVIDER_INSTANCES,
 )
 from flowstate.scripts.flowstate_core.store import store_dir  # noqa: E402
+from worker_role import is_any_worker  # noqa: E402
 
 RESERVE_RULE = 'worker_routing_mode'
 RESERVE_CLAUDE = ('reserve: native Claude workers are available only for an authorized Fable design, '
                   'the art-director with a recorded attempt or the taste-reviewer.')
 ART_DIRECTOR = 'art-director'
+JUDGE_AGENTS = {'reviewer', 'test-validator', ART_DIRECTOR, TASTE_REVIEWER}
 OPUS_AGENT_MODELS = {'', *CLAUDE_OPUS_MODELS}  # empty: the agent's frontmatter says opus
 LEDGER_UNAVAILABLE = 'reserve: the worker attempt ledger is unavailable. Queue the stage.'
+
+
+def is_unregistered(payload, thread, load, read_first):
+    """True only when the ledger proves this T3 thread never registered with Flowstate, so the worker routing
+    policy does not apply (Owner, 2026-12-22). Workers, stale or retired registrations, Leads marked by
+    CLAUDE_CONDUCTOR, a session with no thread id to look up and an unreadable ledger are all False."""
+    try:
+        if not thread or os.environ.get('CLAUDE_CONDUCTOR', '').strip() or is_any_worker(payload, read_first):
+            return False
+        data = load()
+        caller = identify(data, {'T3CODE_THREAD_ID': thread})
+        return caller.role == UNREGISTERED and never_registered(data, caller.token)
+    except Exception:
+        return False
 
 
 def mode_problem():
@@ -37,8 +56,8 @@ def t3_problem(tool_input, load, *, nested=False):
     model = target.get('model')
     role = tool_input.get('role')
     mode = worker_routing.active_mode()
-    if mode == worker_routing.BUDGET:
-        problem = worker_routing.budget_t3_problem(tool_input)
+    if mode in (worker_routing.BUDGET, worker_routing.PLANS):
+        problem = worker_routing.stateless_t3_problem(tool_input, mode=mode)
         return problem or t3_fable_problem(tool_input, nested=nested)
     if mode == worker_routing.NORMAL and worker_routing.has_stateless_policy(worker_routing.NORMAL):
         if problem := worker_routing.stateless_t3_problem(tool_input, mode=worker_routing.NORMAL):
@@ -68,6 +87,28 @@ def t3_problem(tool_input, load, *, nested=False):
     return worker_routing.dispatch_problem(data, attempt, provider, model,
                                            design=role == 'design', review=role == 'review',
                                            implementation=role == 'implementation')
+
+
+def plans_active():
+    try:
+        return worker_routing.active_mode() == worker_routing.PLANS
+    except worker_routing.Fail:
+        return False  # mode_problem reports the broken config
+
+
+def t3_plan_advice(tool_input):
+    """The better route for this job today, or '' when the choice is already one of the best."""
+    target = tool_input.get('target') or {}
+    if not plans_active() or fable_grant.is_fable(target.get('model')):
+        return ''
+    return worker_routing.plan_note(plan_routing.advice, tool_input.get('role'), target.get('providerInstanceId'),
+                                    target.get('model'))
+
+
+def native_plan_problem(kind):
+    """Native agents spend the Claude plan. When it is low, only agents that judge finished work may run."""
+    role = 'review' if kind in JUDGE_AGENTS else 'build'
+    return worker_routing.plan_problem(role, PROVIDER_INSTANCES['claude'], kind or 'agent')
 
 
 def art_direction_problem(attempt):

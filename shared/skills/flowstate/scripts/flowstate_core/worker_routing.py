@@ -5,20 +5,22 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import fable_grant
-from .authority import EA, LOCAL, ORCHESTRATOR, UNREGISTERED, bind_message, identify, owner_words, require_role
-from .conductor_registry import Fail
+from . import fable_grant, plan_routing
+from .authority import EA, LEAD, LOCAL, ORCHESTRATOR, UNREGISTERED, bind_message, identify, owner_words, require_role
+from .conductor_registry import Fail, never_registered
 from .model_fallback import (
     CLAUDE_OPUS_MODEL, FABLE_MODEL, MODELS, PROVIDER_INSTANCES, REVIEW_KINDS, design_model_problem,
     normalize_provider, reserve_model_allowed,
 )
 from .store import read_user_config, store_dir, user_config_path
+from .write_guard import STORE_OVERRIDES
 
 KEY = 'worker_routing_mode'
 NORMAL = 'normal'
 RESERVE = 'reserve'
 BUDGET = 'budget'
-MODES = (NORMAL, RESERVE, BUDGET)
+PLANS = 'plans'
+MODES = (NORMAL, RESERVE, BUDGET, PLANS)
 ROUTING_FILE = Path(__file__).resolve().parents[4] / 'routing.json'
 UNAVAILABLE = 'Worker routing config is unavailable. Run flowstate.py routing-status and fix the config before dispatch.'
 ATTEMPT_LINE = re.compile(r'^Worker attempt:[ \t]+(\S+)[ \t]*\r?$', re.MULTILINE)
@@ -84,8 +86,31 @@ def route_values(value):
     return [entry for entry in value if isinstance(entry, str)] if isinstance(value, list) else []
 
 
+def plans_policy(home=None):
+    return plan_routing.check_policy(routing_policy(PLANS, home=home))
+
+
+def plan_note(check, role, provider, model, home=None):
+    """plan_routing.block or plan_routing.advice for one dispatch, against the current state of each plan."""
+    policy = plans_policy(home)
+    plans = plan_routing.statuses(policy, Path(home or Path.home()))
+    return check(policy, plans, plan_routing.job_for(role), provider, model)
+
+
+def plan_problem(role, provider, model, home=None):
+    try:
+        return plan_note(plan_routing.block, role, provider, model, home)
+    except Fail as err:
+        return str(err)
+    except Exception as err:  # the native gate allows a call when a check raises
+        return f'plans: could not check the plans ({err!r}). To dispatch now, the user can run `routing-set budget`.'
+
+
 def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     """Stateless check of (providerInstanceId, model, role) against routing.json for `mode`."""
+    if mode == PLANS:
+        target = tool_input.get('target') or {}
+        return plan_problem(tool_input.get('role'), target.get('providerInstanceId'), target.get('model'), home)
     try:
         policy = routing_policy(mode, home=home)
     except Fail as err:
@@ -172,7 +197,33 @@ def authorize_mode(data, mode, args):
     return bool(words)
 
 
+def saved_ledger():
+    """The user's own ledger exactly as saved, or None when it is private, missing or unreadable.
+    ledger_io.load adds missing tables, which would hide the damage."""
+    if any(os.environ.get(name) for name in STORE_OVERRIDES):
+        return None
+    try:
+        return json.loads((store_dir() / 'ledger.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def require_plan_caller(data, state):
+    """A Lead may report a plan low or out. Only the user's sessions and managers may reopen one, and a thread's
+    role counts only when the user's own ledger shows it. A private or missing ledger makes a Lead look unregistered."""
+    roles, caller = (LOCAL, EA, ORCHESTRATOR, UNREGISTERED), identify(data)
+    if state != plan_routing.OK:
+        return require_role(caller, (*roles, LEAD), f'mark a plan {state}')
+    require_role(caller, roles, 'reopen a plan')
+    if caller.role == LOCAL:
+        return
+    saved = saved_ledger()
+    if not saved or caller.role == UNREGISTERED and not never_registered(saved, caller.token):
+        raise Fail(f"{caller.token} may not reopen a plan: the user's own ledger must show its role", 2)
+
+
 def register(sub, locked, load, save):
+    plan_routing.register(sub, load, plans_policy, require_plan_caller)
     status = sub.add_parser('routing-status', help='print the active worker routing mode')
     status.set_defaults(func=lambda _: print(active_mode()))
     setter = sub.add_parser('routing-set', help='set the per-user worker routing mode')

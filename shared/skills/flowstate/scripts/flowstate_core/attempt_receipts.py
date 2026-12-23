@@ -6,8 +6,9 @@ import subprocess
 import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
-from . import attempt_shortcuts, brief_lint, check_in, codex_attempt_usage, fable_grant, git_metadata, play_gate
+from . import attempt_shortcuts, brief_lint, check_in, codex_attempt_usage, fable_grant, git_metadata, plan_routing, play_gate
 from . import route_verification, worker_routing
 from .aliases import canon
 from .conductor_registry import Fail
@@ -166,14 +167,16 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
             if mode == worker_routing.RESERVE:
                 raise Fail(f'reserve: {err}', err.code) from err
             raise
+    if mode == worker_routing.PLANS and (problem := worker_routing.plan_problem(kind, row['provider'], row['model'])):
+        raise Fail(problem, 2)
     if problem := design_model_problem(kind, row['model']):
         raise Fail(f'reserve: {problem}' if mode == worker_routing.RESERVE else problem, 2)
     if args.thought_level is not None:
         row['thought_level'] = args.thought_level
     if args.reasoning_effort is not None:
         row['reasoning_effort'] = args.reasoning_effort
-    if mode == worker_routing.BUDGET:
-        row[worker_routing.KEY] = worker_routing.BUDGET
+    if mode in (worker_routing.BUDGET, worker_routing.PLANS):
+        row[worker_routing.KEY] = mode
     elif mode == worker_routing.RESERVE:
         worker_routing.check_start(rows, row, args, brief)
     elif kind == 'build' and normalize_provider(args.provider) == 'claude' and args.model.lower() in CLAUDE_OPUS_MODELS:
@@ -397,6 +400,11 @@ def register(sub, locked, load, save):
                 mode = worker_routing.active_mode()
                 if mode == worker_routing.BUDGET:
                     result = dict(action='no-target')
+                elif mode == worker_routing.PLANS:
+                    # A limit marks the per-user plan, which a worker's private store does not isolate.
+                    worker_routing.require_plan_caller(data, plan_routing.OUT)
+                    result = plan_routing.fallback(worker_routing.plans_policy(), Path.home(), rows, args.attempt,
+                                                   args.error, args.builder_provider)
                 else:
                     result = decide(rows, args.attempt, args.error, args.builder_provider,
                                     reserve=mode == worker_routing.RESERVE)
