@@ -1,5 +1,7 @@
 """Inspect and manage directory links without deleting the directories they point to."""
 
+from __future__ import annotations  # The macOS system Python is 3.9.
+
 import os
 import stat
 import subprocess

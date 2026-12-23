@@ -1,5 +1,7 @@
 """Plan and reverse installer writes, with an on-disk journal for upgrades."""
 
+from __future__ import annotations  # The macOS system Python is 3.9.
+
 import base64
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass

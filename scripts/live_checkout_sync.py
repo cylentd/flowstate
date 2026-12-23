@@ -4,13 +4,17 @@ Usage: python scripts/live_checkout_sync.py --repo ROOT [--ref origin/main | --b
 Why: merges made outside a local land (remote merges, cloud PRs) left the live checkout behind. This
 fetches, then reuses land_worktree's fast-forward and loud skip line. See the live-checkout-sync job
 in jobs.ps1. Scheduled mode reports a skip without failing. The pre-dispatch mode requires a ready checkout.
+It also runs install.py when ROOT is the Flowstate checkout this machine is installed from, so settings and
+generated files follow the update. An install problem is reported and never blocks worker setup.
 """
 import argparse
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
 from datetime import datetime
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -21,6 +25,7 @@ from testsched.gitproc import git_raw, run_process  # noqa: E402
 DEFAULT_REF = "origin/main"
 SHORT = 9  # abbreviated commit length in the one-line status
 DISPATCH_REMOTE_TIMEOUT_S = 30  # A slow origin must not stall worker setup indefinitely.
+INSTALL_TIMEOUT_S = 45  # Below the 60 s that another update waits for the post-land lock.
 
 
 def say(line, log):
@@ -110,10 +115,50 @@ def dispatch_refresh(root):
     return "fast-forwarded"
 
 
+def installed_python(home):
+    """The Python in the installed hook commands, or None when Flowstate is not installed here. The installer
+    writes the Python that runs it into every hook command, so another one would rewrite them all."""
+    from install_settings import BASELINE, command_entries, load_object
+    saved = home / ".flowstate" / BASELINE
+    if not saved.is_file():
+        return None
+    command = next(command_entries(load_object(saved.read_bytes())), {}).get("command")
+    return shlex.split(command)[0] if command else None
+
+
+def run_installer(root, python):
+    """Run install.py from the updated checkout. Returns the changes it made."""
+    try:
+        result = run_process([python, os.path.join(root, "install.py")], default=subprocess.run, cwd=root,
+                             capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                             timeout=INSTALL_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"install.py timed out after {INSTALL_TIMEOUT_S}s") from exc
+    if result.returncode:
+        lines = (result.stderr or result.stdout).strip().splitlines()
+        raise ValueError(lines[-1] if lines else f"install.py exited with {result.returncode}")
+    return [line for line in result.stdout.splitlines() if line.startswith("FIX ")]
+
+
+def refresh_install(root, log):
+    """Bring this machine's installed files in step with its Flowstate checkout."""
+    try:
+        # Loaded here so a problem in the installer's code cannot stop worker setup or the scheduled sync.
+        from repo_home import repo_home
+        home, root = Path.home(), os.path.abspath(root)
+        python = installed_python(home) if repo_home(home).resolve() == Path(root).resolve() else None
+        if python:
+            changes = run_installer(root, python)
+            say(f"Flowstate install: {'; '.join(changes) or 'up to date'}", log)
+    except (ImportError, SyntaxError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        say(f"FLOWSTATE INSTALL OUT OF DATE: {root}: {exc}. Workers can start. Run install.py --check there.", log)
+
+
 def sync_before_dispatch(root, log):
     try:
         with lw.postland_state.postland_lock(root):
             state = dispatch_refresh(root)
+            refresh_install(root, log)
     except (OSError, RuntimeError, ValueError) as exc:
         say(f"Mac worker setup refused: {root}: {exc}", log)
         return 1
