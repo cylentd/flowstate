@@ -19,8 +19,8 @@ The Executive Assistant reads this before it answers an ea-steerable ask. It may
 
 ## Always ask me
 
-- Production releases, look direction, destructive actions, messages to other people
-- Limits, spending and routing mode
+- Production releases, look direction, destructive actions, messages to outside people
+- Limits, spending and routing settings
 -
 
 ## Standing preferences

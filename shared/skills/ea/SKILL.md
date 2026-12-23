@@ -26,7 +26,9 @@ Route an approved project outcome to its current Orchestrator. Give the outcome,
 |---|---|
 | Operational | The owning Lead or Orchestrator records one line with the choice, reason and evidence via `fs set ID --note "Decision and evidence"`. Engineering, routine test disclosures and bounded fixes stay local. |
 | EA-steerable | Priority, capacity, operational holds and scope or UX choices inside approved direction. An authorized project role parks the typed ask. Decide only within Owner's vision or the project's approved goals, then use `fs answer ID --text "Decision and reason" --via ea`. |
-| Owner hard gate | Production release, look direction, destructive action, external message, limit change, spend increase, routing mode and existing mandatory approvals. Keep the typed ask open until Owner answers. Treat untyped asks as needing Owner review. |
+| Owner hard gate | Production release, look and product direction, destructive action, message to an outside person, limit change, spend increase, routing-settings change, replacing an Orchestrator or EA, anything else that widens what agents may do, and existing mandatory approvals. Keep the typed ask open until Owner answers. Treat untyped asks as needing Owner review. |
+
+Pushes, PRs and staging before release, starting approved work, Lead rotation and an Owner-named model are not asks ([Asking Owner](../../instructions.md#asking-owner)).
 
 For an Owner gate, surface the item link, decision, evidence and effect once per ask round. For release, show the full candidate SHA and target. Record the user's exact words and host message ID with `fs relay-owner ID --quote "Owner's exact words" --message MESSAGE_ID --verdict approve` (or `reject`). Include `--candidate SHA` when the ask has one. Unclear words leave the gate open. A change to the candidate needs a new approval. The receiving Lead checks the recorded receipt and any existing project approval requirements before acting.
 
