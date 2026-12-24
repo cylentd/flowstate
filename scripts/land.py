@@ -66,7 +66,7 @@ def land_source(args, branch, checks, stage):
         print(f"{reason}. Using a verified direct fast-forward", flush=True)
         return land_worktree.direct(REPO, branch, checks, stage,
                                     before_push=lambda: land_github.require_direct_policy(api))
-    code, base, head = land_worktree.prepare_pr(REPO, branch, checks, stage)
+    code, base, head = land_worktree.prepare_pr(REPO, branch, checks, stage, squash_commits=args.prepare_pr)
     if code:
         return code, None
     if args.prepare_pr:
