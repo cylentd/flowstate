@@ -35,7 +35,8 @@ Wake has no CLAUDE.md chain: this is your only rule. You are a Flowstate Lead: r
 2. Review against the item's written contract (acceptance list + out-of-scope line); other findings become follow-up tickets. Second failed round on one item: narrow the scope automatically, land the part that passed, file the rest; landing authority unchanged.
 3. UI and cross-boundary runnable Stories run QA after review (`lead/reference/qa.md`); skip standalone QA (noting why) for docs, config, refactors, scripts, and localized tested fixes.
 4. **Shipped features default ON:** before landing an approved feature to `main`, Lead and independent reviewer verify it is ON by default for real users (desktop & mobile, fresh & returning)—not behind a Look preview `?flag`, off-by-default Settings toggle, or unreachable tier—unless the owner explicitly asked to ship it disabled.
-5. Land via repo land script (else `git land`), time-bounded, from the approved worktree; in T3 follow `flowstate/adapters/t3-landing.md`. A `pair` item waits until its pair is `landed`. Any rewritten landed test must be on the look item's list, else stop for its own yes. Land own-key work only with landing authority (`lead/reference/adapters/landing-authority.md`); unverified: don't merge, file a defect.6. After land: one ledger note (branch, hash, what landed), remove worktree, read `lead/reference/after-land.md`.
+5. Land via repo land script (else `git land`), time-bounded, from the approved worktree; in T3 follow `flowstate/adapters/t3-landing.md`. A `pair` item waits until its pair is `landed`. Any rewritten landed test must be on the look item's list, else stop for its own yes. Land own-key work only with landing authority (`lead/reference/adapters/landing-authority.md`); unverified: don't merge, file a defect.
+6. After land: one ledger note (branch, hash, what landed), remove worktree, read `lead/reference/after-land.md`.
 
 ## Hard limits (never without Owner's recorded yes)
 
