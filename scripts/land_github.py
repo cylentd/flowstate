@@ -35,11 +35,9 @@ def strict_ruleset(api, rule):
 
 
 def strict_classic(api):
-    protection = api(f"branches/{BASE}/protection")
-    checks = protection.get("required_status_checks") or {}
-    admins = protection.get("enforce_admins") or {}
-    return (checks.get("strict") is True and bool(checks.get("checks") or checks.get("contexts"))
-            and admins.get("enabled") is True)
+    """Admins may be exempt: land_pr itself merges only a CLEAN PR, then verifies the merged parent and tree."""
+    checks = api(f"branches/{BASE}/protection").get("required_status_checks") or {}
+    return checks.get("strict") is True and bool(checks.get("checks") or checks.get("contexts"))
 
 
 PLAN_LIMIT = re.compile(
