@@ -32,9 +32,11 @@ jobs:
           python3 -I scripts/leak_scan.py --ref "$HEAD_SHA"
 
   pr:
+    # Branch protection on main requires this exact name, so it still says macOS. Renaming it blocks every PR.
     name: PR Scoped Checks (macOS)
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    # GitHub's own Linux runners: free for a public repository, and PRs run at the same time instead of queueing for one Mac.
+    runs-on: ubuntu-latest
     timeout-minutes: 25  # A change that selects every suite took over 15 minutes on a busy Mac (2026-12-23).
 
     steps:
@@ -42,6 +44,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
 
       - name: Create a job-local Python environment
         shell: bash
