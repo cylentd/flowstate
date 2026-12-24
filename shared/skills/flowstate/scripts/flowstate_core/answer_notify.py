@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from .aliases import canon
 from .conductor_registry import Fail, coordinator_for, launch_coordinator, lead_for
-from .coordinator_handoffs import send_handoff
+from .coordinator_handoffs import send_handoff, t3_cli  # noqa: F401  (t3_cli: looks_delivery reads it here)
 
 OWN_ANSWERS = frozenset({"orchestrator", "coordinator"})  # the Orchestrator typed it, so it already knows
 

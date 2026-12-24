@@ -3,8 +3,10 @@ import os
 import re
 import subprocess
 from datetime import datetime
+from pathlib import Path
 
 from .conductor_registry import Fail
+from .store import read_user_config
 
 HANDOFF_ID_CHARS = 256  # accommodates a host run ID or a Flowstate assignment ID
 SEND_TIMEOUT_SECONDS = 10  # queue the message without waiting for the Coordinator's turn
@@ -56,8 +58,19 @@ def message(item, identity, row):
             f"{row['text']}\n\nNext action: {row['next_action']}")
 
 
+def t3_cli():
+    """The T3 CLI, or None. T3CODE_CLI_PATH exists only inside T3 sessions, so a scheduled process falls back to
+    `t3_cli` in ~/.flowstate/config.json, then to the launcher the T3 desktop app writes in its home folder."""
+    home = Path(os.path.expanduser("~"))
+    configured = os.environ.get("T3CODE_CLI_PATH") or read_user_config(home).get("t3_cli")
+    if configured:
+        return configured
+    launcher = Path(os.environ.get("T3CODE_HOME") or home / ".t3") / "bin" / ("t3.cmd" if os.name == "nt" else "t3")
+    return str(launcher) if launcher.is_file() else None
+
+
 def send_handoff(thread_id, text):
-    cli = os.environ.get("T3CODE_CLI_PATH")
+    cli = t3_cli()
     if not cli:
         return "pending", "T3 CLI is unavailable in this session"
     if not THREAD_ID.fullmatch(thread_id):

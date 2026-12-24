@@ -5,7 +5,6 @@ ledger item as `delivery`, so the page can show a failure and a restarted server
 This carries notices only: it records no answer and grants no approval.
 """
 import contextlib
-import os
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -129,9 +128,9 @@ def problems(data, item):
 
 def wake_note(data, repo):
     """Said on an open card when a rotation or launch left a wake unbound and no T3 send can replace it."""
-    if os.environ.get("T3CODE_CLI_PATH"):
-        return ""
-    try:  # one card's unreadable wake must not take the whole feed down
+    try:  # one card's unreadable wake or config must not take the whole feed down
+        if looks_api.ledger().answer_notify.t3_cli():
+            return ""
         return unbound_note(data, repo)
     except Exception as err:
         log(f"wake check for {repo} failed: {type(err).__name__}")

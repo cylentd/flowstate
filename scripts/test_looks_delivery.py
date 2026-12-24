@@ -4,6 +4,7 @@ Run: python -m pytest scripts/test_looks_delivery.py
 Fixtures come from test_looks_wake.py; the relay POST and the T3 send are stubbed.
 """
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -17,8 +18,47 @@ ORC_KEY = "orchestrator-orc"
 
 
 @pytest.fixture(autouse=True)
-def no_cli(monkeypatch):
+def no_cli(monkeypatch, tmp_path):
+    """A server process outside T3: no CLI variable, and no real launcher or config to discover."""
     monkeypatch.delenv("T3CODE_CLI_PATH", raising=False)
+    monkeypatch.delenv("T3CODE_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+
+def launcher(home, exit_code=0):
+    """The CLI launcher the desktop app writes; it logs each call to sent.txt beside itself."""
+    folder = home / ".t3" / "bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        path, text = folder / "t3.cmd", f'@echo off\necho %*>>"%~dp0sent.txt"\nexit /b {exit_code}\n'
+    else:
+        path, text = folder / "t3", f'#!/bin/sh\necho "$@" >>"$(dirname "$0")/sent.txt"\nexit {exit_code}\n'
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+    return folder / "sent.txt"
+
+
+def test_a_server_without_the_cli_variable_sends_both_legs_through_the_launcher(home):
+    sent = launcher(home)
+    with_orchestrator(home)
+
+    batch((1, "yes"))
+
+    assert (sent.read_text().splitlines(), problems()) == (
+        ["thread send --json current -", "thread send --json orc -"], [])
+
+
+def test_a_failing_launcher_is_recorded_and_retried(home):
+    sent = launcher(home, exit_code=1)
+    put_with_live_leads(home, [item(1)])
+
+    batch((1, "yes"))
+    before = problems()
+    looks_delivery.retry(later())
+
+    assert (before, len(sent.read_text().splitlines())) == (
+        ["Not delivered to the Lead: " + looks_delivery.NO_ROUTE + ". Retrying."], 2)
 
 
 def later(hours=1):
