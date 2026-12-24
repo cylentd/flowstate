@@ -178,19 +178,19 @@ def cmd_answer(args):
     with locked():
         data = load()
         item = find_item(data, args.id)
-        if owner_relay.already_answered(item):
-            print(f"already answered via {item.get('answered_via', '')} "
-                  f"at {item.get('answered_at', '')}: {item['answer']}")
+        if owner_relay.already_answered(item, owner_relay.identify(data, getattr(args, "env", None)), args.via, args.text):
+            print(f"already answered via {item.get('answered_via', '')} at {item.get('answered_at', '')}: {item['answer']}")
             return EXIT_ALREADY_ANSWERED
+        replaced = bool(item.get("answer"))
         owner_relay.answer(data, item, args, now(), getattr(args, "env", None))
         save(data)
     print("answered")
     if getattr(args, "notify", True):  # the look page sends its own, to keep the outcome
-        notify_answer(data, item)
+        notify_answer(data, item, replaced)
 
 
-def notify_answer(data, item):
-    warning = answer_notify.notify_coordinator(data, item)  # outside the lock: the send may take seconds
+def notify_answer(data, item, replaced=False):
+    warning = answer_notify.notify_coordinator(data, item, replaced)  # outside the lock: the send may take seconds
     if warning:
         print(warning, file=sys.stderr)
 
@@ -381,7 +381,7 @@ def register_items(sub):
     taste_receipt.register(sub, locked, load, save)
     taste_migration.register(sub, ledger_path, locked, load, save)
 
-    answer = sub.add_parser("answer", help="answer an open question; first answer wins, else exit 3")
+    answer = sub.add_parser("answer", help="answer an open question; a second answer exits 3 unless the user gives it directly")
     answer.add_argument("id", type=int)
     answer.add_argument("--text", required=True)
     answer.add_argument("--via", required=True, choices=VIA)

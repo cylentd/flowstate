@@ -13,10 +13,14 @@ from .authority import (
     authorize_decision, bind_message, decision_class, identify, owner_words, refuse, require_manager)
 from .conductor_registry import Fail
 from .constants import EXIT_ALREADY_ANSWERED, EXIT_INVALID_ITEM
+from .ledger_compact import CLOSED_ITEM_STATES
 
 APPROVE, REJECT = VERDICTS = ("approve", "reject")
 RELAYED = "owner-relay"
 RELEASE = "prod-release"
+# Where a later answer of the user's replaces a stored one (#2203). Not `page`: it only sends open asks, so
+# a second page send is a stale tab or draft.
+REPLACING_CHANNELS = ("terminal", "discord")
 NEEDS_CANDIDATE = (RELEASE, "limit-change")  # Each approves one exact diff.
 FULL_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 # A bare yes, or a picked option as the page writes it: "approve: <option text>".
@@ -66,16 +70,38 @@ def ask_options(decision, options):
                        {"key": REJECT, "text": "Do not release it", "effect": "The live version stays", **blank}]
 
 
-def already_answered(item):
-    """True when the ask holds an answer. Fails when the item has no question."""
+def replaces(item, caller, via, text, verdict=None):
+    """True when this is a new direct answer from the user to an item that is still open."""
+    direct = (via == RELAYED and caller.role in (EA, ORCHESTRATOR)) or (
+        via in REPLACING_CHANNELS and caller.role == LOCAL)
+    said = (item.get("owner_relay") or {}).get("verdict", verdict)
+    return (direct and item["state"] not in CLOSED_ITEM_STATES
+            and (text, verdict or said) != (item["answer"], said))
+
+
+def already_answered(item, *attempt):
+    """True when the stored answer stands against `attempt`, the arguments of replaces() after the item.
+    Fails when the item has no question."""
     if item.get("answer") and (item.get("question") or item["state"] == "needs-david"):
-        return True
+        return not replaces(item, *attempt)
     if item["state"] != "needs-david":
         raise Fail(f"item {item['id']} has no open question", EXIT_INVALID_ITEM)
     return False
 
 
+def keep_approval_honest(item, approving):
+    """A replacement never turns a hard-gate answer that was not an approval into one."""
+    if not (approving and item.get("answer") and decision_class(item) == OWNER_HARD_GATE):
+        return
+    if problem := approval_problem(item, item["decision"].get("candidate")):
+        refuse(f"#{item['id']} cannot be approved over its earlier answer ({problem}); ask again")
+
+
 def store_answer(item, text, via, stamp):
+    if item.get("answer"):
+        earlier = {key: item.get(key) for key in ("answer", "answered_via", "answered_at", "owner_relay")}
+        item.setdefault("earlier_answers", []).append(earlier)
+        item.pop("owner_relay", None)
     item["question"] = item.get("question") or item["title"]
     item.update({"answer": text, "answered_via": via, "answered_at": stamp, "state": "queued", "updated": stamp})
     item.pop("acted_at", None)
@@ -85,6 +111,7 @@ def answer(data, item, args, stamp, env=None):
     """Record a direct or steering answer after checking who may give it."""
     caller = identify(data, env)
     authorize_answer(data, item, canon(data, item["repo"]), args.via, caller)
+    keep_approval_honest(item, DIRECT_YES.match(args.text))
     store_answer(item, args.text, args.via, stamp)
     audit(data, caller, "answered", item["id"], args.text, stamp)
     if stage := getattr(args, "stage", None):  # the look page records its pending delivery in the caller's save
@@ -101,6 +128,7 @@ def relay(data, item, caller, args, stamp):
     if candidate != decision.get("candidate"):
         raise Fail(f"#{item['id']} asks about candidate {decision.get('candidate') or 'none'}, not "
                    f"{candidate or 'none'}; ask again for the new commit", EXIT_INVALID_ITEM)
+    keep_approval_honest(item, args.verdict == APPROVE)
     bind_message(data, args.message, f"#{item['id']}", decision_class(item) == OWNER_HARD_GATE, **decision,
                  quote=args.quote, verdict=args.verdict)
     store_answer(item, args.quote, RELAYED, stamp)
@@ -139,15 +167,16 @@ def register(sub, locked, load, save, now, find_item, notify):
         with locked():
             data = load()
             item = find_item(data, args.id)
-            if already_answered(item):
+            caller = identify(data)
+            if already_answered(item, caller, RELAYED, args.quote, args.verdict):
                 print(f"already answered via {item.get('answered_via', '')}: {item['answer']}")
                 return EXIT_ALREADY_ANSWERED
-            caller = identify(data)
+            replaced = bool(item.get("answer"))
             relay(data, item, caller, args, now())
             save(data)
         print(json.dumps(item["owner_relay"]))
-        if caller.role == EA:  # An Orchestrator that relayed it already knows.
-            notify(data, item)
+        if replaced or caller.role == EA:  # An Orchestrator that relayed a first answer already knows.
+            notify(data, item, replaced)
         return 0
 
     def run_approval(args):
