@@ -45,7 +45,7 @@ Goal → Epic → Story → AC → Test. Read the [levels reference](reference/l
 | Host | How Leads run |
 |---|---|
 | Plain Claude Code | The Orchestrator acts as the single Lead in this thread. Parallelism comes from workers, never from extra Lead threads. |
-| A host with an adapter: listed in `flowstate.json` `adapters`, or the host marker in its opening "Read when" line is present | Follow that adapter for launching and messaging Leads, for example [T3 Orchestrator](adapters/t3-coordinator.md). Reuse live Leads; launch one only when a key has no live Lead or the user retired its owner. |
+| A host with an adapter: listed in `flowstate.json` `adapters`, or the host marker in its opening "Read when" line is present | Follow that adapter for launching and messaging Leads, for example [T3 Orchestrator](adapters/t3-coordinator.md). Reuse live Leads. With one work stream the Orchestrator delivers it itself; with two or more, launch a Lead for a key that has no live Lead or whose owner the user retired. |
 
 A rotation successor (launch message says "successor of t3:...") reads the [successor card](adapters/successor-card.md) instead of the Lead playbook.
 
