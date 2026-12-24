@@ -39,10 +39,13 @@ def test_only_pr_checks_use_a_github_hosted_runner():
     assert hosted == {"pr": "ubuntu-latest"}
 
 
-def test_pr_job_runs_on_free_linux_under_the_check_name_main_requires():
+def test_pr_job_keeps_the_check_name_branch_protection_requires():
+    assert _load_workflow()["jobs"]["pr"]["name"] == "PR Scoped Checks (macOS)"
+
+
+def test_pr_job_runs_once_on_a_github_hosted_linux_runner():
     pr_job = _load_workflow()["jobs"]["pr"]
     assert pr_job["runs-on"] == "ubuntu-latest"
-    assert pr_job["name"] == "PR Scoped Checks (macOS)"  # Branch protection on main requires this name.
     assert "strategy" not in pr_job
     assert pr_job["if"] == (
         "github.event_name == 'pull_request' && "
