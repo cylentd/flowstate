@@ -20,6 +20,7 @@ def dashboard_stores(tmp_path, monkeypatch):
         (store / "ledger.json").write_text(json.dumps({"items": [item]}), encoding="utf-8")
         monkeypatch.setenv(name, str(store))
     monkeypatch.setenv("DASHBOARD_SCRIPTS", str(SCRIPTS))
+    monkeypatch.setenv("AGENT_TIMELOG", str(tmp_path / "lands.jsonl"))  # The default needs USERPROFILE, which Linux lacks.
 
 
 @pytest.fixture()
