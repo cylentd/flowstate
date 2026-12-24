@@ -4,14 +4,18 @@ Usage: python scripts/worktree_sweep.py [--dry-run] [--repo <path>]
 Why: on 2026-11-20 demo-app had 124 worktrees (~3 GB each) and filled the C drive. See the worktree-sweep
 job in jobs.ps1. Clean and idle: removed. Dirty and idle: snapshotted to wip/<folder>, then removed.
 Anything held by a ledger item, a running process, a lock or an unknown ignored file is kept.
+A machine whose ledger lives elsewhere sets `worktree_holds` to `t3-threads`: open T3 threads hold instead.
 `classify` is pure; the git I/O is in worktree_sweep_git.py. Output: ~/.agent-jobs/worktree-sweep.log
 (one line per run) and worktree-sweep.json (the plan and result of every worktree).
 """
 import argparse
+import contextlib
 import datetime
+import glob
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -22,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 FLOWSTATE_CLI = Path(HERE).parent / "shared" / "skills" / "flowstate" / "scripts" / "flowstate.py"
 sys.path.insert(0, str(FLOWSTATE_CLI.parent))
-from flowstate_core.store import Fail, shared_store_dir  # noqa: E402
+from flowstate_core.store import Fail, read_user_config, shared_store_dir  # noqa: E402
 import worktree_sweep_git as g  # noqa: E402
 
 SECONDS_PER_HOUR = 3600
@@ -30,7 +34,8 @@ CLEAN_IDLE_S = 6 * SECONDS_PER_HOUR   # a clean worktree holds nothing but its b
 DIRTY_IDLE_S = 24 * SECONDS_PER_HOUR  # dirty work gets a full day before it is snapshotted and removed
 BYTES_PER_GB = 1024 ** 3              # binary gigabytes, as Windows Explorer reports drive space
 CLOSED_STATES = ("landed", "dropped", "done")  # ledger states that no longer hold a worktree
-PROCESS_QUERY_TIMEOUT_S = 60  # one CIM query lists every command line; slow on a loaded machine
+PROCESS_QUERY_TIMEOUT_S = 60  # one query lists every process; slow on a loaded machine
+HOLD_SOURCES = ("ledger", "t3-threads")  # worktree_holds in ~/.flowstate/config.json; the first is the default
 LOG_NAME, JSON_NAME = "worktree-sweep.log", "worktree-sweep.json"
 
 
@@ -48,6 +53,8 @@ class Facts:
     secrets: list = field(default_factory=list)   # credential-looking untracked files
     blockers: list = field(default_factory=list)  # ignored files that are neither cache nor media
     nested: list = field(default_factory=list)    # folders holding their own .git, which a snapshot would lose
+    thread_open: bool = False
+    served: bool = False
 
 
 @dataclass
@@ -67,6 +74,8 @@ class Config:
     jobs: str
     disk: str
     agent_land: str = ""
+    t3_state: str = ""
+    mounts: str = ""
 
     @classmethod
     def default(cls):
@@ -76,7 +85,9 @@ class Config:
                    conductor=None,
                    captures=os.path.join(home, ".agent-land", "captures"),
                    jobs=os.path.join(home, ".agent-jobs"), disk=home,
-                   agent_land=os.path.join(home, ".agent-land", "worktrees"))
+                   agent_land=os.path.join(home, ".agent-land", "worktrees"),
+                   t3_state=os.path.join(home, ".t3", "userdata", "statev2.sqlite"),
+                   mounts=os.path.join(home, ".agents", "devserver", "mounts.json"))
 
 
 @dataclass
@@ -87,7 +98,7 @@ class Result:
 
 
 class LedgerError(Exception):
-    """The Lead ledger could not be trusted; its repos must not change."""
+    """The source of holds could not be trusted; its repos must not change."""
 
 
 def classify(f, now, clean_idle_s=CLEAN_IDLE_S, dirty_idle_s=DIRTY_IDLE_S):
@@ -95,10 +106,14 @@ def classify(f, now, clean_idle_s=CLEAN_IDLE_S, dirty_idle_s=DIRTY_IDLE_S):
         return Action("skip", "outside known worktree homes" if not f.in_home else "locked")
     if f.live:
         return Action("skip", "in use by a running process")
+    if f.served:
+        return Action("skip", "served by the dev server")
     if f.mid_op:
         return Action("skip", "mid-operation (rebase, merge, cherry-pick, revert or bisect)")
     if f.ledger_open:
         return Action("keep", "open ledger item")
+    if f.thread_open:
+        return Action("keep", "open T3 thread")
     idle = max(0.0, now - f.last_active)
     if idle < (dirty_idle_s if f.dirty else clean_idle_s):
         return Action("keep", "recent activity")
@@ -114,17 +129,56 @@ def classify(f, now, clean_idle_s=CLEAN_IDLE_S, dirty_idle_s=DIRTY_IDLE_S):
 
 
 def process_cmdlines():
-    """Every running command line, or None when the query fails (then nothing is treated as idle)."""
-    if sys.platform != "win32":
-        return []
-    cmd = ["powershell", "-NoProfile", "-Command",
-           "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"]
+    """Every running command line, or None when the query fails (then nothing is treated as idle).
+    Off Windows this adds every working directory: an agent in a worktree often never names it."""
+    if sys.platform == "win32":
+        return _query(["powershell", "-NoProfile", "-Command",
+                       "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"])
+    commands, folders = _query(["ps", "-A", "-ww", "-o", "command="]), working_folders()
+    return commands + folders if commands and folders else None
+
+
+def working_folders():
+    """The working directory of every process this user can see; empty or None when that is unknown."""
+    if sys.platform == "linux":
+        return [os.path.realpath(p) for p in glob.glob("/proc/[0-9]*/cwd")]  # an unreadable one stays as /proc/...
+    # lsof exits 1 when it could not read some process, and still lists the rest.
+    lines = _query(["lsof", "-w", "-n", "-P", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fn"], codes=(0, 1))
+    return lines and [ln[1:] for ln in lines if ln.startswith("n/")]
+
+
+def _query(cmd, codes=(0,)):
+    # In the C locale, which launchd gives a job, ps and lsof escape every accented letter in a path.
+    env = dict(os.environ, LC_ALL="en_US.UTF-8")
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
                            timeout=PROCESS_QUERY_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return [ln for ln in r.stdout.splitlines() if ln.strip()] if r.returncode == 0 else None
+    return [ln for ln in r.stdout.splitlines() if ln.strip()] if r.returncode in codes else None
+
+
+def served_folders(cfg):
+    """Folders the shared dev server serves, or None when its mount list cannot be read. The server's own
+    command line never names them."""
+    try:
+        text = Path(cfg.mounts).read_text(encoding="utf-8-sig") if cfg.mounts else "{}"
+        return [_norm(folder) for folder in json.loads(text).values()]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def is_served(path, served, checkout):
+    """A mount in, on or above the worktree. One that also contains the main checkout serves that project, not
+    the worktrees under it, so it holds none of them."""
+    if served is None:
+        return True
+
+    def within(inner, outer):
+        return (inner + "/").startswith(outer.rstrip("/") + "/")
+    return any(within(m, path) or (within(path, m) and not within(checkout, m)) for m in served)
 
 
 def _norm(p):
@@ -144,10 +198,34 @@ def open_ledger_items(store):
     return [i for i in items if str(i.get("state", "")).lower() not in CLOSED_STATES]
 
 
-def shared_ledger(cfg):
-    """Read the shared ledger once, or return None for target-specific stores."""
+def open_t3_threads(cfg, now):
+    """Worktrees of T3 threads that are open, pinned or recently active, as hold items."""
+    query = "SELECT archived_at, deleted_at, payload_json FROM orchestration_v2_projection_threads"
+    try:
+        with contextlib.closing(sqlite3.connect(Path(cfg.t3_state).as_uri() + "?mode=ro", uri=True)) as db:
+            threads = db.execute(query).fetchall()
+        if not threads:  # a T3 machine always has threads: an empty table means the wrong or a reset database
+            raise ValueError("no threads")
+        live = [json.loads(payload) for archived, deleted, payload in threads if not archived and not deleted]
+        return [{"worktree": _norm(t["worktreePath"])} for t in live if t.get("worktreePath") and _active(t, now)]
+    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise LedgerError(f"cannot read T3 threads in {cfg.t3_state}: {type(exc).__name__}: {exc}") from exc
+
+
+def _active(thread, now):
+    updated = datetime.datetime.fromisoformat(thread["updatedAt"].replace("Z", "+00:00")).timestamp()
+    return thread["settledAt"] is None or bool(thread.get("pinnedAt")) or now - updated < CLEAN_IDLE_S
+
+
+def shared_ledger(cfg, now):
+    """Read the holds every repo shares once, or return None for target-specific stores."""
     if cfg.conductor is not None:
         return open_ledger_items(cfg.conductor)
+    source = read_user_config(Path(os.path.expanduser("~"))).get("worktree_holds", HOLD_SOURCES[0])
+    if source not in HOLD_SOURCES:
+        raise LedgerError(f"worktree_holds must be one of {', '.join(HOLD_SOURCES)}")
+    if source == "t3-threads":
+        return open_t3_threads(cfg, now)
     store = shared_store_dir()
     return None if store is None else open_ledger_items(store)
 
@@ -197,7 +275,7 @@ def homes_for(cfg, repo):
     return {_norm(h) for h in paths}
 
 
-def gather(repo, wt, homes, ledger, cmdlines):
+def gather(repo, wt, homes, ledger, cmdlines, served=()):
     path = wt["path"]
     folder = os.path.basename(path.rstrip("/\\"))
     in_home = _norm(os.path.dirname(path)) in homes
@@ -206,7 +284,9 @@ def gather(repo, wt, homes, ledger, cmdlines):
     if not in_home or wt["locked"]:
         return facts
     facts.live = cmdlines is None or any(_norm(path) in c.lower().replace("\\", "/") for c in cmdlines)
+    facts.served = is_served(_norm(path), served, _norm(repo))
     facts.ledger_open = ledger_holds(ledger, folder, wt["branch"])
+    facts.thread_open = any(item.get("worktree") == _norm(path) for item in ledger)
     if facts.detached:  # asked of the repo, so a worktree folder that is already gone still gets its keep branch
         facts.contained = g.contained_in_main(repo, wt["head"])
     if not os.path.isdir(path):
@@ -248,22 +328,31 @@ def execute(repo, wt, action, cfg):
     return ("removed", "") if action.kind == "remove" else ("saved", branch)
 
 
-def sweep_repo(cfg, repo, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines_fn, ledger, cache, prune_refs=True):
+def sweep_repo(cfg, repo, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines_fn, holds_fn, cache, prune_refs=True):
     wts = g.list_worktrees(repo)[1:]  # the first entry is the main checkout: never touched
     if not wts:
         return []
     fetched = dry_run or g.fetch(repo)  # a stale origin/main could mislead the containment check
     if "cmd" not in cache:
         cache["cmd"] = cmdlines_fn()
-    homes, rows = homes_for(cfg, repo), []
+    homes, rows, ledger, served = homes_for(cfg, repo), [], holds_fn(), served_folders(cfg)
+
+    def plan(wt, ledger, cmdlines, served):
+        return classify(gather(repo, wt, homes, ledger, cmdlines, served), now, clean_idle_s, dirty_idle_s)
+
     for wt in wts:
         folder = os.path.basename(wt["path"].rstrip("/\\"))
         row = {"repo": os.path.basename(os.path.abspath(repo)), "folder": folder, "path": wt["path"],
                "branch": wt["branch"]}
         try:
-            action = classify(gather(repo, wt, homes, ledger, cache["cmd"]), now, clean_idle_s, dirty_idle_s)
+            action = plan(wt, ledger, cache["cmd"], served)
             if action.kind in ("remove", "save") and not fetched:
                 action = Action("skip", "fetch failed: removals skipped for this repo this run")
+            if action.kind in ("remove", "save") and not dry_run:
+                # A long run outlives its first look: someone may have gone back to this worktree since.
+                wt = next(w for w in g.list_worktrees(repo) if w["path"] == wt["path"])
+                commands = cmdlines_fn()  # the slowest look, so it goes first
+                action = plan(wt, holds_fn(), commands, served_folders(cfg))
             row.update(action=action.kind, reason=action.reason)
             if action.kind in ("remove", "save") and not dry_run:
                 row["outcome"], row["detail"] = execute(repo, wt, action, cfg)
@@ -300,7 +389,7 @@ def sweep(cfg, repo=None, dry_run=False, now=None, clean_idle_s=CLEAN_IDLE_S, di
           cmdlines=process_cmdlines, *, prune_refs=True):
     now = time.time() if now is None else now
     try:
-        shared_items = shared_ledger(cfg)
+        per_repo = shared_ledger(cfg, now) is None
     except (LedgerError, Fail) as exc:  # nothing is known to be unheld, so nothing is touched
         line = f"{stamp()} aborted: {exc}"
         if not dry_run:
@@ -313,13 +402,14 @@ def sweep(cfg, repo=None, dry_run=False, now=None, clean_idle_s=CLEAN_IDLE_S, di
     try:
         for target in find_repos(cfg, repo):
             try:
-                items = repo_ledger_items(target) if shared_items is None else shared_items
+                def holds(target=target):
+                    return repo_ledger_items(target) if per_repo else shared_ledger(cfg, now)
+                holds()  # before any git call: a repo without readable holds is left entirely alone
+                rows += sweep_repo(cfg, target, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines, holds, cache,
+                                   prune_refs=prune_refs)
             except LedgerError as exc:
                 rows.append(dict(repo=os.path.basename(target), folder="(repository)", path=target,
                                  branch=None, action="skip", outcome="skip", reason=str(exc)))
-            else:
-                rows += sweep_repo(cfg, target, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines, items, cache,
-                                   prune_refs=prune_refs)
             if not dry_run:  # a crash in a later repo must not lose the wip/ branches already made
                 write_outputs(cfg, rows, "in progress")
     except Exception as exc:

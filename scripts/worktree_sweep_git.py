@@ -161,7 +161,7 @@ def last_activity(path, rels):
         raise GitFailed(f"git log -g timed out: {err}")
     reflog = float(ct) if ct.isdigit() else 0.0
     try:
-        created = os.stat(path).st_ctime  # creation time on Windows
+        created = os.stat(path).st_ctime  # creation on Windows; elsewhere the last change, which only delays
     except OSError:
         created = 0.0
     return max(reflog, created, newest_mtime(path, rels))

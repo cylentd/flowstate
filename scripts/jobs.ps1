@@ -99,7 +99,8 @@ $Jobs = @(
         # the C drive. Hourly, it removes clean worktrees idle 6 h and snapshots dirty ones idle 24 h
         # to wip/<folder> first; ledger items, running processes and unknown ignored files keep one.
         # Hidden for the same reason as devserver. Retry is safe: a re-run finds the work already done.
-        Name = "worktree-sweep"; Owner = "agent-config"; Group = "This machine"
+        # Mac: launchd_jobs.py also registers it on macOS, from Name, Arguments and EveryMinutes.
+        Name = "worktree-sweep"; Owner = "agent-config"; Group = "This machine"; Mac = $true
         Script = "python"; Arguments = "`"$JobsRepo\scripts\worktree_sweep.py`""; WorkDir = $JobsRepo
         EveryMinutes = 60; Hidden = $true  # magic-ok: hourly; the idle thresholds are 6 h and 24 h
         Log = "$JobsHome\.agent-jobs\worktree-sweep.log"; MaxLogAgeHours = 3; Retry = $true  # magic-ok: three missed hourly runs

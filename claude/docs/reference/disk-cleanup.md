@@ -32,6 +32,8 @@ Follow this order:
 
 ## Worktrees and temp files
 
+The hourly `worktree-sweep` job already removes finished worktrees on Windows and macOS under its own rules ([scheduled jobs](scheduled-jobs.md)). Read `~/.agent-jobs/worktree-sweep.json` for what it kept and why. The steps below are for a manual cleanup.
+
 - **Worktrees:** remove with `git worktree remove`, without `--force`. First check that there are no uncommitted, untracked or ignored files, that the commit is on a branch in the main repo, that no Git operation is in progress, and that no running thread or open ledger item uses it. Save a list of folder, branch and commit.
 - **Temp:** clear only folders at least 3 days old that no process uses. Check every clone inside for commits or edits that exist nowhere else.
 - **Package caches:** use `npm cache clean --force` and `python -m pip cache purge` when no install is running.
