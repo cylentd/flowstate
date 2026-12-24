@@ -737,7 +737,7 @@ def test_load_that_stays_locked_exits_1_with_one_line_error(tmp_path, monkeypatc
     assert "Traceback" not in err
 
 
-# --- questions: one question lives once in the ledger, first answer wins ---
+# --- questions: one question lives once in the ledger; a repeated answer changes nothing ---
 
 
 def _ask(tmp_path, item_id, question):
@@ -776,13 +776,13 @@ def test_second_answer_exits_3_names_the_first_and_changes_nothing(tmp_path):
     _ask(tmp_path, 1, "ship it?")
     _answer(tmp_path, 1, "yes", "discord")
     first = _items(tmp_path)[0]
-    r = _answer(tmp_path, 1, "no", "terminal")
+    r = _answer(tmp_path, 1, "yes", "terminal")
     assert r.returncode == 3
     assert r.stdout.strip() == f"already answered via discord at {first['answered_at']}: yes"
     assert _items(tmp_path)[0] == first
 
 
-def test_two_processes_answering_at_once_exactly_one_wins(tmp_path):
+def _answer_at_once(tmp_path, *answers):
     _add(tmp_path, "r", "t")
     _ask(tmp_path, 1, "ship it?")
     procs = [
@@ -790,14 +790,30 @@ def test_two_processes_answering_at_once_exactly_one_wins(tmp_path):
             [sys.executable, str(SCRIPT), "answer", "1", "--text", text, "--via", via],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=_env(tmp_path),
         )
-        for text, via in (("from terminal", "terminal"), ("from discord", "discord"))
+        for text, via in answers
     ]
     outs = [p.communicate() for p in procs]
-    assert sorted(p.returncode for p in procs) == [0, 3], outs
-    winner = next(i for i, p in enumerate(procs) if p.returncode == 0)
+    return [p.returncode for p in procs], outs
+
+
+def test_two_processes_giving_different_answers_at_once_keep_both(tmp_path):
+    answers = (("from terminal", "terminal"), ("from discord", "discord"))
+    codes, outs = _answer_at_once(tmp_path, *answers)
+    assert codes == [0, 0], outs
     item = _items(tmp_path)[0]
-    assert item["answer"] == ("from terminal", "from discord")[winner]
+    [earlier] = item["earlier_answers"]
+    stored = [(row["answer"], row["answered_via"]) for row in (item, earlier)]
+    assert sorted(stored) == sorted(answers)
+
+
+def test_two_processes_answering_at_once_exactly_one_wins(tmp_path):
+    codes, outs = _answer_at_once(tmp_path, ("yes", "terminal"), ("yes", "discord"))
+    assert sorted(codes) == [0, 3], outs
+    winner = codes.index(0)
+    item = _items(tmp_path)[0]
+    assert item["answer"] == "yes"
     assert item["answered_via"] == ("terminal", "discord")[winner]
+    assert "earlier_answers" not in item
     loser_out = outs[1 - winner][0].strip()
     assert loser_out.startswith(f"already answered via {item['answered_via']} at ")
     assert loser_out.endswith(f": {item['answer']}")

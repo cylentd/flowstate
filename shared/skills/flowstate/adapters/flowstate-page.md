@@ -2,7 +2,7 @@
 
 Use this adapter when `~/.flowstate/config.json` sets `looks_url`. Otherwise the Orchestrator runs `questions`, asks the user in its thread, and records each reply with `answer ID --via orchestrator`.
 
-The Flowstate page shows open questions, captures and Lead status. It records replies with `--via page`. The first answer wins.
+The Flowstate page shows open questions, captures and Lead status. It records replies with `--via page`. The first answer wins, except as under [Second answer](#second-answer).
 
 Ledger commands below are subcommands of `python <flowstate>/scripts/flowstate.py`.
 
@@ -36,4 +36,4 @@ The page records answers to questions only. It never carries a land yes or a rea
 
 ## Second answer
 
-`answer` exits 3 when the item is already answered. The earlier answer stands. The Orchestrator tells the user in one line that a second answer arrived and was not used.
+`answer` and `relay-owner` exit 3 when the item is already answered: the earlier answer stands, and the Orchestrator tells the user in one line that a second answer arrived and was not used. The exception is a new direct answer from the user on an open item (`relay-owner`, or `answer --via terminal|discord` from their own session). It replaces the stored one, which stays in `earlier_answers`, and the live Lead and the Orchestrator each get the answer notice. An `owner-hard-gate` answer that was not an approval never becomes one this way: ask again.

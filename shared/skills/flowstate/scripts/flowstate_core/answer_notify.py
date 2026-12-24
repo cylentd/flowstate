@@ -28,20 +28,30 @@ def live_lead(data, scope):
     return None if token in (data.get("settled") or {}) else token
 
 
-def notify_coordinator(data, item):
-    """Send the answer notice to the scope's Coordinator. Returns a warning line, or None when sent or skipped."""
+def notify_coordinator(data, item, replaced=False):
+    """Send the answer notice to the scope's Coordinator, and to its Lead when the answer `replaced` one the
+    Lead may be acting on (#2203). Returns warning lines, or None when sent or skipped."""
     if item.get("answered_via") in OWN_ANSWERS:
         return None
     scope = canon(data, item["repo"])
-    if item.get("answered_via") == "page" and not live_lead(data, scope):
+    lead = live_lead(data, scope)
+    if item.get("answered_via") == "page" and not lead:
         return f"warning: no live Lead for {scope}. Answer to #{item['id']} recorded."
-    recipient = coordinator_for(data, scope) or launch_coordinator(data, scope)
-    if not recipient:
-        return f"warning: no Orchestrator to notify of the answer to #{item['id']}"
-    status, detail = send_handoff(recipient.removeprefix("t3:"), notice(item))
-    if status == "sent":
-        return None
-    return f"warning: Orchestrator not notified of the answer to #{item['id']} ({status}): {detail}"
+    recipients, warnings = {}, []  # keyed by thread, so one holding both roles is told once
+    if replaced:
+        if str(lead).startswith("t3:"):
+            recipients[lead] = "Lead"
+        else:
+            warnings.append(f"warning: no live Lead thread to notify of the answer to #{item['id']}")
+    if orchestrator := coordinator_for(data, scope) or launch_coordinator(data, scope):
+        recipients.setdefault(orchestrator, "Orchestrator")
+    else:
+        warnings.append(f"warning: no Orchestrator to notify of the answer to #{item['id']}")
+    for token, name in recipients.items():
+        status, detail = send_handoff(token.removeprefix("t3:"), notice(item))
+        if status != "sent":
+            warnings.append(f"warning: {name} not notified of the answer to #{item['id']} ({status}): {detail}")
+    return "\n".join(warnings) or None
 
 
 def moment(text):
