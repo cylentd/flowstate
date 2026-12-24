@@ -38,6 +38,7 @@
     "agentic-foundation": {"paths": ["shared/skills/agentic-foundation/"],
                            "suites": ["shared/skills/agentic-foundation/*test_*"]},
     "skill-review": {"paths": ["shared/skills/skill-review/"], "suites": ["shared/skills/skill-review/*test_*"]},
+    "launch-game": {"paths": ["shared/skills/launch-game/"], "suites": ["shared/skills/launch-game/*test_*"]},
     "review-panel": {"paths": ["shared/skills/review-panel/"], "suites": ["shared/skills/review-panel/*test_*"]},
     "writing-hygiene": {"paths": ["shared/skills/writing-hygiene/"], "suites": ["shared/skills/writing-hygiene/*test_*"]},
     "flowstate": {"paths": ["shared/skills/flowstate/"],

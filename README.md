@@ -51,7 +51,7 @@ flowstate is one public repo. Nothing personal, private or machine-specific goes
 
 | Where | What it holds |
 |---|---|
-| `~/.flowstate/config.json` | Per-machine settings. Keys the repo reads: `store` (ledger location: `repo`, an absolute path or a `~/` path), `link_url` and `looks_url` (the Looks page base; `link_url` wins), `routing_doc` and `budget_doc` (doc pointers the Flowstate skill installer writes), and `install.allJobs` (`true` installs every scheduled job). The root `install.py` creates the file when it is missing and keeps it on later runs. |
+| `~/.flowstate/config.json` | Per-machine settings. Keys the repo reads: `store` (ledger location: `repo`, an absolute path or a `~/` path), `link_url` and `looks_url` (the Looks page base; `link_url` wins), `routing_doc` and `budget_doc` (doc pointers the Flowstate skill installer writes), `install.allJobs` (`true` installs every scheduled job), and `launch` (`domain`, `vercel_team`, `cloudflare_zone` and `showcase` for the `launch-game` skill). The root `install.py` creates the file when it is missing and keeps it on later runs. |
 | `~/.flowstate/overrides/` | Your private or custom files: extra agents, skills, references, scripts or hooks. Create the folder yourself. |
 | `~/.flowstate/lint-names.txt` | Optional, one name per line. See the name lint below. |
 
