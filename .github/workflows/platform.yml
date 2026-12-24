@@ -3,8 +3,9 @@ name: Platform
 on:
   pull_request:
   pull_request_target:
-  push:
-    branches: [main]
+  # Nightly, not on every push to main: one Mac runs these jobs and the PR checks one at a time.
+  schedule:
+    - cron: "0 10 * * *"
   workflow_dispatch:
 
 permissions:
@@ -78,13 +79,13 @@ jobs:
 
   platform:
     name: Platform (${{ matrix.os }})
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, "${{ matrix.os }}"]
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [Windows, macOS, Linux]
+        os: [macOS]  # Add Windows or Linux once a self-hosted runner for it is registered.
 
     steps:
       - uses: actions/checkout@v4
