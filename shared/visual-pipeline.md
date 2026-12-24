@@ -38,7 +38,7 @@ Step 1 is skipped when the brief already names the files. Step 4 runs every roun
 
 Every new player-facing feature, UI surface, or minigame flows through 5 explicit stages (Owner, 2026-12-14, #1687). Small bug fixes, refactors, and pure data work skip Stages 2–4.
 
-1. **Game Loop & Feel Brief** (Design): core loop, controls, and what makes it fun/tactile.
+1. **Game Loop & Feel Brief** (Design): core loop, controls, and what makes it fun/tactile. For a new game or minigame, fill in `~/.agents/references/domains/game-brief.md`.
 2. **Visual Keyframe / Comp** (Art Director / Designer): 1–2 concrete target images (desktop + phone), **approved before gameplay/UI code**.
 3. **Playable Prototype** (Gameplay Engineer): real physics, controls, and loop on a live preview URL so it can be played and felt.
 4. **Art & Juice Pass** (Art/2D/3D Specialist): match the approved keyframe, then earn an independent **Opus `taste-reviewer` PASS** inspecting actual PNGs. **Self-graded `GATE.md` L7 passes are banned.**
