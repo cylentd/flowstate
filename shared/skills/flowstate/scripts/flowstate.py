@@ -412,7 +412,7 @@ def build_parser(batch_state=None):
     lead_rotation.register(sub, locked, load, save)
     coordinator_rotation.register(sub, locked, load, save)
     worker_routing.register(sub, locked, load, save)
-    worker_fleet.register(sub)
+    worker_fleet.register(sub, load)
     fable_grant.register(sub, locked, load, save, now, find_item)
     register_receipts(sub, locked, load, save)
     register_delivery(sub, locked, load, save)

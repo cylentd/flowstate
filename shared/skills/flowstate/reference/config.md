@@ -59,7 +59,19 @@ A recorded `attempt-fallback` switch can authorize one new attempt for the same 
 
 `worktree_holds` (`ledger` or `t3-threads`, default `ledger`) names what keeps a worktree from the hourly sweep. Use `t3-threads` on a worker whose ledger is on another machine. The sweep then keeps worktrees with an open, pinned or recently active T3 thread. It stops without changes if it cannot read the T3 state.
 
-`worker_environments` (array, optional) in `~/.flowstate/config.json` declares a pool of linked remote T3 environments (`id`, optional `label`, `os`, `arch`, `cap`, `priority`, `enabled`, `roles`, and `tags`) for multi-system delegation. Run `flowstate.py worker-hosts` to inspect pool capacity or `flowstate.py select-worker-host` to deterministically pick the least-loaded healthy host (requiring every dimension of `machine.pressure` to be `"none"` and active threads below `cap`). Legacy single-host `worker_environment_id` (string) and `worker_environment_cap` (integer) remain supported and normalize automatically into the pool. For SSH land-suite offload (`~/.flowstate/remote-tests.json`), set `"hosts"` to an ordered array of SSH targets (or comma-separated `LAND_REMOTE_HOST`) for automatic failover on SSH transport errors. See [T3 workers](../adapters/t3-workers.md).
+`worker_environments` (array, optional) in `~/.flowstate/config.json` lists the machines that run workers, the ledger's own included. Each entry has an `id` (its T3 environment ID, which no other entry may repeat) and optional `label`, `os`, `arch`, `cap`, `priority`, `enabled`, `roles`, `tags`, `local` and `min_memory_gb`:
+
+- `local` (true or false, default false) is true for the ledger's own machine. Only one entry may set it to true.
+- `cap` is the most workers the machine runs at once, across all projects. `attempt-start` and `attempt-remote-assign` exit 2 when the target machine is at its cap, and `attempt-start` checks that before it reads the brief. An attempt holds its slot until it is delivered or closed, for at most `SLOT_HOLD_HOURS` (4). A start without `--remote-environment` takes a slot on the `local` machine, and `attempt-remote-assign` then moves it. A machine without an entry has no limit.
+- `min_memory_gb` (a number of at least 0, default 0) is the available memory a machine needs before `select-worker-host` sends it another worker, in the unit `t3_environment_read` reports.
+
+An entry that breaks one of these rules, or whose `cap` is not a positive integer, is a config error that names the key. `attempt-start` reads every entry, so one bad entry, even for another machine, makes every start exit 2 until it is fixed.
+
+Run `flowstate.py worker-hosts` to see each machine's held slots and why it would be skipped. Run `flowstate.py select-worker-host` to pick the least-loaded machine with room: the lowest `priority` number, then the smallest share of its slots held, then the lowest CPU, then the most available memory, then the earliest entry in the list. It skips a machine at 90% CPU or more (`MAX_HOST_CPU_PERCENT`), or with any dimension of `machine.pressure` other than `"none"`. It prints `local` for the ledger's own machine. When no machine qualifies, it prints `queue` if the pool has a `local` entry; a pool of remote machines only falls back to `local`.
+
+The legacy single-host keys `worker_environment_id` (string) and `worker_environment_cap` (integer) remain supported and add one remote machine to the pool. Its cap is enforced like any other, and it is the default for entries without a `cap`. If the pool already lists that machine, the pool entry wins.
+
+For SSH land-suite offload (`~/.flowstate/remote-tests.json`), set `"hosts"` to an ordered array of SSH targets (or comma-separated `LAND_REMOTE_HOST`) for automatic failover on SSH transport errors. See [T3 workers](../adapters/t3-workers.md).
 
 In a repository's `flowstate.json`, each entry under `scopes.<key>` may set an optional `persona` object with `name` (string) to show a display label alongside `<key>` in `flowstate greet` briefs (`<key> (<name>)`). Omitting `persona` falls back to `<key>`.
 

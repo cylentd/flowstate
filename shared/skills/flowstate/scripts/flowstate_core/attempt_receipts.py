@@ -158,6 +158,8 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
     for attempt, prior in rows.items():
         if prior['outcome'] == 'open' and logical_stage(prior) == slot:
             raise Fail(f'logical attempt already open: {attempt}; verify and close before retry', 2)
+    from . import worker_fleet  # worker_fleet imports this module
+    worker_fleet.require_slot(rows, remote_env)
     brief = brief_lint.require(args.brief, args.attempt, rows, kind, row['expected']['revision'],
                                date.fromisoformat(row['started'][:len('YYYY-MM-DD')]))
     if ledger is not None or fable_grant.is_fable(row['model']):

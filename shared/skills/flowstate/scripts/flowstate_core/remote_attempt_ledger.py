@@ -9,7 +9,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from . import attempt_shortcuts, remote_attempt
+from . import attempt_shortcuts, remote_attempt, worker_fleet
 from .attempt_receipts import BASELINE_FIELD, expiry_due, now, started_at
 from .conductor_registry import Fail
 from .constants import ATTEMPT_EXPIRY_HOURS, REMOTE_CORRELATION_BYTES
@@ -36,6 +36,7 @@ def assign(rows, attempt, environment):
         raise Fail('attempt already assigned or checked in', 2)
     if not environment.strip():
         raise Fail('--environment is empty', 2)
+    worker_fleet.require_slot({key: other for key, other in rows.items() if key != attempt}, environment)
     expected = row['expected']
     expires = started_at(row) + timedelta(hours=ATTEMPT_EXPIRY_HOURS)
     assignment = dict(version=remote_attempt.VERSION, attempt=attempt, scope=expected['scope'],

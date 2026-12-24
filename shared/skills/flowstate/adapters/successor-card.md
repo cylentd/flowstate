@@ -36,7 +36,7 @@ An item with a `pair` waits until the paired item is `landed`. A landed test the
 
 ## Dispatch (full: t3-workers.md)
 
-1. Run `routing-status`, then the dispatch preflight. `add` the item. Write the brief (with its `Impact & Test Plan:` block) and run `attempt-start` in the same turn.
+1. Run `routing-status`, choose the machine with `select-worker-host` (steps in t3-workers.md), then run the dispatch preflight. `add` the item. Write the brief (with its `Impact & Test Plan:` block) and run `attempt-start` in the same turn.
 2. `delegate_task` with `isolation: "worktree"`, `mode: "async"`, an explicit provider and model, Medium effort.
 3. The brief names the role file, done condition, review gates, branch name, `attempt-deliver` and the no-nesting rule. Never the text `/lead`.
 4. Never poll a worker. Settle finished children.
