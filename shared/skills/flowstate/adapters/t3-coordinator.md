@@ -86,6 +86,8 @@ A message through `t3_thread_send` or `SendMessage` is a work request, never the
 
 ## Launching a Lead
 
+A work stream is one key with work to deliver. Launch Leads only when two or more streams have work. With one stream and no live Lead for it, deliver it yourself with workers: follow the [Lead playbook](../../lead/SKILL.md) and do not run `hello`, which refuses an Orchestrator. A live Lead keeps its stream. If the key is registered, bind it with `orchestrator --session "<name> t3:<this thread>" --repo K`. A key that was never registered cannot be bound, so [`landing-authority`](../../lead/reference/adapters/landing-authority.md) refuses its staging and release steps to you: launch a Lead for a stream that needs them.
+
 Launch only when the key has no live Lead, or the user retired its owner (then pass `--replace`; never otherwise).
 
 1. `t3_thread_launch`: pass `projectId` of the T3 project for the scope's repo (match `t3_project_list` to the key's `path` in `who --json`); omitting it inherits this thread's project and the Lead cannot build. Omit it only when the key's project is this thread's. Use the explicit provider, model and effort from [Flowstate Lead launches](../../../model-routing.md#flowstate-lead-launches). For a Claude Lead set `modelSelection.instanceId` to `claudeLead` (trimmed tool set, -19% first turn). Title it `Lead · <key> #<n+1>`; when the key's scope declares `persona.name` in `flowstate.json`, use that name in place of `<key>` (a Lead's own rotation note does the same). Read `n` from the key's `lead` in `who --json --all`. Use `#1` when the key has no registration. The launch returns the new thread id.
