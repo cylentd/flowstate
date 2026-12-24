@@ -44,7 +44,9 @@ Before starting that reviewer, apply the [Lead self-check and evidence precheck]
 
 ## Delegated taste-reviewer
 
-Non-Claude Leads (Codex, Gemini) run `taste-reviewer` via `delegate_task` with `role: "review"`, `target: {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "medium"}}`, `Role: taste-reviewer` on its own line in `task`, and instructions to follow `~/.claude/agents/taste-reviewer.md` and run `taste-record`.
+Non-Claude Leads (Codex, Gemini) run `taste-reviewer` via `delegate_task` with `role: "review"`, `target: {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "medium"}}`, `Role: taste-reviewer` on its own line in `task`, and instructions to follow `~/.claude/agents/taste-reviewer.md` and run `taste-record`. Claude Leads run the native `taste-reviewer` agent.
+
+Run the reviewer on the machine that holds the item's ledger. Its permit and receipt are per machine (`~/.flowstate/taste-ledger.jsonl`), so one recorded on a remote worker host does not count. For a look built on a remote host, first copy the captures into one folder on the ledger's machine. Delegate without `environmentId`, pass those paths, the round and `--item ID`, then run `ask` with the same captures.
 
 ## Waiting and stalls (replaces Lead section 6's stall check)
 
