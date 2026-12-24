@@ -33,23 +33,19 @@ def test_shell_launchers_are_executable_in_git(launcher):
     assert entry.stdout.startswith("100755 ")
 
 
-def test_every_platform_workflow_job_uses_self_hosted_runners_only():
-    workflow = _load_workflow()
-    jobs = workflow["jobs"]
-    assert jobs
-    for name, job in jobs.items():
-        runs_on = job["runs-on"]
-        labels = [runs_on] if isinstance(runs_on, str) else list(runs_on)
-        assert "self-hosted" in labels, f"job {name} must target a self-hosted runner: {runs_on!r}"
-        for hosted in ("ubuntu-", "windows-", "macos-"):
-            assert not any(str(label).lower().startswith(hosted) for label in labels), (
-                f"job {name} must not use paid GitHub-hosted runner: {runs_on!r}"
-            )
+def test_only_pr_checks_use_a_github_hosted_runner():
+    jobs = _load_workflow()["jobs"]
+    hosted = {name: job["runs-on"] for name, job in jobs.items() if "self-hosted" not in job["runs-on"]}
+    assert hosted == {"pr": "ubuntu-latest"}
 
 
-def test_pr_job_targets_mac_mini_self_hosted_runner_only():
+def test_pr_job_keeps_the_check_name_branch_protection_requires():
+    assert _load_workflow()["jobs"]["pr"]["name"] == "PR Scoped Checks (macOS)"
+
+
+def test_pr_job_runs_once_on_a_github_hosted_linux_runner():
     pr_job = _load_workflow()["jobs"]["pr"]
-    assert pr_job["runs-on"] == ["self-hosted", "macOS", "ARM64", "mac-mini"]
+    assert pr_job["runs-on"] == "ubuntu-latest"
     assert "strategy" not in pr_job
     assert pr_job["if"] == (
         "github.event_name == 'pull_request' && "
@@ -100,11 +96,17 @@ def test_a_successful_exit_without_a_remote_update_is_a_failed_land():
 
 
 def test_self_hosted_dependencies_use_a_job_virtual_environment():
-    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/platform.yml").read_text()
-    assert "actions/setup-python" not in workflow
-    assert "actions/setup-node" not in workflow
-    assert "-m venv" in workflow
-    assert "--with-deps" not in workflow
+    job = yaml.safe_dump(_load_workflow()["jobs"]["platform"], width=10_000)
+    assert "actions/setup-python" not in job
+    assert "actions/setup-node" not in job
+    assert "-m venv" in job
+    assert "--with-deps" not in job
+
+
+def test_pr_job_installs_the_python_and_node_its_version_check_accepts():
+    steps = _load_workflow()["jobs"]["pr"]["steps"]
+    versions = {step["uses"].split("@")[0]: step["with"] for step in steps if "/setup-" in step.get("uses", "")}
+    assert versions == {"actions/setup-python": {"python-version": "3.13"}, "actions/setup-node": {"node-version": 24}}
 
 
 def test_platform_job_clears_reports_left_by_a_cancelled_run_before_checking():

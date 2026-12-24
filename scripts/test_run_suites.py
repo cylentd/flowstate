@@ -49,6 +49,14 @@ def test_unreadable_marker_cannot_change_the_exit_status(monkeypatch, tmp_path):
     assert run_suites.main(["--full", "--completion-file", str(tmp_path / "completed")]) == 0
 
 
+def test_suites_run_without_background_git_maintenance_and_keep_the_callers_git_settings(monkeypatch):
+    for name, value in {"COUNT": "1", "KEY_0": "user.name", "VALUE_0": "caller"}.items():
+        monkeypatch.setenv(f"GIT_CONFIG_{name}", value)
+    show = [run_suites.run_child(["git", "config", "--get", key]).stdout.strip()
+            for key in ("maintenance.auto", "user.name")]
+    assert show == ["false", "caller"]
+
+
 @pytest.mark.parametrize("source", ["def test_x():\n    assert False\n",
                                     "class TestX:\n    def test_x(self):\n        assert False\n"],
                          ids=["function", "class"])
