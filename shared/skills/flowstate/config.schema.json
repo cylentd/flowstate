@@ -32,7 +32,7 @@
         "worker_environment_cap": { "type": "integer", "minimum": 1 },
         "worker_environments": {
           "type": "array",
-          "description": "Linked remote T3 worker systems eligible for platform-agnostic or capability-matched delegation.",
+          "description": "Machines that run workers, each a T3 environment: the ledger's own and any linked ones.",
           "items": { "$ref": "#/$defs/worker_environment" }
         },
         "budget_doc": { "type": "string" },
@@ -88,11 +88,31 @@
       "additionalProperties": false,
       "required": ["id"],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "T3 environment ID. No other entry may repeat it."
+        },
         "label": { "type": "string" },
         "os": { "type": "string" },
         "arch": { "type": "string" },
-        "cap": { "type": "integer", "minimum": 1, "default": 8 },
+        "local": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for the machine that holds the ledger. Only one entry may set it."
+        },
+        "cap": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 8,
+          "description": "Most workers at once, across all projects. attempt-start refuses the next one."
+        },
+        "min_memory_gb": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Available memory this machine needs before select-worker-host sends it another worker."
+        },
         "priority": { "type": "integer", "default": 0 },
         "enabled": { "type": "boolean", "default": true },
         "roles": { "type": "array", "items": { "type": "string" } },
