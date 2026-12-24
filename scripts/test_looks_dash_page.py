@@ -131,6 +131,7 @@ def test_picking_a_scope_shows_its_work_only(opened):
 def test_a_nested_pick_keeps_its_goal_and_reaches_its_lead_and_back(opened):
     from playwright.sync_api import expect
     page = opened()
+    expect(page.locator("#refresh")).to_have_text("Refresh")  # the first live feed resets the picked item
     page.locator("#toggle-g1").click()
     page.locator("#item-2").click()
     page.locator("#lead-2").click()
@@ -229,6 +230,7 @@ def test_each_view_fits_with_full_size_targets(opened, viewport, view):
 def test_resizing_across_the_breakpoint_rerenders_without_a_reload(opened):
     from playwright.sync_api import expect
     page = opened()
+    expect(page.locator("#refresh")).to_have_text("Refresh")  # a finished refresh closes the goal pop-up
     expect(page.locator("#toggle-g1")).to_have_attribute("aria-haspopup", "dialog")
     page.evaluate("window.kept = 1")
     page.set_viewport_size(PHONE)
@@ -245,6 +247,7 @@ def test_switching_views_adds_no_second_listener(opened):
     page = opened()
     for target in ("#nav-status", "#nav-questions", "#view-dashboard"):
         page.locator(target).click()
+    expect(page.locator("#refresh")).to_have_text("Refresh")  # a finished refresh closes the goal pop-up
     page.locator("#toggle-g1").click()
     expect(page.locator("#goal-modal")).to_be_visible()
     page.keyboard.press("Escape")
@@ -268,6 +271,7 @@ def test_a_selected_goal_with_no_children_renders_on_desktop(opened):
     bodies["snapshot"]["items"].append(item(9, "blocked", bodies["snapshot"]["at"] - 60, kind="goal"))
     page = opened(bodies=bodies)
     page.on("pageerror", lambda error: errors.append(str(error)))
+    expect(page.locator("#refresh")).to_have_text("Refresh")  # the first live feed resets the picked item
     page.locator("#issue-9").click()
     expect(page.locator("#selected-9")).to_contain_text("#9 \u00b7 Blocked \u00b7 flowstate")
     assert errors == []
