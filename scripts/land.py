@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,49 @@ TIMING_SCRIPTS = REPO / "shared/skills/testing/scripts"
 TIMER = TIMING_SCRIPTS / "land_run.py"
 OFF_VALUES = {"off", "0", "false", "no"}  # The existing LOADGATE fallback spellings.
 INTERRUPTED = 130  # magic-ok: conventional shell status for SIGINT.
+CI_PYTHON = (3, 13)  # The python-version in .github/workflows/platform.yml. test_land_python.py compares them.
+CI_PYTHON_NAME = ".".join(map(str, CI_PYTHON))
+CI_LAUNCHERS = ([f"python{CI_PYTHON_NAME}"], ["py", f"-{CI_PYTHON_NAME}"])
+
+
+def find_ci_python(launchers=CI_LAUNCHERS):
+    """Return the path of an installed CI Python that can run the tests, or None."""
+    for name, *options in launchers:
+        # Windows does not add .exe to a name like python3.13, so start the resolved path.
+        path = shutil.which(name)
+        if path is None:
+            continue
+        try:
+            probe = subprocess.run([path, *options, "-c", "import pytest, sys, xdist; print(sys.executable)"],
+                                   capture_output=True, text=True)
+        except OSError:  # Installed but broken. Try the next one.
+            continue
+        if probe.returncode == 0:
+            return probe.stdout.strip()
+    return None
+
+
+def switch_python(argv, version=sys.version_info[:2], find=find_ci_python):
+    """Rerun this script under CI's Python when `version` is older. None means carry on in this process."""
+    if version >= CI_PYTHON:
+        return None
+    current = ".".join(map(str, version))
+    python = find()
+    if python is None:
+        print(f"land: Python {CI_PYTHON_NAME} with pytest and pytest-xdist was not found. Continuing on {current}, "
+              "where some suites can fail", file=sys.stderr, flush=True)
+        return None
+    print(f"land: switching from Python {current} to {python}", file=sys.stderr, flush=True)
+    command = [python, str(Path(__file__).resolve()), *argv]
+    if os.name != "nt":
+        os.execv(python, command)
+    # Windows has no real exec: the caller would see this process exit while the land still ran.
+    process = subprocess.Popen(command)
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            continue  # Ctrl+C reaches the child too. Wait while it records the interrupted land.
 
 
 def fallback(args, env, stage):
@@ -235,4 +279,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    switched = switch_python(sys.argv[1:])
+    sys.exit(main() if switched is None else switched)
