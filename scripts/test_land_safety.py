@@ -82,6 +82,17 @@ def test_default_refuses_unknown_or_required_host_policy(github_fixture, actions
     assert git(origin, "branch", "--list", "task").stdout == ""
 
 
+@pytest.mark.parametrize(("host_state", "exit_code"), [("CLEAN", 0), ("BLOCKED", 2), ("BEHIND", 2)])
+def test_admin_exempt_protection_still_waits_for_a_clean_pr(github_fixture, host_state, exit_code):
+    origin, _, calls = github_fixture
+    calls.protection = {**STRICT_PROTECTION, "enforce_admins": {"enabled": False}}
+    calls.state = host_state
+    base = sha(origin, "main")
+
+    assert land_entry.main(["--yes"]) == exit_code
+    assert (sha(origin, "main") == base) is (exit_code == 2)
+
+
 @pytest.mark.parametrize(("bypass", "exit_code"), [({}, 1), ({"bypass_actors": []}, 0)])
 def test_strict_ruleset_requires_visible_empty_bypass_list(github_fixture, bypass, exit_code):
     _, _, calls = github_fixture
