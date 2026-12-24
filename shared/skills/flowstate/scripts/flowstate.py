@@ -145,7 +145,7 @@ def cmd_ask(args):
     with locked():
         data = load()
         item = find_item(data, args.id)
-        taste = taste_receipt.gate(captures, args.taste_exempt, item)
+        taste = taste_receipt.gate(captures, args.taste_exempt, item, data["items"])
         decision = owner_relay.ask_decision(data, item, args)
         landing_authority.bind_release_ask(data, item, decision)
         options = owner_relay.ask_options(decision, options)
