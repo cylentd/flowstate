@@ -33,9 +33,9 @@ def test_reduced_motion_uses_only_the_static_art(opened):
     expect(page.locator(".ribbon")).to_have_count(0)
     page.goto(page.url.replace("view=status", "view=dashboard"))
     expect(page.locator(".ribbon span")).to_be_visible()
-    assert page.locator(".ribbon span").evaluate("""async e=>{
+    assert page.evaluate("""async ()=>{ // finds the span here: a load redraws twice, and a replaced span has no style
         const image = new Image()
-        image.src = getComputedStyle(e).backgroundImage.slice(5,-2)
+        image.src = getComputedStyle(document.querySelector('.ribbon span')).backgroundImage.slice(5,-2)
         await image.decode()
         return image.naturalWidth > 0
     }""")
