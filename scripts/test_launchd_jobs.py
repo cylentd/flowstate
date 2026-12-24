@@ -133,7 +133,8 @@ def test_a_home_that_is_not_the_accounts_is_never_registered(mac, monkeypatch):
 
 def test_install_uses_launchd_on_macos(monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setattr(install_jobs.os, "name", "posix")
+    # Only install_jobs sees posix: a global os.name would make Path.home() unusable on Windows.
+    monkeypatch.setattr(install_jobs, "os", SimpleNamespace(name="posix"))
     monkeypatch.setattr(install_jobs.sys, "platform", "darwin")
     monkeypatch.setattr(launchd_jobs, "sync", lambda *a, **kw: seen.append(kw["check"]) or True)
     assert install_jobs.sync_jobs(Plan(), ROOT, check=True, all_jobs=False, isolated=False)
