@@ -281,8 +281,20 @@ def require_receipt_item(receipt, item_id):
         refuse(f"taste receipt must be recorded for item #{item_id}; re-run taste-record --item {item_id}")
 
 
-def gate(capture_paths, exempt, item=None):
-    """Return the `taste` value for an ask's item, or refuse. None when the ask has no captures."""
+def receipt_owner(receipt, item, items):
+    """The ledger item whose receipt this is: the asking item, or its direct parent (#2202). Refuses any other."""
+    if "parent" in item and receipt["item"] == item["parent"]:
+        parent = next((entry for entry in items if entry["id"] == item["parent"]), None)
+        if parent is not None:
+            return parent
+    require_receipt_item(receipt, item["id"])
+
+    return item
+
+
+def gate(capture_paths, exempt, item=None, items=()):
+    """Return the `taste` value for an ask's item, or refuse. None when the ask has no captures.
+    items: the ledger rows, so a child item can use its parent's receipt."""
     if exempt is not None and not exempt.strip():
         refuse("--taste-exempt needs a reason")
     if not capture_paths:
@@ -290,13 +302,12 @@ def gate(capture_paths, exempt, item=None):
     if exempt is not None:
         return {"exempt": exempt.strip()}
     receipt = verified_receipt(capture_paths)
-    if item is not None and "item" in receipt:
-        require_receipt_item(receipt, item["id"])
+    owner = receipt_owner(receipt, item, items) if item is not None and "item" in receipt else {}
     verdict, round_no = receipt["verdict"], receipt["round"]
-    history = (item or {}).get("taste_round_corrections") or []
-    if history and "item" in receipt:
+    history = owner.get("taste_round_corrections") or []
+    if history:
         correction = history[-1]
-        if correction["receipt"] == receipt and correction["round"] == item.get("taste_rounds"):
+        if correction["receipt"] == receipt and correction["round"] == owner.get("taste_rounds"):
             round_no = correction["round"]
     floor = MAX_TASTE_ITERATIONS + 1
     if verdict == "ITERATE" and round_no < floor:
