@@ -1,5 +1,7 @@
 # Game dev library and reference shelf
 
+Starting a new game or minigame? Fill in the [game design brief](game-brief.md) first.
+
 Character rigging, skin weights, VRM, spring physics and animation craft: [3d/README.md](3d/README.md).
 
 Verified: 2026-12-03. Keep simulation state and rules pure inside `core/` (deterministic step function over plain state) and keep rendering, audio, and input behind `adapters/`. Try Canvas 2D before WebGL for simple board or HUD games.

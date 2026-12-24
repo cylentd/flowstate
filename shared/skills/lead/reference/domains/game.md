@@ -44,4 +44,5 @@ An Epic whose check is "the user plays it and says yes" is a play gate. Write it
 Pass 1-2 matching shelf paths in a disposable worker's brief on demand; never inline full shelves into Lead prompts:
 
 - `~/.agents/references/domains/game-dev.md`
+- `~/.agents/references/domains/game-brief.md` (Stage 1 of a new game or minigame: fill it in with the owner before any build)
 - `~/.agents/references/domains/performance.md` (when profiling or frame-cost work applies)

@@ -130,7 +130,9 @@ def test_generate_includes_atomic_tests_section_from_baseline(tmp_path):
 def test_domain_references_installed_and_portable(tmp_path):
     assert af_install.main(["install", "--profile", "framework-only", "--target", str(tmp_path)]) == 0
     domains = sorted((tmp_path / ".agents/references/domains").glob("*.md"))
-    assert len(domains) == 10
+    source = PKG / "references" / "domains"
+    assert [p.name for p in domains] == sorted(p.name for p in source.glob("*.md"))
+    assert {"index.md", "game-brief.md"} <= {p.name for p in domains}
     forbidden = ("Github/", "Projects/", "ui-taste.md", "modern-css-motion.md", "agentic-testing-framework", "agent-config")
     bad = [(p.name, tok) for p in domains for tok in forbidden if tok in p.read_text(encoding="utf-8")]
     assert bad == []
