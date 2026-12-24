@@ -172,6 +172,11 @@ def child_env():
            if key not in (land_run.RUN_ENV, land_run.TIMER_ENV, evidence.REPORT_DIR, TELEMETRY_ENV)}
     # Model routing reads the Codex catalog at import: suites get none, so a new Astra cannot move expected ids.
     env["CODEX_HOME"] = str(ROOT / "scripts/no-codex-home")
+    # Git tidies a repository in the background after a commit. A test that copies the repository at that moment
+    # fails on a lock file that vanishes. Set by environment, so it holds when a test moves HOME.
+    index = int(env.get("GIT_CONFIG_COUNT") or 0)
+    env.update({"GIT_CONFIG_COUNT": str(index + 1), f"GIT_CONFIG_KEY_{index}": "maintenance.auto",
+                f"GIT_CONFIG_VALUE_{index}": "false"})
     return env
 
 
