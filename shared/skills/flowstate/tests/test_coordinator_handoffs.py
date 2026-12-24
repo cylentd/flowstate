@@ -215,6 +215,26 @@ def test_fresh_coordinator_registration_shows_no_warning(cli, capsys, command):
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.parametrize("variable, config, expected", [
+    ("from-env", {"t3_cli": "from-config"}, "from-env"),
+    (None, {"t3_cli": "from-config"}, "from-config"),
+    (None, {}, None),
+])
+def test_t3_cli_prefers_the_variable_then_the_user_config(monkeypatch, tmp_path, variable, config, expected):
+    monkeypatch.syspath_prepend(str(FLOWSTATE / "scripts"))
+    from flowstate_core import coordinator_handoffs
+
+    for name in ("HOME", "USERPROFILE", "T3CODE_HOME"):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.delenv("T3CODE_CLI_PATH", raising=False)
+    if variable:
+        monkeypatch.setenv("T3CODE_CLI_PATH", variable)
+    (tmp_path / ".flowstate").mkdir()
+    (tmp_path / ".flowstate" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+    assert coordinator_handoffs.t3_cli() == expected
+
+
 def test_t3_transport_queues_the_message_over_stdin(monkeypatch):
     monkeypatch.syspath_prepend(str(FLOWSTATE / "scripts"))
     from flowstate_core import coordinator_handoffs
