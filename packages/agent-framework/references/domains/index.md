@@ -10,7 +10,7 @@ Verified: 2026-12-03. Versions and bundle sizes are not pinned here; check the r
 | TDD | [tdd.md](tdd.md) | `claude/rules/tests.md`, `testing` |
 | Test strategy & layering | [test-strategy.md](test-strategy.md) | `testing`, `~/.agents/skills/testing/framework/strategy.md` |
 | UI / UX design | [ui-ux-design.md](ui-ux-design.md) | `impeccable`, `frontend-design`, `design-kit`, `unslop`, `shared/skills/lead/reference/domains/web-ui.md` |
-| Game dev | [game-dev.md](game-dev.md) | `shared/skills/lead/reference/domains/game.md` |
+| Game dev | [game-dev.md](game-dev.md); new game: [game-brief.md](game-brief.md) | `shared/skills/lead/reference/domains/game.md` |
 | 3D and animation craft (rigging, weights, VRM, springs, motion, camera, look) | [3d/README.md](3d/README.md) | Project repos link here for the general rule |
 | Statistical models | [statistical-models.md](statistical-models.md) | `shared/skills/lead/reference/domains/sim.md` |
 | Security | [security.md](security.md) | `build-right/references/security.md`, `shared/skills/lead/reference/domains/poller.md` |
