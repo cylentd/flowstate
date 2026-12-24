@@ -11,7 +11,8 @@
   "areas": {
     "platform-ci": {"paths": [".github/workflows/platform.yml", ".github/platform-requirements.txt",
                               "scripts/platform_check.py", "scripts/platform_ci/"],
-                    "suites": ["scripts/test_platform_ci.py", "scripts/test_suite_portability.py"]},
+                    "suites": ["scripts/test_platform_ci.py", "scripts/test_suite_portability.py",
+                               "scripts/test_land_python.py"]},
     "agents": {"paths": ["claude/agents/", "claude/rules/"], "suites": []},
     "docs": {"paths": ["claude/docs/", "TODO.md", "README.md", "shared/LESSONS.md"], "suites": []},
     "global-vision": {"paths": ["shared/VISION.md"],
