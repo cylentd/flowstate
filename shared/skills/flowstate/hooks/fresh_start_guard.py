@@ -4,7 +4,8 @@ A prompt sent after IDLE_MINUTES into a session whose context is over CONTEXT_LI
 probably a new task carrying the old one's context, and every turn re-reads all of it.
 The hook blocks that prompt once with a note saying /clear for a new task; sending again
 passes, however long after. The hold is keyed to the last reply's time, so it re-arms
-only after the session answers something. Conductor sessions (env CLAUDE_CONDUCTOR, or a T3 Code
+only after the session answers something. A prompt no person typed (UNATTENDED_MARKERS: another
+agent, a scheduled task, a wake) is never held, because nobody is there to resend it.Conductor sessions (env CLAUDE_CONDUCTOR, or a T3 Code
 thread the conductor ledger lists, its session holding t3:<thread id>) are never blocked: with no
 idle test, once per 25k of growth from CHECKPOINT_LIMIT, the hook adds a note to the turn telling
 the conductor to save state to the ledger and vision files. From CONTEXT_LIMIT (no running item
@@ -22,6 +23,7 @@ Test override: FRESH_START_STATE_DIR (where holds are recorded).
 import datetime as dt
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -59,6 +61,23 @@ RUNNING_STALE_HOURS = 24
 # thread 0.22M); a compaction restarts at about 85k, like a successor after startup. One
 # compaction only, so a summary is never summarised again. Test override: same env name.
 COMPACT_FIRST_KEYS = {k.strip() for k in os.environ.get("FLOWSTATE_COMPACT_FIRST", "demo-app").split(",")}
+
+# #2216: the hold warns a person once, who resends. A prompt no person typed has nobody to
+# resend it, so it is never held. Each pattern matches the start of the prompt only, so a person
+# quoting one later in their own text is still held. Texts taken from real transcripts, 2026-12-24.
+AGENT_SENT_MARKER = re.compile(r'\[T3 Code: the agent in T3 thread "[^"\n]+"(?: on linked environment '
+                               r'"[^"\n]+")? sent this message, not the user\.\]')
+T3_TOOLS_MARKER = re.compile(re.escape(
+    "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"))
+SCHEDULED_TASK_MARKER = re.compile(
+    r'\[T3 Code: scheduled task "[^"\n]+" sent this prompt, not the user typing in this chat\.\]')
+DELEGATE_WAKE_MARKER = re.compile(r"Delegated task node:delegated-task:\S+ ")
+PR_UPDATE_MARKER = re.compile(r"Update on pull request #\d+ \(\S+\), which T3 Code is watching for you:")
+PR_CLOSED_MARKER = re.compile(r"Pull request #\d+ \(\S+\) was [^\n]*so T3 Code stopped watching it\.")
+THREAD_ENDED_MARKER = re.compile(r"The thread you launched, \[[^\n]*\]\(t3-thread://\S+\), ended: ")
+TASK_NOTIFICATION_MARKER = re.compile(r"<task-notification>")
+UNATTENDED_MARKERS = (AGENT_SENT_MARKER, T3_TOOLS_MARKER, SCHEDULED_TASK_MARKER, DELEGATE_WAKE_MARKER,
+                      PR_UPDATE_MARKER, PR_CLOSED_MARKER, THREAD_ENDED_MARKER, TASK_NOTIFICATION_MARKER)
 
 
 def parse_ts(text):
@@ -102,6 +121,11 @@ def last_main_turn(transcript):
                    + (u.get("cache_read_input_tokens") or 0))
             last = (ctx, parse_ts(r["timestamp"]))
     return last
+
+
+def unattended(prompt):
+    """True when the prompt opens with a marker of a message no person typed."""
+    return any(marker.match(prompt) for marker in UNATTENDED_MARKERS)
 
 
 def state_file(session):
@@ -272,6 +296,8 @@ def decide(payload, now):
                               persona_name(data, repo))
         return ("context", note) if note else None
     idle = now - at
+    if unattended(str(payload.get("prompt") or "")):
+        return None
     if ctx < CONTEXT_LIMIT or idle < dt.timedelta(minutes=IDLE_MINUTES):
         return None
     marker = state_file(session)
