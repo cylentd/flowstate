@@ -107,15 +107,6 @@ def maintain_ledger(dry_run, archive_days=DEFAULT_LEDGER_ARCHIVE_DAYS):
     return json.loads(done.stdout)
 
 
-def process_commands():
-    if sys.platform == "win32":
-        return worktree_sweep.process_cmdlines()
-    try:
-        return output("ps", "-ax", "-o", "command=").splitlines()
-    except (OSError, subprocess.SubprocessError):
-        return None  # The sweep protects every worktree if process inspection fails.
-
-
 def maintain(repo, dry_run, report):
     def git(*args):
         return output("git", "-C", str(repo), *args)
@@ -125,7 +116,7 @@ def maintain(repo, dry_run, report):
     branches = candidates(git("for-each-ref", "--merged=" + BASE,
                               "--format=%(refname:strip=2)%00%(worktreepath)%(symref)", "refs/heads/"))
     result = worktree_sweep.sweep(worktree_sweep.Config.default(), repo=str(root),
-                                 dry_run=dry_run, cmdlines=process_commands, prune_refs=False)
+                                 dry_run=dry_run, prune_refs=False)
     report["sweep"] = result.summary
     if result.aborted:
         raise RuntimeError(result.summary)

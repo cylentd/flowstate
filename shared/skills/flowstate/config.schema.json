@@ -17,6 +17,11 @@
           "$comment": "This portable pattern checks candidate prefixes; Flowstate uses the current OS to check absoluteness.",
           "pattern": "^(repo$|~($|[/\\\\])|/|[A-Za-z]:[/\\\\]|\\\\[/\\\\])"
         },
+        "worktree_holds": {
+          "description": "What keeps a worktree from the hourly sweep: open ledger items, or open T3 threads on a worker whose ledger is on another machine.",
+          "enum": ["ledger", "t3-threads"],
+          "default": "ledger"
+        },
         "ask_age_hours": { "type": "number", "minimum": 0, "default": 4 },
         "looks_url": { "type": "string", "format": "uri" },
         "link_url": { "type": "string", "format": "uri" },

@@ -85,6 +85,7 @@ def test_isolated_home_never_touches_task_scheduler(windows):
 
 def test_no_task_scheduler_off_windows(monkeypatch):
     monkeypatch.setattr(install_jobs.os, "name", "posix")
+    monkeypatch.setattr(install_jobs.sys, "platform", "linux")
     runner = Runner()
     assert install_jobs.sync_jobs(Plan(), ROOT, check=False, all_jobs=False, isolated=False, run=runner)
     assert runner.calls == []
