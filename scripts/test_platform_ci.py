@@ -14,10 +14,23 @@ def _load_workflow():
 
 
 def test_platform_workflow_requires_a_self_hosted_runner_for_each_native_os():
-    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/platform.yml").read_text()
-    assert 'runs-on: [self-hosted, "${{ matrix.os }}"]' in workflow
-    assert "os: [Windows, macOS, Linux]" in workflow
-    assert "    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'\n" in workflow
+    platform = _load_workflow()["jobs"]["platform"]
+    assert platform["runs-on"] == ["self-hosted", "${{ matrix.os }}"]
+    assert platform["strategy"]["matrix"]["os"] == ["macOS"]
+    assert platform["if"] == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+
+
+def test_a_merge_to_main_does_not_queue_platform_jobs_ahead_of_pr_checks():
+    triggers = _load_workflow()[True]  # YAML 1.1 reads the bare key `on` as true.
+    assert "push" not in triggers
+    assert triggers["schedule"] == [{"cron": "0 10 * * *"}]
+
+
+@pytest.mark.parametrize("launcher", ["bin/claude-conductor", "bin/claude-lead"])
+def test_shell_launchers_are_executable_in_git(launcher):
+    root = Path(__file__).resolve().parents[1]
+    entry = subprocess.run(["git", "ls-files", "-s", launcher], cwd=root, capture_output=True, text=True, check=True)
+    assert entry.stdout.startswith("100755 ")
 
 
 def test_every_platform_workflow_job_uses_self_hosted_runners_only():
