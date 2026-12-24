@@ -72,8 +72,12 @@ foreach ($job in $Jobs) {
     $enabled = $registered -and $task.State -ne "Disabled"
     $pointsRight = $true
     if ($registered -and $owned) {
-        $pointsRight = @($task.Actions | Where-Object {
-            $_.Arguments -like "*$($job.Script)*" -and $_.Arguments -like "*run-job.ps1*" }).Count -gt 0
+        # A changed argument (such as a new safety flag) re-registers the task. Literal match, not -like.
+        # A job registers one action; an extra one could still run the old command.
+        $actions = @($task.Actions)
+        $pointsRight = $actions.Count -eq 1 -and @($actions | Where-Object {
+            $_.Arguments -like "*$($job.Script)*" -and $_.Arguments -like "*run-job.ps1*" -and
+            (-not $job.Arguments -or $_.Arguments.Contains($job.Arguments)) }).Count -eq 1
     }
     $drift = $null
     if ($registered -and $owned) { $drift = Get-JobTriggerDrift $job $task }

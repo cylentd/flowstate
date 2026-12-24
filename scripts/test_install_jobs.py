@@ -211,6 +211,31 @@ def test_preserved_task_reports_wrong_state_without_mutating(scheduler_script, m
     assert f"FIX job      paused job  {detail}" in result.stdout
 
 
+FLAGGED_JOB = """
+$JobsRepo = Split-Path $PSScriptRoot -Parent
+$Jobs = @(@{ Name = "flagged job"; Owner = "flowstate"; Script = "python"; Arguments = "wake.py --detect-only" })
+function Get-ScheduledTask($TaskName) {
+    $actions = $env:FLOWSTATE_TEST_TASK_ARGS -split ";" |
+        ForEach-Object { @{ Arguments = "run-job.ps1 python $_" } }
+    return @{ State = "Ready"; Actions = @($actions) }
+}
+function Get-JobTriggerDrift($job, $task) { }
+"""
+
+
+@pytest.mark.parametrize("arguments, code, line", [
+    ("wake.py", 1, "FIX job      flagged job"),
+    ("wake.py --detect-only", 0, "OK  job      flagged job"),
+    ("wake.py --detect-only;wake.py", 1, "FIX job      flagged job"),
+])
+def test_task_missing_a_declared_argument_is_reported(scheduler_script, monkeypatch, arguments, code, line):
+    scheduler_script.with_name("jobs.ps1").write_text(FLAGGED_JOB, encoding="utf-8")
+    monkeypatch.setenv("FLOWSTATE_TEST_TASK_ARGS", arguments)
+    result = run_scheduler(scheduler_script, monkeypatch, "Ready", "-Check")
+    assert result.returncode == code, result.stdout + result.stderr
+    assert line in result.stdout
+
+
 def test_missing_preserved_task_stops_repair_of_other_jobs(scheduler_script, monkeypatch):
     result = run_scheduler(scheduler_script, monkeypatch, "Missing", "-PreserveDisabledJobs", "unknown job")
     assert result.returncode == 1

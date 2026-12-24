@@ -185,3 +185,104 @@ def test_scheduled_log_records_missing_config_without_a_url(boundaries, monkeypa
     message = log.read_text(encoding="utf-8")
     assert ("coordinator_wake_url" in message, URL in message) == (True, False)
     boundaries.open.assert_not_called()
+
+
+@pytest.fixture
+def observe(boundaries, monkeypatch):
+    """Run the scheduled entry point in detect-only mode and return (exit code, log lines)."""
+    monkeypatch.setattr(wake.Path, "home", lambda: boundaries.home)
+    log = boundaries.home / "jobs" / "coordinator-idle-wake.log"
+    store = boundaries.home / "store"
+    store.mkdir()
+    (store / "ledger.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("FLOWSTATE_DIR", str(store))
+
+    def run(rows=ROWS):
+        boundaries.result.stdout = json.dumps(rows).encode()
+        code = wake.main(["--detect-only", "--log", str(log)])
+        return code, log.read_text(encoding="utf-8").splitlines()
+
+    return run
+
+
+def observations(lines):
+    return [line for line in lines if "ledger-observation" in line]
+
+
+def test_detect_only_never_sends_even_with_a_configured_webhook(observe, boundaries):
+    observe([*ROWS, STUCK])
+    assert (boundaries.open.call_count, boundaries.handlers) == (0, [])
+
+
+def test_detect_only_logs_a_repeated_observation_once_across_runs(observe):
+    observe([ROWS[2]])
+    _, lines = observe([{**ROWS[2], "minutes": 35}])
+    assert len(observations(lines)) == 1
+    assert "not a confirmed missed delivery" in observations(lines)[0]
+    assert "observations=1 new=0" in lines[-1]
+
+
+def test_detect_only_logs_a_different_attempt_as_new(observe):
+    observe([ROWS[2]])
+    _, lines = observe([{**ROWS[2], "attempt": "7-b"}])
+    assert len(observations(lines)) == 2
+
+
+def test_detect_only_empty_result_is_not_a_clearance(observe, boundaries):
+    boundaries.result.returncode = 0
+    code, lines = observe()
+    assert code == 0
+    assert "observations=0 (not a clearance)" in lines[-1]
+
+
+@pytest.mark.parametrize("exit_code", [1, 2, 7])
+def test_detect_only_failed_lookup_is_not_reported_as_zero(observe, boundaries, exit_code):
+    boundaries.result.returncode = exit_code
+    code, lines = observe()
+    assert code == 1
+    assert "lookup-unavailable" in lines[-1]
+    assert "observations=" not in lines[-1]
+
+
+def test_detect_only_missing_ledger_is_unavailable_not_zero(observe, boundaries):
+    (boundaries.home / "store" / "ledger.json").unlink()
+    boundaries.result.returncode = 0
+    code, lines = observe()
+    assert code == 1
+    assert "lookup-unavailable: ledger file not found" in lines[-1]
+
+
+def test_detect_only_invalid_rows_are_unavailable(observe):
+    code, lines = observe([{**ROWS[2], "stage": 1}])
+    assert code == 1
+    assert "lookup-unavailable" in lines[-1]
+
+
+def test_detect_only_forgets_a_key_after_the_retention_window(observe, monkeypatch):
+    stamps = iter(["2026-01-01T00:00:00+00:00", "2026-02-01T00:00:00+00:00"])
+    monkeypatch.setattr(wake, "utc_now", lambda: wake.datetime.fromisoformat(next(stamps)))
+    observe([ROWS[2]])
+    _, lines = observe([ROWS[2]])
+    assert len(observations(lines)) == 2
+
+
+def test_detect_only_log_is_bounded(observe, monkeypatch):
+    monkeypatch.setattr(wake, "MAX_LOG_LINES", 3)
+    observe([ROWS[1]])
+    _, lines = observe([ROWS[2]])
+    assert len(lines) == 3
+
+
+def test_unwritable_log_directory_does_not_stop_the_sending_check(boundaries, monkeypatch):
+    monkeypatch.setattr(wake.Path, "home", lambda: boundaries.home)
+    blocker = boundaries.home / "not-a-directory"
+    blocker.write_text("", encoding="utf-8")
+    code = wake.main(["--log", str(blocker / "wake.log")])
+    assert (code, boundaries.open.call_count) == (1, 1)
+
+
+def test_detect_only_without_a_log_is_refused(boundaries):
+    with pytest.raises(SystemExit) as refused:
+        wake.main(["--detect-only"])
+    assert refused.value.code == 2
+    boundaries.open.assert_not_called()

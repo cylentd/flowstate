@@ -89,10 +89,10 @@ $Jobs = @(
     },
     @{
         Name = "coordinator-idle-wake"; Owner = "agent-config"; Group = "This machine"
-        Script = "python"; Arguments = "`"$JobsRepo\scripts\coordinator_idle_wake.py`" --log `"$JobsHome\.agent-jobs\coordinator-idle-wake.log`""; WorkDir = $JobsRepo
+        Script = "python"; Arguments = "`"$JobsRepo\scripts\coordinator_idle_wake.py`" --log `"$JobsHome\.agent-jobs\coordinator-idle-wake.log`" --detect-only"; WorkDir = $JobsRepo
         EveryMinutes = 20; Hidden = $true  # magic-ok: Coordinator idle wake interval for #1606
         Log = "$JobsHome\.agent-jobs\coordinator-idle-wake.log"; MaxLogAgeHours = 1
-        Blurb = "Checks the Flowstate ledger for actionable rows and sends them to the Orchestrator in one POST."
+        Blurb = "Detection only: logs each new actionable Flowstate ledger row once. Sends nothing."
     },
     @{
         # Finished worktrees were never removed: on 2026-11-20 demo-app had 124 (~3 GB each) and filled

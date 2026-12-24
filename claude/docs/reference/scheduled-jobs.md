@@ -10,7 +10,11 @@ On both systems the sweep keeps a worktree the shared dev server serves, directl
 
 ## Orchestrator idle wake
 
-`coordinator-idle-wake` runs the installed Flowstate ledger's `idle-check --json` every 20 minutes. The job runs without a model. Exit 0 leaves the webhook untouched. Exit 6 sends one POST when the output contains a nonempty list of valid rows. The POST body is the JSON list from the ledger; its row kinds include `stuck` (a Lead stuck behind an unanswered ask).
+`coordinator-idle-wake` runs the installed Flowstate ledger's `idle-check --json` every 20 minutes. The job runs without a model.
+
+It is scheduled with `--detect-only` (pilot, flowstate #2183): it never reads the webhook setting and sends nothing. Each new row is written to `~/.agent-jobs/coordinator-idle-wake.log` once, labelled a ledger observation. It is not a confirmed missed delivery. `observations=0` is not a clearance, and `lookup-unavailable` means the check did not run. Seen rows are kept in `coordinator-idle-wake.seen.json` beside the log for 14 days after they were last seen. `register-jobs.ps1` re-registers a task whose action lacks the declared arguments. After this change lands, run `register-jobs.ps1 -Only coordinator-idle-wake` from `~/.agent-config-code` to apply the flag.
+
+The rest of this section describes the script without that flag, which no job uses during the pilot. Exit 0 leaves the webhook untouched. Exit 6 sends one POST when the output contains a nonempty list of valid rows. The POST body is the JSON list from the ledger; its row kinds include `stuck` (a Lead stuck behind an unanswered ask).
 
 Set `coordinator_wake_url` in `~/.flowstate/config.json` to the Orchestrator webhook URL. Keep the value in user config. The job records its status in `~/.agent-jobs/coordinator-idle-wake.log`. Actionable rows with missing config, invalid output, and failed sends are visible there without the URL. The job makes no automatic retry.
 
