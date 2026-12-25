@@ -271,8 +271,8 @@ The PR gate (`scripts/pr_gate.py`) and the **Platform** workflow run the scan on
 PR check uses the base branch's rules.
 
 The **Platform** workflow tests each pull request from this repo on Ubuntu. Every night it also runs an install,
-a land, and every test suite on macOS, in a temporary home with a local Git remote. It uploads the logs, suite
-reports, and skip reasons.
+a land, and every test suite on a self-hosted Mac and on GitHub's Ubuntu, Windows and macOS runners, in a
+temporary home with a local Git remote. Each runner uploads its own logs, suite reports, and skip reasons.
 
 ## Gotchas
 

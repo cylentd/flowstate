@@ -13,10 +13,17 @@ def _load_workflow():
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def test_platform_workflow_requires_a_self_hosted_runner_for_each_native_os():
+HOSTED_IMAGES = ["ubuntu-latest", "windows-latest", "macos-latest"]
+
+
+def test_platform_workflow_runs_the_self_hosted_mac_and_each_hosted_os():
     platform = _load_workflow()["jobs"]["platform"]
-    assert platform["runs-on"] == ["self-hosted", "${{ matrix.os }}"]
-    assert platform["strategy"]["matrix"]["os"] == ["macOS"]
+    assert platform["runs-on"] == "${{ matrix.runner }}"
+    assert platform["strategy"]["fail-fast"] is False
+    assert platform["strategy"]["matrix"] == {"include": [
+        {"os": "macOS", "runner": ["self-hosted", "macOS"]},
+        *({"os": image, "runner": image} for image in HOSTED_IMAGES),
+    ]}
     assert platform["if"] == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
 
 
@@ -33,10 +40,25 @@ def test_shell_launchers_are_executable_in_git(launcher):
     assert entry.stdout.startswith("100755 ")
 
 
-def test_only_pr_checks_use_a_github_hosted_runner():
+def test_only_pr_checks_and_platform_legs_use_github_hosted_runners():
     jobs = _load_workflow()["jobs"]
     hosted = {name: job["runs-on"] for name, job in jobs.items() if "self-hosted" not in job["runs-on"]}
-    assert hosted == {"pr": "ubuntu-latest"}
+    assert hosted == {"pr": "ubuntu-latest", "platform": "${{ matrix.runner }}"}
+
+
+def test_each_platform_leg_uploads_a_distinctly_named_artifact():
+    platform = _load_workflow()["jobs"]["platform"]
+    upload, = (s for s in platform["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert upload["with"]["name"] == "platform-${{ matrix.os }}"
+    names = [leg["os"].lower() for leg in platform["strategy"]["matrix"]["include"]]
+    assert len(names) == len(set(names)) == 4
+
+
+def test_the_platform_workflow_is_read_only_and_uses_no_secret():
+    workflow = _load_workflow()
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "permissions" not in workflow["jobs"]["platform"]
+    assert "secrets." not in yaml.safe_dump(workflow)
 
 
 def test_pr_job_keeps_the_check_name_branch_protection_requires():
@@ -96,11 +118,23 @@ def test_a_successful_exit_without_a_remote_update_is_a_failed_land():
 
 
 def test_self_hosted_dependencies_use_a_job_virtual_environment():
-    job = yaml.safe_dump(_load_workflow()["jobs"]["platform"], width=10_000)
-    assert "actions/setup-python" not in job
-    assert "actions/setup-node" not in job
+    steps = _load_workflow()["jobs"]["platform"]["steps"]
+    setups = [s for s in steps if "/setup-" in s.get("uses", "")]
+    assert all(s.get("if") == "runner.environment == 'github-hosted'" for s in setups)
+    job = yaml.safe_dump(steps, width=10_000)
     assert "-m venv" in job
     assert "--with-deps" not in job
+
+
+def test_hosted_platform_legs_install_the_same_python_and_node_as_pr_checks():
+    jobs = _load_workflow()["jobs"]
+    def setups(job):
+        return [(s["uses"], s["with"]) for s in jobs[job]["steps"] if "/setup-" in s.get("uses", "")]
+    assert setups("platform") == setups("pr")
+    steps = jobs["platform"]["steps"]
+    last_setup = max(i for i, s in enumerate(steps) if "/setup-" in s.get("uses", ""))
+    venv = next(i for i, s in enumerate(steps) if "-m venv" in s.get("run", ""))
+    assert last_setup < venv
 
 
 def test_pr_job_installs_the_python_and_node_its_version_check_accepts():

@@ -89,12 +89,16 @@ jobs:
   platform:
     name: Platform (${{ matrix.os }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, "${{ matrix.os }}"]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [macOS]  # Add Windows or Linux once a self-hosted runner for it is registered.
+        include:
+          - {os: macOS, runner: [self-hosted, macOS]}
+          - {os: ubuntu-latest, runner: ubuntu-latest}
+          - {os: windows-latest, runner: windows-latest}
+          - {os: macos-latest, runner: macos-latest}
 
     steps:
       - uses: actions/checkout@v4
@@ -109,6 +113,16 @@ jobs:
           $bash = Join-Path (Split-Path $gitBin) 'bin/bash.exe'
           if (!(Test-Path -LiteralPath $bash)) { throw "Git Bash is missing at $bash" }
           Split-Path $bash | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # The self-hosted Mac brings its own Python and Node.
+      - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: 24
 
       - name: Create a job-local Python environment
         shell: bash
