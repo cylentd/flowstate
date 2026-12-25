@@ -153,6 +153,7 @@ a.q-id:hover { color: var(--text-2); text-decoration: underline; }
 
 /* answers: the keycap is the signature, here and nowhere else */
 .answers { display: grid; gap: var(--s2); }
+.approve-hint { margin: 0 0 var(--s2); font-size: var(--t-s); color: var(--text); overflow-wrap: anywhere; }
 .answer-list { margin: 0; padding-inline-start: var(--s5); }
 .answer-list li + li { margin-top: var(--s2); }
 .answer-list li::marker { color: var(--muted); }
@@ -164,7 +165,7 @@ a.q-id:hover { color: var(--text-2); text-decoration: underline; }
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), transform var(--fast) var(--ease); }
 .opt:hover { background: var(--raised); border-color: var(--text-2); }
 .opt:active { transform: scale(0.98); }
-.opt kbd { flex: none; display: inline-grid; place-items: center; width: var(--key); height: var(--key);
+.opt kbd { flex: none; display: inline-grid; place-items: center; min-width: var(--key); height: var(--key); padding-inline: var(--s1);
   font: 500 var(--t-xs)/1 var(--mono); color: var(--text); background: var(--raised);
   border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r-key); }
 /* the drafted pick: a surface step and a 2px ink edge; the keycap inverts. Ink, not accent: Send owns the accent */

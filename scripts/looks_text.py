@@ -117,6 +117,19 @@ def parse_options(question):
     return options
 
 
+APPROVE_BY_OPTION = "To approve, pick “{option}”. A typed sentence does not approve."
+APPROVE_BY_BUTTON = "To approve, press Approve. A typed sentence does not approve."
+APPROVE_BY_TYPING = "To approve, type just “yes” under “Something else”. The choices below do not approve."
+
+
+def approve_hint(options, approves):
+    """The line naming the answer that approves; `approves` is the ledger's own test of a stored answer."""
+    if not options:
+        return APPROVE_BY_BUTTON
+    picked = next((said for said in (f"{o['key']}: {o['text']}" for o in options) if approves(said)), None)
+    return APPROVE_BY_OPTION.format(option=picked) if picked else APPROVE_BY_TYPING
+
+
 DEFAULT_PRIORITY = 2     # the middle of conductor-ledger.py's PRIORITIES (1 first, 3 last)
 
 

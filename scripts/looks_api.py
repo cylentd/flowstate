@@ -34,7 +34,7 @@ from pathlib import Path
 from looks_text import (  # noqa: F401  (re-exported for callers and tests)
     DEFAULT_PRIORITY, STALE_DAYS, capture_entry, capture_label, capture_viewport, is_stale, keep_within_cap, labels_of,
     NOTE_LEAD_LINES, note_parts, note_points, note_text, options_of, parse_options, priority_of, question_text, queue_order,
-    store_rel, visible_note_points)
+    approve_hint, store_rel, visible_note_points)
 
 HOME_DIR = os.path.expanduser("~")
 LEDGER_NAME = "conductor-ledger.py"
@@ -277,6 +277,14 @@ def build_age(item, now):
     return (now - updated).total_seconds() / SECONDS_PER_HOUR if updated else 0
 
 
+def hint_of(item, options):
+    """A hard-gate card's line naming the answer that approves; "" for any other ask."""
+    ledger()  # puts flowstate_core on sys.path
+    from flowstate_core.authority import OWNER_HARD_GATE, decision_class
+    from flowstate_core.owner_relay import DIRECT_YES
+    return approve_hint(options, DIRECT_YES.match) if decision_class(item) == OWNER_HARD_GATE else ""
+
+
 def build_item(item, data, now):
     import looks_delivery
     age = build_age(item, now)
@@ -286,10 +294,11 @@ def build_item(item, data, now):
     note = note_text(item.get("note", ""), item.get("title", ""))
     lead, rest = note_parts(note)
     points = visible_note_points(item.get("note"))
+    options = options_of(item, question)
     return {
         "id": item["id"], "repo": item["repo"], "project": project_of(item["repo"], data),
         "game": game_of(item["repo"], data), "title": item.get("title", ""), "question": question,
-        "options": options_of(item, question), "question_text": question_text(question, item.get("title", "")),
+        "options": options, "approve_hint": hint_of(item, options), "question_text": question_text(question, item.get("title", "")),
         "links": links_of(item.get("question") or "", points), "note": item.get("note", ""), "note_text": note,
         "note_lead": lead, "note_rest": rest,
         "lead_points": points,

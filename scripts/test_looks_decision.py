@@ -9,6 +9,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import looks_api
+import looks_text
 from looks_browser_fixture import FIXTURE_ORIGIN, fixture_page, launch_fixture_browser, serve_assets
 from test_looks_api import NOW, home, item, make_pngs, put, stamp  # noqa: F401  (home is a fixture)
 
@@ -170,3 +171,49 @@ def test_priority_and_goal_reach_the_page_and_default_when_absent(home):
     put(home, [item(1, priority=1, goal="G6"), item(2, updated=stamp(1))])
     got = [(i["priority"], i["goal"]) for i in looks_api.build_payload(NOW)["open"]]
     assert got == [(1, "G6"), (looks_api.DEFAULT_PRIORITY, "")]
+
+
+# --- which answer approves (#2120) ----------------------------------------------------------------
+
+RELEASE = {"kind": "prod-release", "candidate": "a" * 40, "round": 1}
+YES_NO = [{"key": "approve", "text": "Release this commit"}, {"key": "reject", "text": "Do not release it"}]
+
+
+def test_a_hard_gate_ask_with_an_approve_option_names_it_as_the_page_writes_it(home):
+    put(home, [item(1, decision=RELEASE, options=YES_NO)])
+    assert first_open(home)["approve_hint"] == looks_text.APPROVE_BY_OPTION.format(
+        option="approve: Release this commit")
+
+
+@pytest.mark.parametrize("over, line", [
+    ({}, looks_text.APPROVE_BY_BUTTON),
+    ({"question": "Merge it? a) merge b) hold"}, looks_text.APPROVE_BY_TYPING),
+    ({"options": [{"key": "yes", "text": "Merge it"}]}, looks_text.APPROVE_BY_TYPING),
+])
+def test_a_hard_gate_ask_without_an_approve_option_names_the_answer_that_approves(home, over, line):
+    put(home, [item(1, decision=RELEASE, **over)])
+    assert first_open(home)["approve_hint"] == line
+
+
+@pytest.mark.parametrize("decision", [None, {"kind": "priority"}, {"kind": "engineering"}])
+def test_an_ask_that_is_not_a_hard_gate_names_no_approving_answer(home, decision):
+    put(home, [item(1, decision=decision, options=YES_NO)])
+    assert first_open(home)["approve_hint"] == ""
+
+
+@pytest.fixture
+def release_card(home):
+    put(home, [item(1, decision=RELEASE, options=YES_NO)])
+    payload = looks_api.build_payload(NOW)
+    with sync_playwright() as playwright:
+        with launch_fixture_browser(playwright) as browser:
+            with fixture_page(browser, viewport={"width": 390, "height": 844}) as page:
+                serve_assets(page, FIXTURE_ORIGIN + "/")
+                page.route(FIXTURE_ORIGIN + "/__looks/api", lambda route: route.fulfill(json=payload))
+                page.goto(FIXTURE_ORIGIN + "/index.html")
+                yield page
+
+
+def test_a_hard_gate_card_shows_the_line_naming_the_approving_answer(release_card):
+    line = looks_text.APPROVE_BY_OPTION.format(option="approve: Release this commit")
+    expect(release_card.get_by_role("article").get_by_text(line)).to_be_visible()
