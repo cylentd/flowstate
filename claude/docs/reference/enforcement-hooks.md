@@ -1,5 +1,7 @@
 # Enforcement hooks (moved out of claude/CLAUDE.md on 2026-12-02 to cut per-session startup tokens)
 
+The compound-command, full-suite, dev-server and memory checks apply only with the house rules, an [optional part](../../../docs/setup-reference.md#optional-parts) of the install since 2026-12-25. So do the Agent-call and T3 delegation rules for a session outside Flowstate. `shared/hooks/house_rules.py` reads the choice from `install.extras` in `~/.flowstate/config.json`, and a machine without that key keeps every check. Worker limits and a registered Lead's routing policy stay on either way. Test: `python -m pytest shared/hooks/test_house_rules.py`.
+
 In `~/.claude/settings.json`, one consolidated PreToolUse shell dispatcher (`~/.claude/hooks/shell-gate.py`, rules in `shared/hooks/shell_gate.py`) runs the four shell checks below in a single Python process per `Bash`/`PowerShell` call (the standalone thin adapters remain available for direct invocation and other harnesses):
 
 The one-command-per-call shell rule is enforced by `compound_check.py` (standalone adapter: `~/.claude/hooks/block-compound-bash.py`). Edit rules in the shared module only, then run `python ~/.agents/hooks/test_compound_check.py`. Review with `/hooks`.

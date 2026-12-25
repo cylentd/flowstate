@@ -5,86 +5,89 @@ the [README](../README.md).
 
 ## What the installer changes
 
-`python install.py` sets up your whole user account, not one repo. For a trial run, give it an empty
-folder: `python install.py --user-home <folder>` installs there instead, with no background jobs.
+`python install.py` sets up your whole user account, not one repo. The first time you run it in a
+terminal, it asks about each [optional part](#optional-parts), lists what will change, and asks once
+more before it changes anything. When a script or an agent runs it, it asks nothing and leaves the
+optional parts out.
+
+For a trial run, give it an empty folder: `python install.py --user-home <folder> --repo .` installs
+there instead, with no background jobs.
+
+### Every install
 
 | Where | What it does | If you already have one |
 |---|---|---|
-| `~/.claude/`: `skills`, `hooks`, `docs`, `rules`, `agents` | Links each folder to your checkout | Stops and changes nothing |
+| `~/.claude/`: `skills`, `hooks`, `docs`, `agents` | Links each folder to your checkout | Stops and changes nothing |
 | `~/.agents/`: `skills`, `hooks`, `scripts`, `references`, `testsched` | Links each folder to your checkout | Stops and changes nothing |
-| `~/.claude/CLAUDE.md` | Adds a stub that imports `claude/CLAUDE.md` | Stops and changes nothing |
-| `~/Projects/CLAUDE.md` and `~/Projects/AGENTS.md` | Adds stubs if `~/Projects` exists | Stops and changes nothing |
-| `~/.claude/settings.json` | Adds [these defaults](#claude-code-defaults-it-adds), plus [hooks and permission rules](#what-claude-code-will-refuse) | Keeps every value you set and adds the rest |
+| `~/.claude/settings.json` | Adds [a few settings](#claude-code-settings-it-adds), plus hooks and [permission rules](#what-claude-code-will-refuse) | Keeps every value you set and adds the rest |
 | `~/.claude/statusline.py` | Adds a status line | Keeps yours |
-| `~/.codex/AGENTS.md` | Writes Flowstate's rules | **Replaces it with no backup** |
-| `~/.codex/config.toml` | Turns off Codex's own subagents and sets `project_doc_max_bytes` to 65536 | Changes those three keys and keeps the rest |
-| `~/.codex/rules/suite-guard.rules` | Writes Flowstate's test rules | Replaces it |
-| Global Git config | Sets `core.hooksPath` and adds `git land`, `git work`, and `git timelog` | Replaces those keys and keeps the rest |
-| Environment variables | Adds the checkout's `bin` folder to your `PATH` and sets `AGENT_BROWSER_IDLE_TIMEOUT_MS`. On macOS and Linux both go in a marked block in your login profile | Keeps the rest of your `PATH` |
-| `~/.flowstate/` | Creates `config.json`, `gitignore`, and a record of the Claude Code settings it added | Keeps your `config.json` |
+| Global Git config | Adds `git land`, `git work`, and `git timelog`, and an [ignore file](#ignore-files) | Keeps yours and tells you |
+| Environment variables | Adds the checkout's `bin` folder to your `PATH` and sets `AGENT_BROWSER_IDLE_TIMEOUT_MS`. On macOS and Linux both go in a marked block in your login profile | Keeps the rest of your `PATH`. On Windows it keeps your timeout too |
+| `~/.flowstate/` | Creates `config.json`, `gitignore`, a record of the Claude Code settings it added, and a copy of your settings from before | Keeps your `config.json` |
 | `.claude/` in the checkout | Adds local settings for sessions you start there, and a second worktree, `wake-home`, where background Leads run | Changes the keys it needs and keeps the rest |
 
 Folder links are junctions on Windows and symlinks on macOS and Linux. If a step fails while the
 installer is writing files, it puts them back.
 
-There is no uninstall command. To remove Flowstate, reverse the table by hand and delete the
-[background jobs](#background-jobs).
+### Optional parts
 
-### If you already have your own files
-
-1. `~/.codex/AGENTS.md`: copy it somewhere else. The installer replaces it without stopping.
-2. `~/.claude/CLAUDE.md`: add the line `@~/Projects/<checkout>/claude/CLAUDE.md` to it, where `<checkout>`
-   is the folder you cloned into. The installer keeps the rest of your file.
-3. A folder such as `~/.claude/skills`: rename it, for example to `skills-old`, because the installer links
-   the whole folder. Claude Code won't load the renamed one, so move what you still want into a project's own
-   `.claude/` folder. If your `settings.json` runs hooks from `~/.claude/hooks`, update those paths.
-4. Run `python install.py` again.
-
-### Claude Code defaults it adds
-
-| Setting | What it does |
+| Name | What it adds |
 |---|---|
-| `remoteControlAtStartup: true` | Connects every interactive session to Remote Control, so you can open it from claude.ai/code or the Claude app |
-| `crossSessionInbound: "accept"` | Delivers messages from your other Claude Code sessions without asking |
-| `agentPushNotifEnabled` and `inputNeededNotifEnabled` | Send push notifications to your phone while Remote Control is connected |
-| `ENABLE_CLAUDEAI_MCP_SERVERS: "false"` | Keeps your claude.ai connectors out of Claude Code |
-| `enabledPlugins` | Turns on two third-party plugins, [i-have-adhd](https://github.com/ayghri/i-have-adhd) and [impeccable](https://github.com/pbakaus/impeccable) |
-| `model: "sonnet"` | Makes Sonnet the default model |
-| `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "1"` | Stops subagents from starting their own subagents |
+| `rules` | [House rules](#house-rules): the author's working rules for Claude Code and Codex |
+| `git-hooks` | [Git hooks](#git-hooks-in-every-repo) that protect `main` in every repo |
+| `jobs` | [Background jobs](#background-jobs) on Windows and macOS |
 
-It also sets effort levels and compaction windows for Sonnet and Opus, and shortens or hides the listing
-for some skills. [claude/settings.json](../claude/settings.json) has the full list.
+To change your mind later, name every part you want. The installer takes the others out:
 
-To skip one, set your own value in `~/.claude/settings.json`, before or after you install. The
-installer keeps it. For a plugin, that's `"enabledPlugins": {"impeccable@impeccable": false}`.
+```bash
+python install.py --extras rules,jobs
+```
 
-### What Claude Code will refuse
+`--extras all` and `--extras none` work too. Later installs keep your choice. An install from before
+these parts were optional keeps all three until you choose.
 
-Flowstate's rules load into every Claude Code session, in every project. Its hooks and permission rules
-also stop Claude from:
+### House rules
+
+These are the author's own working rules. They load into every Claude Code and Codex session, in every
+project.
+
+| Where | What it does | If you already have one |
+|---|---|---|
+| `~/.claude/rules` | Links the folder to your checkout | Stops and changes nothing |
+| `~/.claude/CLAUDE.md` | Adds a stub that imports `claude/CLAUDE.md` | Stops and shows the line to add |
+| `~/Projects/CLAUDE.md` and `~/Projects/AGENTS.md` | Adds stubs if `~/Projects` exists | Stops and shows the line to add |
+| `~/.codex/AGENTS.md` | Writes the rules for Codex | Replaces it and keeps a copy |
+| `~/.codex/config.toml` | Turns off Codex's own subagents and sets `project_doc_max_bytes` to 65536 | Changes those three keys and keeps a copy |
+| `~/.codex/rules/suite-guard.rules` | Stops Codex from running full test suites | Replaces it and keeps a copy |
+
+Each copy sits next to the original and ends in `.before-flowstate`. Every install and update writes
+`~/.codex/AGENTS.md` again, so keep your own Codex rules in a project's `AGENTS.md`.
+
+Hooks also stop Claude from:
 
 - chaining shell commands with `&&`, `;`, or `|`, or redirecting output to a file
 - running a full test suite, such as `npm test` or `pytest` with no file named
 - starting its own web server with `python -m http.server` or `npx serve`
 - starting a general-purpose subagent without naming a model
-- deleting folders recursively, force pushing, using `--no-verify`, or reading `.env` files
+- saving a table, a code block, or a long note to its memory
 
-Common read commands and `git land` run without asking. So does anything that starts with
-`PYTHONIOENCODING=utf-8 python`, which covers any Python script.
+On Windows the installer also prints `ADVISORY` lines. They're the author's own advice about a firewall rule and
+new npm and bun releases, and you can ignore them.
 
 ### Git hooks in every repo
 
-- Commits straight to `main` or `master` are refused. In a repo that only has `main`, use
-  `git commit --no-verify`.
+- Commits straight to `main` or `master` are refused. In a repo that only has `main`, run
+  `git commit --no-verify` yourself.
 - Pushes to GitHub that delete or rewind `main` are refused. So are direct pushes to `main` in a repo
   that has its own `scripts/land.py` or `scripts/land.ps1`.
 - Hooks in a repo's own `.git/hooks` folder stop running, because `core.hooksPath` takes its place.
   A repo that sets its own `core.hooksPath` isn't affected.
 
+If you already set `core.hooksPath` for all your repos, the installer keeps yours and tells you.
+
 ### Background jobs
 
-Windows gets these ten jobs. macOS gets only `worktree-sweep`, and Linux gets none. A first install
-can't skip them.
+Windows gets these ten jobs. macOS gets only `worktree-sweep`, and Linux gets none.
 
 | Job | Runs | What it does |
 |---|---|---|
@@ -110,11 +113,57 @@ To turn a job off:
 2. Add its name to `install.preserveDisabledJobs` in `~/.flowstate/config.json`, so the next install
    leaves it off.
 
+Without `live-checkout-sync`, update Flowstate yourself: run `git pull` in the checkout, then
+`python install.py`.
+
+### If you already have your own files
+
+1. A folder such as `~/.claude/skills`: rename it, for example to `skills-old`, because the installer links
+   the whole folder. Claude Code won't load the renamed one, so move what you still want into a project's own
+   `.claude/` folder. If your `settings.json` runs hooks from `~/.claude/hooks`, update those paths.
+2. `~/.claude/CLAUDE.md`, if you want the house rules: add the line `@~/Projects/<checkout>/claude/CLAUDE.md`
+   to it, where `<checkout>` is the folder you cloned into. The installer keeps the rest of your file.
+3. Run `python install.py` again.
+
+### Claude Code settings it adds
+
+| Setting | What it does |
+|---|---|
+| `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "1"` | Stops subagents from starting their own subagents |
+| `pluginConfigs` | Loads a project's `AGENTS.md` even when there's also a `CLAUDE.md` |
+| `skillOverrides` | Lists some of Flowstate's skills by name only, and turns off Anthropic's versions of five it includes, such as `pdf` |
+| `statusLine` | Shows the status line |
+
+To change one, set your own value in `~/.claude/settings.json`, before or after you install. The
+installer keeps it. [claude/settings.json](../claude/settings.json) has the full list.
+
+Older versions also turned on Remote Control and two third-party plugins, and set a default model. If you
+have an older install, the next one names those settings and leaves them for you to keep or delete.
+
+### What Claude Code will refuse
+
+Every install adds permission rules that stop Claude, in every project, from:
+
+- deleting folders recursively
+- force pushing, or using `--no-verify`
+- reading `.env` files, or your AWS and Claude credentials
+
+To drop one, delete it from `claude/settings.json` in your checkout and install again. If you only delete
+it from `~/.claude/settings.json`, the next install adds it back.
+
+Hooks also stop subagents from pushing, landing, or starting other agents, and stop Claude from opening
+another `agent-browser` session when memory is short. The [house rules](#house-rules) add more, and
+Flowstate's own Leads and workers have [limits of their own](../claude/docs/reference/enforcement-hooks.md).
+
+Common read commands, web searches, and `git land` run without asking.
+
 ### Installer options
 
 | Option | What it does |
 |---|---|
 | `--check` | Reports what is missing or out of date. Changes nothing |
+| `--extras <parts>` | Sets which [optional parts](#optional-parts) you have: `all`, `none`, or names with commas between them |
+| `--uninstall` | [Takes Flowstate out](#uninstall) |
 | `--user-home <folder>` | Installs into that folder, with no background jobs or registry changes |
 | `--repo <folder>` | Uses another checkout for this run |
 | `--gitignore-template <repo>` | Adds Flowstate's ignore lines to that repo's `.gitignore`. It never removes or reorders lines |
@@ -132,6 +181,19 @@ warning and skips the check that stops a stale branch from undoing newer work on
 The installer copies `git/ignore` (worktrees, scratch files, local settings) to
 `~/.flowstate/gitignore`. It points Git's `core.excludesFile` there only if you have none. If you
 already have one, it prints the command that adds these lines to it.
+
+### Uninstall
+
+`python install.py --uninstall` lists what it will take out and asks before it does. It removes the links,
+stubs, Git commands, Git hooks, environment variables, and background jobs. It also removes the settings it
+added to Claude Code, and puts back the Codex files it replaced. Values you set yourself stay.
+
+Your checkout, `~/.flowstate`, and the folders where jobs and tools keep records stay on disk. The installer
+lists them so you can delete the ones you don't want. If the background jobs started the local web server, it runs
+until you restart the computer.
+
+If you renamed a folder to make room, you can rename it back. Older versions kept no copy of your Codex
+files, so after one of those there's nothing to put back.
 
 ## Providers
 
@@ -171,6 +233,7 @@ Common `config.json` keys. There are more in the
 | `store` | Where the ledger lives: `repo`, an absolute path, or a `~/` path |
 | `link_url`, `looks_url` | Address of the Looks page. `link_url` wins |
 | `routing_doc`, `budget_doc` | Paths to your own routing and budget notes |
+| `install.extras` | The [optional parts](#optional-parts) you chose. Change them with `--extras`. If this key goes missing, the next install adds all three |
 | `install.allJobs` | `true` registers every job in `scripts/jobs.ps1`, the same as `--all-jobs` |
 | `install.preserveDisabledJobs` | Names of jobs to leave turned off |
 | `launch` | `domain`, `vercel_team`, `cloudflare_zone`, and `showcase` for the `launch-game` skill |
@@ -277,8 +340,9 @@ reports, and skip reasons.
 ## Gotchas
 
 - Claude Code writes to `~/.claude/settings.json` itself. After you change hooks or permissions there, run
-  `python install.py --capture` to save them to the checkout.
-- To see whether the rules loaded, run `/context` in Claude Code. `~/.claude/CLAUDE.md` and `claude/CLAUDE.md`
+  `python install.py --capture` to save them to the checkout. It leaves out settings of your own, such as
+  your default model.
+- To see whether the house rules loaded, run `/context` in Claude Code. `~/.claude/CLAUDE.md` and `claude/CLAUDE.md`
   should both be under Memory files.
 - `~/.claude/CLAUDE.md` is a stub with an import, not a link, because Claude Code skips a linked one in Cowork
   desktop sessions.

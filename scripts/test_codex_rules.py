@@ -141,6 +141,15 @@ def test_check_passes_after_a_write(tmp_path):
     assert codex_rules.main(["--check"], root, home) == 0
 
 
+def test_codex_files_stay_when_the_house_rules_are_off(tmp_path):
+    root, home = _files(tmp_path)
+    (home / ".flowstate").mkdir()
+    (home / ".flowstate" / "config.json").write_text('{"install": {"extras": []}}', encoding="utf-8")
+    assert codex_rules.main([], root, home) == 0
+    assert [path.name for path in (home / ".codex").iterdir()] == ["config.toml"]
+    assert (home / ".codex" / "config.toml").read_text(encoding="utf-8") == CONFIG
+
+
 def test_a_machine_with_no_codex_is_left_alone(tmp_path):
     root, home = _files(tmp_path)
     no_codex = tmp_path / "other"

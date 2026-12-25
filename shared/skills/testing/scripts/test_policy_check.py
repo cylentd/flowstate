@@ -40,6 +40,12 @@ def test_codex_rules_without_the_pointer_fail(tmp_path):
     assert lines == [f"{policy.CODEX_RULES} does not point at {policy.POINTER}"]
 
 
+def test_codex_rules_are_not_expected_without_the_house_rules(tmp_path):
+    home = installed_home(tmp_path, version="2.5", instructions="nothing here\n")
+    assert policy.check(home, codex=False) == (0, ["strategy 2.5 installed"])
+    assert policy.main(["--home", str(home), "--skip-codex"]) == 0
+
+
 def test_shared_instructions_point_at_the_installed_path():
     assert policy.POINTER in (SHARED / "instructions.md").read_text(encoding="utf-8")
 

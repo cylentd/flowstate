@@ -28,16 +28,21 @@ OPUS_AGENT_MODELS = {'', *CLAUDE_OPUS_MODELS}  # empty: the agent's frontmatter 
 LEDGER_UNAVAILABLE = 'reserve: the worker attempt ledger is unavailable. Queue the stage.'
 
 
-def is_unregistered(payload, thread, load, read_first):
+def is_unregistered(payload, thread, load, read_first, *, house_rules=True):
     """True only when the ledger proves this T3 thread never registered with Flowstate, so the worker routing
     policy does not apply (Owner, 2026-12-22). Workers, stale or retired registrations, Leads marked by
-    CLAUDE_CONDUCTOR, a session with no thread id to look up and an unreadable ledger are all False."""
+    CLAUDE_CONDUCTOR, a session with no thread id to look up and an unreadable ledger are all False.
+    Without the house rules, a session with no thread id and a machine with no ledger yet are True."""
     try:
-        if not thread or os.environ.get('CLAUDE_CONDUCTOR', '').strip() or may_not_delegate(payload, read_first):
+        if os.environ.get('CLAUDE_CONDUCTOR', '').strip() or may_not_delegate(payload, read_first):
             return False
+        if not thread:
+            return not house_rules
         data = load()
         caller = identify(data, {'T3CODE_THREAD_ID': thread})
         return caller.role == UNREGISTERED and never_registered(data, caller.token)
+    except FileNotFoundError:
+        return not house_rules
     except Exception:
         return False
 

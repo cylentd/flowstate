@@ -83,6 +83,11 @@
               "items": { "type": "string", "minLength": 1 },
               "default": [],
               "description": "Exact names of Windows tasks that must already be disabled and stay disabled during sync."
+            },
+            "extras": {
+              "type": "array",
+              "items": { "enum": ["rules", "git-hooks", "jobs"] },
+              "description": "Optional parts this machine has. Set by the installer. Missing means every part."
             }
           }
         }

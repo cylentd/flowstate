@@ -1,0 +1,58 @@
+{
+  "intro": [
+    "Flowstate links its skills, agents and hooks into ~/.claude and ~/.agents, and",
+    "adds its settings to Claude Code. Your own settings stay. In every project, it",
+    "stops Claude from force pushing, deleting whole folders and reading .env files.",
+    "",
+    "The rest is optional. Press Enter to skip a part."
+  ],
+  "extras": {
+    "rules": {
+      "title": "House rules",
+      "effect": [
+        "The author's own working rules, loaded into every Claude Code and Codex session",
+        "in every project. They stop agents from chaining shell commands, running whole",
+        "test suites and starting web servers. They replace ~/.codex/AGENTS.md and keep",
+        "a copy of yours."
+      ],
+      "question": "Add the house rules?"
+    },
+    "git-hooks": {
+      "title": "Git hooks",
+      "effect": [
+        "Refuse commits made straight to main, in every repo on this computer, and",
+        "GitHub pushes that delete or rewind main. A repo's own .git/hooks stop running."
+      ],
+      "question": "Add the Git hooks?"
+    },
+    "jobs": {
+      "title": "Background jobs",
+      "effect": [
+        "Scheduled jobs that remove idle agent worktrees, update this checkout, run a",
+        "local web server and stop some programs when memory runs out. macOS gets only",
+        "the first one, Linux none. Full list: docs/setup-reference.md#background-jobs"
+      ],
+      "question": "Add the background jobs?"
+    }
+  },
+  "confirm": "Lines marked FIX will change. Make these changes?",
+  "stopped": "stopped; nothing changed",
+  "declined": ["Nothing changed."],
+  "installed": ["", "Flowstate is installed."],
+  "left-out": [
+    "Left out: {parts}. To add one later, name the parts you want:",
+    "  python install.py --extras {every}"
+  ],
+  "next-steps": [
+    "To take Flowstate back out:",
+    "  python install.py --uninstall",
+    "Next: restart Claude Code, open a repo and type /flowstate <your goal>"
+  ],
+  "nothing-to-remove": ["Nothing to remove."],
+  "removed": [
+    "",
+    "Flowstate is removed. Restart Claude Code and Codex to finish.",
+    "These folders are still there. Delete any you don't want:"
+  ],
+  "web-server": ["The local web server keeps running until you restart this computer."]
+}
