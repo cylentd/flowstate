@@ -125,7 +125,8 @@ def test_a_review_another_vendor_can_take_stays_queued(world):
 
 
 def test_without_the_flag_a_full_fleet_still_queues(world):
-    assert select(world) == {"target": "queue", "selected": None, "label": "queue", "reason": "no-room"}
+    assert select(world) == {"target": "queue", "selected": None, "label": "queue", "reason": "no-room",
+                             "reasons": {"env-pc": ["at-cap"]}}
 
 
 @pytest.mark.parametrize("flags", [BUILD, REVIEW], ids=["build", "review"])
