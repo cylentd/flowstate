@@ -241,7 +241,7 @@ def test_the_inbox_is_bounded(mapped):
 
 
 def test_a_brief_repeats_a_decision_until_it_is_marked_delivered(mapped):
-    first, second = mapped.ask(*STEER), mapped.ask(*STEER)
+    first, second = mapped.ask(*STEER), mapped.ask(*STEER, "--question", "Which next?")  # two decisions
     mapped.ok("answer", first, "--text", "App first", "--via", "ea", thread="ea")
     told = json.loads(mapped.ok("ea-brief", thread="ea"))
     assert (told["through"], told["decided"]) == (1, [f"#{first} answered: App first"])

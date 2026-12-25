@@ -337,8 +337,9 @@ def test_a_new_candidate_invalidates_an_earlier_approval(portfolio):
 
 
 def test_one_owner_message_approves_one_commit_of_one_item(portfolio):
-    item, second = portfolio.ask(*RELEASE), portfolio.ask(*RELEASE)
+    item = portfolio.ask(*RELEASE)
     portfolio.ok(*relay(item), thread="ea")
+    second = portfolio.ask(*RELEASE)  # only after the first is answered: two open asks would be one decision
     portfolio.ok("ask", item, "--question", "Now this one?", "--decision", "prod-release", "--candidate", OTHER_SHA,
                  thread="lead")
     assert "msg-1" in portfolio.refused(*relay(item, candidate=OTHER_SHA), thread="ea")
