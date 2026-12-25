@@ -11,10 +11,13 @@ State lives beside AGENT_TIMELOG so a surviving runner can read it after a kill.
 A run takes commands from its own repository (any of its worktrees) only, so a fake
 land in a test cannot write into the live run it inherited. The caller is the working
 directory; a script that may run from elsewhere passes `--caller $repo` before the command.
+Testsched adds an optional `failure` object (suite and bounded diagnostic labels) at
+its first terminal test decision. The failed or killed row copies it from the journal.
 """
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,6 +39,7 @@ STARTED = "started"
 RESULT = "result"
 LANDED = "landed"
 FAILED = "failed"
+FAILURE = "failure"
 KILLED = "killed"
 OK = "ok"
 PREFLIGHT = "preflight"
@@ -50,6 +54,11 @@ MAX_TEST_ID_CHARS = 96
 TRUNCATION_MARK = "..."
 ORPHAN_SUITE_GLOB = "land-*.run.suite-*"
 DEFAULT_ORPHAN_AGE_S = 3600
+MAX_FAILURE_LABEL_BYTES = 64  # ASCII suite label, without command arguments or paths.
+MAX_FAILURE_LINES = 3  # Distinct canonical diagnostic labels, without messages.
+_SUITE_LABEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*")
+_FAILURE_LABELS = frozenset({"AssertionError", "ImportError", "ModuleNotFoundError", "TypeError",
+                             "ValueError", "RuntimeError", "Error", "Command failed"})
 
 
 def log_path():
@@ -218,6 +227,21 @@ def record_suite(path, name, seconds, slowest):
             receipt.write(json.dumps(entry).encode("utf-8"))
 
 
+def record_failure(path, suite, lines):
+    """Validate and commit testsched's first terminal failure."""
+    with warn_on_error():
+        valid_suite = len(suite) <= MAX_FAILURE_LABEL_BYTES and _SUITE_LABEL.fullmatch(suite)
+        valid_lines = (1 <= len(lines) <= MAX_FAILURE_LINES and len(set(lines)) == len(lines)
+                       and _FAILURE_LABELS.issuperset(lines))
+        if not (valid_suite and valid_lines):
+            raise ValueError("invalid test failure receipt")
+        state = read_state(path)
+        if FAILURE in state:
+            return
+        state[FAILURE] = {"suite": suite, "lines": lines}
+        write_state(path, state, sync=True)
+
+
 def _suite_receipts(path):
     return path.parent.glob(f"{path.name}.suite-*")
 
@@ -262,6 +286,8 @@ def append(path, row, result, now=None):
         row["lane"] = lane
     if suites := _suite_times(path):
         row["suites"] = suites
+    if result in (FAILED, KILLED) and FAILURE in state:
+        row[FAILURE] = state[FAILURE]
     target = log_path().resolve()
     with log_lock(target, "write"), target.open("a+b", buffering=0) as log:
         record = (json.dumps(row) + "\n").encode("utf-8")
@@ -367,6 +393,9 @@ def main():
     stage.add_argument("name")
     stage.add_argument("now", nargs="?", type=int)
     commands.add_parser("end")
+    failure = commands.add_parser("test-failure")
+    failure.add_argument("suite")
+    failure.add_argument("lines", nargs="+")
     commands.add_parser("finish").add_argument("result", choices=(FAILED, KILLED, OK))
     commands.add_parser(LANDED).add_argument("now", type=int)
     args = parser.parse_args()
@@ -391,6 +420,8 @@ def main():
         mark(path, None)
     elif args.action == "finish":
         finish(path, args.result)
+    elif args.action == "test-failure":
+        record_failure(path, args.suite, args.lines)
     else:
         try:
             append(path, json.load(sys.stdin), LANDED, args.now)

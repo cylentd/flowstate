@@ -126,7 +126,7 @@ def scheduled_checks(bt, branch):
     from testsched import batch
 
     configure_checks(bt, branch)
-    if not batch.branch_check(bt, branch, BASE_REF):
+    if not batch.branch_check(bt, branch, BASE_REF, scheduled=True):
         ejected = bt.ejected[-1]
         log = Path(ejected["log"]).read_text(encoding="utf-8", errors="replace") if ejected.get("log") else ""
         if "check" in ejected:
@@ -135,8 +135,9 @@ def scheduled_checks(bt, branch):
             print(f"branch check failed: {ejected.get('reason', 'unknown')}\n{log}", flush=True)
         return 1
     if not bt.docs_only and not batch.diff_skips_tests(bt, branch.worktree):
-        passed, _, output = batch.test_tree(bt, branch.worktree)
+        passed, failing, output = batch.test_tree(bt, branch.worktree)
         if not passed:
+            batch.record_test_failure(bt, branch.worktree, failing, output)
             print(output, flush=True)
             return 1
     return 0
