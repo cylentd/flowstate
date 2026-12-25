@@ -23,7 +23,7 @@ def main() -> None:
     raw = sys.stdin.read()
     try:
         from shell_rules import decide  # inside the try: an import failure must fail open
-        from worker_role import assistant_models, first_assistant_model, first_user_text, is_any_worker
+        from worker_role import caller_models, first_assistant_model, first_user_text, is_any_worker
         payload = json.loads(raw)
         if payload.get("tool_name") not in SHELLS:
             return
@@ -37,7 +37,7 @@ def main() -> None:
             "thread_id": thread_id,
             "first_text": lambda: first_user_text(transcript),
             "model": lambda: first_assistant_model(transcript),
-            "session_models": lambda: assistant_models(transcript),
+            "session_models": lambda: caller_models(payload),
         }
         kind, text = decide((payload.get("tool_input") or {}).get("command") or "",
                             lambda: is_any_worker(payload, lambda: first_user_text(transcript)),
