@@ -6,7 +6,7 @@ or hold flag on the conductor entry or the item, or an item in state blocked), n
 from datetime import datetime, timezone
 
 from .attempt_receipts import expiry_due
-from .conductor_registry import Fail, is_coordinator, is_stale, launched_by_orchestrator, live_scope
+from .conductor_registry import Fail, is_coordinator, is_stale, launched_by_orchestrator, live_scope, t3_tokens
 from .constants import (
     ANSWER_GRACE_MINUTES, ATTEMPT_EXPIRY_HOURS, DEFAULT_PRIORITY, DELIVERED_GRACE_MINUTES, MINUTES_PER_HOUR,
     SECONDS_PER_MINUTE, SELF_PULL_PRIORITIES)
@@ -170,10 +170,44 @@ def scope_has_running_work(data: dict, scope: str) -> bool:
     return any(i.get("state") == "running" for i in scope_items(data, scope)) or scope_has_open_attempt(data, scope)
 
 
+def scope_has_live_work(data: dict, scope: str, now: datetime) -> bool:
+    """`scope_has_running_work` for `idle-check`: a running item with no open attempt, untouched for
+    ATTEMPT_EXPIRY_HOURS, is a stale label and not work (#2246). One with no stamp still counts."""
+    for item in scope_items(data, scope):
+        if item.get("state") != "running":
+            continue
+        untouched = _minutes_since(item.get("updated"), now)
+        if untouched is None or untouched < ATTEMPT_EXPIRY_HOURS * MINUTES_PER_HOUR:
+            return True
+    return scope_has_open_attempt(data, scope)
+
+
 def eligible_queue(data: dict, scope: str) -> list[dict]:
     """The scope's eligible queued P1/P2 items, highest priority first, then lowest id."""
     return sorted((i for i in scope_items(data, scope) if is_eligible_self_pull(data, i)),
                   key=lambda i: (effective_priority(i), i.get("id", 0)))
+
+
+def sweep_session(data: dict, entry: dict) -> str | None:
+    """Who `idle-check` reports for a scope: its live Lead, or its Orchestrator when that acts as the
+    Lead (registered as one, or the Lead is stale and both are bound to one project). An Orchestrator
+    counts however long ago it was seen: a stopped one is what the sweep is for (#2246)."""
+    session = entry.get("session", "")
+    if any(is_live_lead_token(data, t) or _is_serving_orchestrator(data, t) for t in t3_tokens(session)):
+        return session
+    binding = entry.get("project_binding")
+    if not binding or not is_stale(entry.get("seen")):
+        return None
+    never = datetime.min.replace(tzinfo=timezone.utc)
+    bound = [(_parse_utc(row.get("seen")) or never, token)
+             for token, row in (data.get("coordinators") or {}).items()
+             if row and row.get("project_binding") == binding and _is_serving_orchestrator(data, token)]
+    return max(bound)[1] if bound else None
+
+
+def _is_serving_orchestrator(data: dict, token: str) -> bool:
+    """A registered Orchestrator that has not been retired."""
+    return is_coordinator(data, token) and token not in (data.get("settled") or {})
 
 
 def is_live_lead_token(data: dict, token: str) -> bool:
