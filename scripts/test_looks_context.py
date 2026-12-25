@@ -13,6 +13,12 @@ def wait_for_live(page):
     expect(page.locator("#refresh")).to_have_text("Refresh")
 
 
+def box_of(locator):
+    # bounding_box() answers None for an element that is attached but not yet visible.
+    expect(locator).to_be_visible()
+    return locator.bounding_box()
+
+
 @pytest.fixture
 def two_landed_today(opened):
     bodies = feeds()
@@ -173,16 +179,16 @@ def test_goal_header_is_a_full_width_dialog_control(opened):
     wait_for_live(page)
     goal = page.locator("#toggle-g1")
     expect(goal).to_have_attribute("aria-haspopup", "dialog")
-    box = goal.bounding_box()
+    box = box_of(goal)
     assert box["height"] >= 64
-    assert box["width"] >= page.locator(".progress .heading").bounding_box()["width"] - 1
+    assert box["width"] >= box_of(page.locator(".progress .heading"))["width"] - 1
 
 
 def test_goal_header_opens_from_the_right_edge_and_close_returns_focus(opened):
     page = opened()
     wait_for_live(page)
     goal = page.locator("#toggle-g1")
-    goal.click(position=dict(x=goal.bounding_box()["width"] - 6, y=12))
+    goal.click(position=dict(x=box_of(goal)["width"] - 6, y=12))
     expect(page.locator("#item-2")).to_be_visible()
     modal = page.get_by_role("dialog", name="Goal #1 · flowstate")
     expect(modal).to_be_visible()
@@ -234,8 +240,8 @@ def test_single_scope_uses_one_project_label_and_leads_with_the_alarm(opened):
     assert page.locator(".issues").inner_text().count("flowstate") == 0
     picker = page.get_by_role("combobox", name="Dashboard scope")
     expect(picker).to_have_value("flowstate")
-    assert picker.bounding_box()["width"] >= 240
-    assert picker.bounding_box()["y"] < page.locator(".issues").bounding_box()["y"]
+    assert box_of(picker)["width"] >= 240
+    assert box_of(picker)["y"] < box_of(page.locator(".issues"))["y"]
     picker.press("a")
     expect(picker).to_be_focused()
     expect(picker).to_have_value("All scopes")
