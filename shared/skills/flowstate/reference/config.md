@@ -118,7 +118,16 @@ python $flow plan-set claude out --until 2026-12-24T09:00
 python $flow plan-set claude ok --left 40 --until 2026-12-27T16:00
 ```
 
-`route` prints the routes to use now, then each plan. Codex reports its quota in its session logs. Set Claude and Gemini with `plan-set`; a mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when Codex still reports quota above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
+`route` prints the routes to use now, then each plan. A plan with a `usage` reader gets its quota from disk (see below). Set Gemini, and Claude when it has no reading, with `plan-set`; a mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when Codex still reports quota above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
+
+**Usage readings.** `"usage"` on a plan names its reader. A `~/.flowstate/routing.json` needs it too.
+
+| Reader | Source | No reading when |
+|---|---|---|
+| `codex` | Codex session logs | No report, or every window has reset |
+| `claude` | Weekly usage in the `cachedUsageUtilization` block of `~/.claude.json` | Missing or malformed, reset passed, or fetched over 5 hours ago |
+
+The Claude cache is undocumented and may change. A plan with a reader, no reading and no mark shows `ok no usage reading` and routes as ok. A hand-set `ok` overrides a low reading, not an empty one.
 
 **Reviews.** For ordinary reviews of Claude-built work, alternate Gemini Neon (Medium) and Codex. Risky reviews go to Codex: security, saved data, release, or a unit that already failed review. A corrective review stays with the reviewer that raised the findings, if available. Skip the builder's own plan. Do not hold Codex back for risky reviews only. If Codex is nearly used up, use Neon for ordinary reviews until it resets. Codex builds stay off while it is marked low.
 

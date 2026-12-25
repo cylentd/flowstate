@@ -1,8 +1,9 @@
-"""How much of each subscription plan is left: Codex's own session logs, plus marks saved in plans.json.
+"""How much of each subscription plan is left: what Codex and Claude write to disk, plus marks in plans.json.
 
-Only Codex writes its remaining quota to disk. Other plans are known from a limit error or a person's mark.
+Codex logs its quota and Claude Code caches its own. Other plans are known from a limit error or a person's mark.
 """
 import json
+import math
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,10 @@ TAIL_BYTES = 512 * 1024
 MAX_TAIL_BYTES = 32 * 1024 * 1024
 TAIL_GROWTH = 4
 WINDOWS = ('primary', 'secondary')
+# Claude Code does not document how often it refreshes its usage cache. One in live use was 114 minutes old
+# (2026-12-25, n=1), so this allows the five hours of Claude's short usage window.
+CLAUDE_CACHE_MAX_AGE = timedelta(hours=5)
+MS_PER_SECOND = 1000
 RETRY_AFTER = timedelta(hours=5)  # Claude's short usage window; used when a limit error names no reset time
 CREDITS_RETRY_AFTER = timedelta(days=1)  # #2245 (2026-12-24): no error names the renewal date, so try daily
 
@@ -182,4 +187,21 @@ def codex_reading(home, now):
     return Reading(*min(windows.values())) if windows else None
 
 
-READERS = {'codex': codex_reading}
+def claude_reading(home, now):
+    """Claude's weekly window from Claude Code's undocumented usage cache, or None when it is missing, stale or
+    malformed. The file also holds account identifiers: take only the usage block and never print or log it."""
+    try:
+        cache = json.loads((home / '.claude.json').read_text(encoding='utf-8'))['cachedUsageUtilization']
+        fetched = datetime.fromtimestamp(cache['fetchedAtMs'] / MS_PER_SECOND, timezone.utc)
+        week = cache['utilization']['seven_day']
+        used, reset = week['utilization_precise'], datetime.fromisoformat(week['resets_at'])
+        if isinstance(used, bool) or not math.isfinite(used) or used < 0 or reset.tzinfo is None:
+            return None
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+    if now - fetched > CLAUDE_CACHE_MAX_AGE or reset <= now:
+        return None
+    return Reading(PERCENT - used, reset)
+
+
+READERS = {'codex': codex_reading, 'claude': claude_reading}

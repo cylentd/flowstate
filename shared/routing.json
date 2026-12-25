@@ -5,7 +5,7 @@
       "taper_percent": 15,
       "taper_jobs": ["review", "opinion"],
       "plans": {
-        "claude": {"instances": ["claudeAgent", "claudeLead"]},
+        "claude": {"instances": ["claudeAgent", "claudeLead"], "usage": "claude"},
         "codex": {"instances": ["codex"], "usage": "codex"},
         "gemini": {"instances": ["antigravity"]}
       },

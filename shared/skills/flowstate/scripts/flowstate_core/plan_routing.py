@@ -26,6 +26,7 @@ UNNAMED = 'plans: name the provider and model on this dispatch. Run `flowstate.p
 WAIT = 'no plan can take this job now, so wait for a reset'
 REVIEWER = 'A review never uses the vendor that built the work: `flowstate.py route review --builder <provider>`.'
 CLOCK ='%b %d %H:%M'
+NO_READING = 'no usage reading'
 # A second opinion is a read-only question to another model. Its own job lets a low plan answer it.
 OPINION = 'opinion'
 OPINION_ROLES = {'research', 'general'}
@@ -100,7 +101,8 @@ def status(policy, name, home, now):
     amount = '' if left is None else f'{left:g}% left, '
     if saved.get('state') == LOW or left is not None and left <= policy['taper_percent']:
         return Plan(LOW, amount + until)
-    return Plan(OK, amount + until if amount else '')
+    missing = NO_READING if settings.get('usage') else ''
+    return Plan(OK, amount + until if amount else missing)
 
 
 def statuses(policy, home, now=None):
