@@ -38,6 +38,7 @@ from flowstate.scripts.flowstate_core.fable_grant import is_fable  # noqa: E402
 from flowstate.scripts.flowstate_core import route_verification, worker_routing  # noqa: E402
 from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_ROUTINE_MODELS, OPUS_BUILD_EVIDENCE, allowed_claude_build, design_model_problem,
+    normalize_provider,
 )
 
 # Owner 2026-11-29, warn 7 days: 2026-11-29 plus 7 days.
@@ -54,7 +55,7 @@ DESIGN_RULE = "design_worker_model"
 ADVICE_RULE = "plan_route_advice"  # only ever a warning
 IMPLEMENTATION = "implementation"
 ROUTINE_ROLES = {IMPLEMENTATION, "test", "research", "general"}
-CLAUDE_PROVIDER = "claudeAgent"
+CLAUDE_VENDOR = "claude"  # every Claude instance normalizes to this
 CLAUDE_MODEL_PREFIX = "claude-"
 FALLBACK_MARKER = "fallback:"  # compared against the lowercased task text
 CLAUDE_ROUTINE = ("Role {role} uses Codex gpt-6.2-sol (test) or "
@@ -187,7 +188,7 @@ def _routing_problem(tool_input: dict) -> str:
     """The denial text for a routine worker role sent to a Claude target, or ''."""
     role = str(tool_input.get("role") or "").lower()
     target = tool_input.get("target") or {}
-    claude = (target.get("providerInstanceId") == CLAUDE_PROVIDER
+    claude = (normalize_provider(target.get("providerInstanceId")) == CLAUDE_VENDOR
               or str(target.get("model") or "").startswith(CLAUDE_MODEL_PREFIX))
     if role not in ROUTINE_ROLES or not claude:
         return ""

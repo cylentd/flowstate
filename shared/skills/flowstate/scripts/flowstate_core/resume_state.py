@@ -5,7 +5,7 @@ from stat import S_ISREG
 from .conductor_registry import Fail
 from .constants import EXIT_INVALID_ITEM
 from .ledger_decision import full_path, given
-from .model_fallback import logical_stage, normalize_provider
+from .model_fallback import instance_of, logical_stage
 
 RESUME_FIELDS = ("checkpoint", "expected_preview", "resume_authorization")
 GRANTED, REVOKED = "granted", "revoked"
@@ -121,7 +121,7 @@ def fallback_exhausted(data, record):
     for original in attempts:
         target = original.get("switched_to")
         if target and any(row["outcome"] == "limit" and logical_stage(row) == logical_stage(original)
-                          and normalize_provider(row["provider"]) == target["provider"]
+                          and instance_of(row["provider"]) == instance_of(target["provider"])
                           and row["model"] == target["model"] for row in attempts):
             return True
     return False

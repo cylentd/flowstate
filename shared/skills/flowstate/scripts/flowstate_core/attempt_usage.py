@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from .conductor_registry import Fail
+from .model_fallback import normalize_provider
 
 
 def record_usage(rows, row, args):
@@ -33,7 +34,7 @@ def read_usage(provider, path):
 
 
 def usage_counts(provider, raw):
-    if provider in ('claude', 'claudeAgent'):
+    if normalize_provider(provider) == 'claude':
         fields = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
     elif provider == 'codex':
         fields = ('input_tokens', 'output_tokens', 'total_tokens')

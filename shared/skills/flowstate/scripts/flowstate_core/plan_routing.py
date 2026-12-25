@@ -9,8 +9,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .conductor_registry import Fail
-from .model_fallback import PROVIDER_INSTANCES, logical_stage, normalize_provider, switch_cause
-from .plan_usage import LOW, OK, OUT, PERCENT, READERS, RETRY_AFTER, STATES, active_mark, mark, parse_time
+from .model_fallback import (
+    CREDIT_NOTE, CREDITS_PLAN, PROVIDER_INSTANCES, is_credit_error, logical_stage, normalize_provider,
+    switch_cause,
+)
+from .plan_usage import LOW, NEVER, OK, OUT, PERCENT, READERS, RETRY_AFTER, STATES, active_mark, mark, parse_time
 
 BUILD, REVIEW = 'build', 'review'
 # T3 roles and receipt kinds, to the job whose routes they use. Anything else routes like a build.
@@ -18,7 +21,7 @@ JOBS = {'research': 'lookup', 'lookup': 'lookup', 'summary': 'lookup', 'design':
         'review': REVIEW, 'validate': REVIEW}
 UNNAMED = 'plans: name the provider and model on this dispatch. Run `flowstate.py route <job>` for the current choice.'
 WAIT = 'no plan can take this job now, so wait for a reset'
-REVIEWER = 'A review never uses the plan that built the work: `flowstate.py route review --builder <provider>`.'
+REVIEWER = 'A review never uses the vendor that built the work: `flowstate.py route review --builder <provider>`.'
 CLOCK ='%b %d %H:%M'
 
 
@@ -57,7 +60,7 @@ def status(policy, name, home, now):
     saved = active_mark(home, name, now)
     until = f'until {local(parse_time(saved["until"]))}' if saved else ''
     if saved.get('state') == OUT:
-        return Plan(OUT, until)
+        return Plan(OUT, 'until reset by hand' if parse_time(saved['until']) == NEVER else until)
     reading = READERS[settings['usage']](home, now) if settings.get('usage') else None
     left = reading.left if reading else saved.get('left')
     if reading:
@@ -79,15 +82,31 @@ def statuses(policy, home, now=None):
 
 def plan_of(policy, provider):
     """The plan that pays for a T3 provider instance or a receipt's provider name, or None."""
+    if listed := listed_plan(policy, provider):
+        return listed
     name = normalize_provider(provider)
     names = {provider, name, PROVIDER_INSTANCES.get(name)}
     return next((plan for plan, settings in policy['plans'].items()
                  if plan in names or names & set(settings['instances'])), None)
 
 
+def listed_plan(policy, provider):
+    """The plan that names this provider as itself or as one of its instances, or None."""
+    return next((plan for plan, settings in policy['plans'].items()
+                 if provider == plan or provider in settings['instances']), None)
+
+
+def plans_of_builder(policy, builder):
+    """Every plan of the builder's vendor, so no vendor reviews its own work."""
+    vendor = normalize_provider(builder)
+    same = {plan for plan, settings in policy['plans'].items()
+            if vendor in map(normalize_provider, settings['instances'])}
+    return {plan_of(policy, builder), *same}
+
+
 def pick(policy, plans, job, *, builder=None, skip=()):
     """The best rank of routes usable now. A low plan takes other jobs only when no healthy plan can."""
-    skipped = {*skip, plan_of(policy, builder)} if builder else set(skip)
+    skipped = {*skip, *plans_of_builder(policy, builder)} if builder else set(skip)
     ranks = [[route for route in rank if plan_of(policy, route.split('/')[0]) not in skipped]
              for rank in policy['jobs'].get(job, [])]
     first = (OK, LOW) if job in policy['taper_jobs'] else (OK,)
@@ -138,23 +157,33 @@ def mark_limit(policy, home, plan, now):
     mark(home, plan, OUT, until=until, now=now, check=lambda reopening: not reopening)
 
 
+def mark_no_credits(home, now):
+    """Mark the credits plan out until a person resets it, because no error or log names the renewal date."""
+    mark(home, CREDITS_PLAN, OUT, until=NEVER, now=now, check=lambda reopening: not reopening)
+
+
 def fallback(policy, home, rows, attempt, error, builder=None, now=None):
     """Move a failed stage to the next plan, once per attempt. A usage limit also marks the failed plan out."""
     now = now or datetime.now(timezone.utc)
     if attempt not in rows:
         return dict(action='unknown')
     row = rows[attempt]
-    cause = switch_cause(row['provider'], error)
+    credit_plan = policy['plans'].get(CREDITS_PLAN)
+    cause = switch_cause(row['provider'], error, credit_plan)
     if cause is None:
         return dict(action='not-limit')
     if 'switched_to' in row:
         return dict(action='already-switched')
     failed = plan_of(policy, row['provider'])
-    if cause == 'limit' and failed:
+    note = {}
+    if is_credit_error(row['provider'], error, credit_plan):
+        note = dict(note=CREDIT_NOTE)
+        mark_no_credits(home, now)
+    elif cause == 'limit' and failed:
         mark_limit(policy, home, failed, now)
     job = job_for(row.get('kind') or row['stage'])
     if job == REVIEW and not builder:
-        return dict(action='no-target')
+        return dict(action='no-target', **note)
     slot = logical_stage(row)
     earlier = [prior for prior in rows.values() if 'switched_to' in prior and logical_stage(prior) == slot]
     tried = {failed, *(plan_of(policy, prior['provider']) for prior in earlier)}
@@ -162,11 +191,11 @@ def fallback(policy, home, rows, attempt, error, builder=None, now=None):
     routes = [route for route in pick(policy, plans, job, builder=builder, skip=tried)
               if not block(policy, plans, job, *route.split('/', 1))]  # the dispatch gate asks the same question
     if not routes:
-        return dict(action='already-switched' if earlier else 'no-target')
+        return dict(action='already-switched' if earlier else 'no-target', **note)
     instance, model = routes[0].split('/', 1)
     provider = next((name for name, value in PROVIDER_INSTANCES.items() if value == instance), instance)
     return dict(action='switch', cause=cause, provider=provider, providerInstanceId=instance, model=model,
-                from_provider=row['provider'], from_model=row['model'], same_family_review=False)
+                from_provider=row['provider'], from_model=row['model'], same_family_review=False, **note)
 
 
 def lines(policy, plans):

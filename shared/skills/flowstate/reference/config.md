@@ -120,6 +120,8 @@ python $flow plan-set claude ok --left 40 --until 2026-12-27T16:00
 
 `route` prints the routes to use now, then each plan. Codex reports its quota in its session logs. Set Claude and Gemini with `plan-set`; a mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when Codex still reports quota above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
 
+**Claude credits.** A second provider instance, `claudeCredits`, can have its own plan, `claude-credits`, in `~/.flowstate/routing.json`. It is the same builder as `claude`, so neither reviews the other's work. On `Credit balance is too low`, first check that the provider sets `CLAUDE_CODE_ENTRYPOINT=sdk-ts` and `CLAUDE_AGENT_SDK_CLIENT_APP=t3-code`: without either it returns that text. `attempt-fallback` marks only `claude-credits` out, with no end date, because nothing names the renewal date. Run `plan-set claude-credits ok` when the setup is fixed or the credits renew.
+
 The hooks refuse a plan that is out, a low plan on a job another plan can take, an unnamed model, a worker that starts agents, a broken `plans.json` and Fable without a grant. Any other route gets a note naming the preferred one. They check worker dispatches only, so run `route lead` before launching a Lead.
 
 ### Fable grants
