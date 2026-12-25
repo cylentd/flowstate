@@ -268,3 +268,9 @@ def test_moving_a_release_item_does_not_move_its_approval(landing):
     landing[0].ok("move", extra[1], "--repo", "app")
     done = check(landing, action="production", target="live", extra=extra)
     assert (done.code, "ask was bound" in done.err) == (UNAUTHORIZED, True)
+
+
+def test_config_reference_says_who_records_evidence_without_a_gate_runner():
+    text = (Path(__file__).parents[1] / "reference/config.md").read_text(encoding="utf-8")
+    assert "Without one, the Lead that ran the gates records it, with real results only." in text
+    assert 'to `"pass"` only when their checks pass' in text
