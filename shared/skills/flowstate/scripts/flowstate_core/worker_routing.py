@@ -90,16 +90,17 @@ def plans_policy(home=None):
     return plan_routing.check_policy(routing_policy(PLANS, home=home))
 
 
-def plan_note(check, role, provider, model, home=None):
+def plan_note(check, role, provider, model, home=None, *, request=None):
     """plan_routing.block or plan_routing.advice for one dispatch, against the current state of each plan."""
     policy = plans_policy(home)
     plans = plan_routing.statuses(policy, Path(home or Path.home()))
-    return check(policy, plans, plan_routing.job_for(role), provider, model)
+    job = plan_routing.dispatch_job(policy, request) if request else plan_routing.job_for(role)
+    return check(policy, plans, job, provider, model)
 
 
-def plan_problem(role, provider, model, home=None):
+def plan_problem(role, provider, model, home=None, *, request=None):
     try:
-        return plan_note(plan_routing.block, role, provider, model, home)
+        return plan_note(plan_routing.block, role, provider, model, home, request=request)
     except Fail as err:
         return str(err)
     except Exception as err:  # the native gate allows a call when a check raises
@@ -110,7 +111,8 @@ def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     """Stateless check of (providerInstanceId, model, role) against routing.json for `mode`."""
     if mode == PLANS:
         target = tool_input.get('target') or {}
-        return plan_problem(tool_input.get('role'), target.get('providerInstanceId'), target.get('model'), home)
+        return plan_problem(tool_input.get('role'), target.get('providerInstanceId'), target.get('model'), home,
+                            request=tool_input)
     try:
         policy = routing_policy(mode, home=home)
     except Fail as err:

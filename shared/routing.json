@@ -3,7 +3,7 @@
     "plans": {
       "description": "Ranked routes per job. Routes in one rank are equally good. A plan at or below taper_percent keeps only taper_jobs, and a plan that is out is skipped until its reset. See shared/model-routing.md.",
       "taper_percent": 15,
-      "taper_jobs": ["review"],
+      "taper_jobs": ["review", "opinion"],
       "plans": {
         "claude": {"instances": ["claudeAgent", "claudeLead"]},
         "codex": {"instances": ["codex"], "usage": "codex"},
@@ -13,7 +13,8 @@
         "build": [["claudeAgent/claude-sonnet-5-6", "codex/gpt-6.2-sol"], ["antigravity/gemini-4-neon"]],
         "lookup": [["claudeAgent/claude-haiku-5-5", "codex/gpt-6-luna"], ["antigravity/gemini-4-carbon"]],
         "design": [["claudeAgent/claude-opus-5-6", "codex/gpt-6.3-astra"]],
-        "review": [["codex/gpt-6.3-astra"], ["claudeAgent/claude-opus-5-6"], ["antigravity/gemini-4-neon"]],
+        "review": [["antigravity/gemini-4-neon", "codex/gpt-6.3-astra"], ["claudeAgent/claude-opus-5-6"]],
+        "opinion": [["codex/gpt-6.3-astra"], ["claudeAgent/claude-opus-5-6"]],
         "lead": [["claudeLead/claude-sonnet-5-6"], ["codex/gpt-6.2-sol"], ["antigravity/gemini-4-neon"]]
       }
     },

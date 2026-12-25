@@ -102,7 +102,7 @@ def t3_plan_advice(tool_input):
     if not plans_active() or fable_grant.is_fable(target.get('model')):
         return ''
     return worker_routing.plan_note(plan_routing.advice, tool_input.get('role'), target.get('providerInstanceId'),
-                                    target.get('model'))
+                                    target.get('model'), request=tool_input)
 
 
 def native_plan_problem(kind):

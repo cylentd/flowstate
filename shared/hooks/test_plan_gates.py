@@ -38,9 +38,12 @@ def plans(tmp_path, monkeypatch):
     return mark
 
 
-def delegate(role, route, thread="lead"):
+def delegate(role, route, thread="lead", *, task="Do it", effort=None, effort_key="reasoningEffort"):
     provider, model = route
-    tool_input = {"role": role, "task": "Do it", "target": {"providerInstanceId": provider, "model": model}}
+    target = {"providerInstanceId": provider, "model": model}
+    if effort:
+        target["options"] = {effort_key: effort}
+    tool_input = {"role": role, "task": task, "target": target}
     call = {"tool_name": "mcp__t3-code__delegate_task", "tool_input": tool_input}
     return t3_tool_gate.decide(call, thread, lambda: LEDGER, lambda: "", NOW.date(), NOW)
 
@@ -67,7 +70,38 @@ def test_low_plan_keeps_reviews_and_hands_off_builds(plans):
 def test_plan_that_is_out_is_refused_for_every_role(plans):
     plans(codex="out")
     kind, text = delegate("review", ASTRA)
-    assert kind == "deny" and "claude-opus-5-6" in text
+    assert kind == "deny" and "gemini-4-neon" in text
+
+
+QUESTION = "Advisory opinion: the fix failed twice.\nRead only."
+
+
+@pytest.mark.parametrize("role", ["research", "general"])
+def test_low_codex_still_gives_one_advisory_opinion(plans, role):
+    plans(codex="low")
+    assert delegate(role, ASTRA, task=QUESTION, effort="medium") == ("allow", "")
+
+
+@pytest.mark.parametrize("role, route, task, effort", [
+    ("research", ASTRA, "Do it", "medium"), ("research", ASTRA, QUESTION, "high"),
+    ("research", ASTRA, QUESTION, None), ("research", SOL, QUESTION, "medium"),
+    ("implementation", ASTRA, QUESTION, "medium"),
+])
+def test_low_codex_stays_closed_to_anything_else(plans, role, route, task, effort):
+    plans(codex="low")
+    assert delegate(role, route, task=task, effort=effort)[0] == "deny"
+
+
+def test_opinion_falls_back_to_opus_when_codex_is_out(plans):
+    plans(codex="out")
+    kind, text = delegate("research", ASTRA, task=QUESTION, effort="medium")
+    assert (kind, "claude-opus-5-6" in text, "haiku" in text) == ("deny", True, False)
+
+
+@pytest.mark.parametrize("claude", ["ok", "low"])
+def test_opus_opinion_gets_no_advice_to_use_a_lookup_model(plans, claude):
+    plans(codex="out", claude=claude)
+    assert delegate("research", OPUS, task=QUESTION, effort="medium", effort_key="effort") == ("allow", "")
 
 
 def test_fable_still_needs_a_grant():
