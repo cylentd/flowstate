@@ -35,7 +35,7 @@ if SKILLS_DIR not in sys.path:
     sys.path.insert(0, SKILLS_DIR)
 from flowstate.scripts.flowstate_core.aliases import canon  # noqa: E402
 from flowstate.scripts.flowstate_core.fable_grant import is_fable  # noqa: E402
-from flowstate.scripts.flowstate_core import route_verification, worker_routing  # noqa: E402
+from flowstate.scripts.flowstate_core import owner_named, route_verification, worker_routing  # noqa: E402
 from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_ROUTINE_MODELS, OPUS_BUILD_EVIDENCE, allowed_claude_build, design_model_problem,
     normalize_provider,
@@ -184,6 +184,11 @@ def _send_problem(data: dict, thread_id: str, now: datetime) -> str:
     return ""
 
 
+def _named(tool_input: dict) -> bool:
+    """The task says the Owner named this target's model."""
+    return bool(owner_named.for_target(tool_input.get("task"), tool_input.get("target")))
+
+
 def _routing_problem(tool_input: dict) -> str:
     """The denial text for a routine worker role sent to a Claude target, or ''."""
     role = str(tool_input.get("role") or "").lower()
@@ -231,14 +236,15 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
                 problem = MODEL_UNNAMED if free else mode or t3_problem(tool_input, data_fn, nested=bool(nested))
                 if problem:
                     return RESERVE_RULE, problem
-                if not nested and (note := t3_plan_advice(tool_input)):
+                if not nested and not _named(tool_input) and (note := t3_plan_advice(tool_input)):
                     return ADVICE_RULE, note
             else:
-                target = tool_input.get("target") or {}
-                if problem := design_model_problem(tool_input.get("role"), target.get("model")):
-                    return DESIGN_RULE, problem
-                if not nested and (problem := _routing_problem(tool_input)):
-                    return RULE_ROUTING, problem
+                if not _named(tool_input):
+                    target = tool_input.get("target") or {}
+                    if problem := design_model_problem(tool_input.get("role"), target.get("model")):
+                        return DESIGN_RULE, problem
+                    if not nested and (problem := _routing_problem(tool_input)):
+                        return RULE_ROUTING, problem
                 if problem := t3_fable_problem(tool_input, nested=bool(nested)):
                     return RESERVE_RULE, problem
         if nested:
