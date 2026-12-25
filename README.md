@@ -1,100 +1,112 @@
-# flowstate
+# Flowstate
 
-flowstate coordinates coding agents across projects and ships the independently installable Agent Framework under `packages/agent-framework/`. Personal and machine-specific adaptations live outside the base in `~/.flowstate/` (`config.json` and `overrides/`).
+Stop babysitting multiple agent terminals. Feed your vision and ideas to one Orchestrator,
+stay in the zone, and let your agents build, review, QA, and land the code while you
+move on to the next idea.
 
-Edit files in this repo. Never author files directly under `~/.claude` or `~/.agents`; those paths are links back here.
+![How Flowstate works](shared/skills/flowstate/docs/flowstate-loop.svg)
 
-## Start a project
+You only get interrupted for real decisions, never for rebases, flaky setups,
+or merge housekeeping. Want just the portable engineering standards and domain reference
+shelves without orchestration? Grab [packages/agent-framework/](packages/agent-framework/README.md)
+standalone with `--profile framework-only`.
 
-Use `/flowstate <goal>` in the project thread. The **Orchestrator** handles questions directly and acts as **Lead** for one deliverable. For independently deliverable scopes, it routes work to their leads and gives you one status.
+## Quick start
 
-The **Orchestrator** is the role previously called the Coordinator. See [ROSTER.md](ROSTER.md) for the full org chart, specialist agents, optional Lead personas, and Departments. The [model routing guide](shared/model-routing.md) explains how Leads choose models for implementation and independent review, and how routing changes when provider capacity is limited.
+You need Git, Claude Code, Python 3.12 or newer, and a repo with a `main` branch on `origin`.
+By default a second provider (Codex or Gemini) reviews what Claude builds. Running it
+[with only Claude](docs/setup-reference.md#providers) isn't proven end to end yet.
 
-## Land changes and measure delivery
+This sets up your whole machine, not one repo, and there's no uninstall command yet. It:
 
-Flowstate records landing requests in a shared [land queue](shared/landing.md). The queue ticket store is available. Runner integration is tracked separately. Each repository still owns its required checks.
+- replaces `~/.codex/AGENTS.md`
+- stops Claude from chaining shell commands or running full test suites, in every project
+- turns on Remote Control and two third-party plugins in Claude Code
+- blocks commits straight to `main` in every repo
+- schedules background jobs on Windows and macOS
 
-The [delivery metrics command](scripts/delivery_metrics.py) reports landed changes, failed and interrupted attempts, and time spent with failing checks on the default branch over a selected UTC interval. It complements the per-attempt timing log below.
+[See everything it changes](docs/setup-reference.md#what-the-installer-changes) before you run it.
+If you already have your own `~/.claude/CLAUDE.md` or skills, it stops and changes nothing until you
+[make room for it](docs/setup-reference.md#if-you-already-have-your-own-files).
 
-## Layout
+```bash
+# Flowstate expects its checkout in ~/Projects (create the folder if you don't have one)
+cd ~/Projects
+git clone https://github.com/cylentd/flowstate.git
+cd flowstate
 
-```
-shared/                 vendor-neutral files, also read by other tools through ~/.agents
-  instructions.md       global rules  -> @imported by claude/CLAUDE.md
-  hooks/                compound_check.py + test   -> ~/.agents/hooks
-  scripts/              wrapper scripts for pipes  -> ~/.agents/scripts
-  skills/               one skill set              -> ~/.claude/skills and ~/.agents/skills
-claude/                 Claude Code only
-  CLAUDE.md             Claude-specific extras; imports shared/instructions.md. ~/.claude/CLAUDE.md is a 1-line stub that imports this.
-  hooks/                PreToolUse adapter -> ~/.claude/hooks
-  docs/reference/       dated ecosystem snapshots  -> ~/.claude/docs
-  settings.json         snapshot of ~/.claude/settings.json (install.py --capture to refresh)
-  statusline.py         snapshot of ~/.claude/statusline.py
-install.py              creates or repairs links and configures entry points
-```
+# Link the skills, agents, and hooks into ~/.claude and ~/.agents (python3 on macOS and Linux)
+python install.py
 
-## Install on a new machine
-
-```sh
-export FLOWSTATE_HOME="$HOME/Projects"/flowstate
-git clone https://github.com/cylentd/flowstate.git "$FLOWSTATE_HOME"
-python "$FLOWSTATE_HOME/install.py" --repo "$FLOWSTATE_HOME"
-```
-
-The installer uses junctions on Windows and symlinks on macOS and Linux. On Windows, `install.ps1` still accepts `-Check` and `-Capture`. The installer reports scheduler setup as deferred.
-
-**Ignore files.** The installer copies `git/ignore` (worktrees, scratch, `wake-home`, local settings and similar local-only artifacts) to `~/.flowstate/gitignore` and points git's `core.excludesfile` at it only when you have none set. An existing `core.excludesfile` is never replaced; the installer prints one line showing how to append ours. `python install.py --check` reports the file as `OK gitignore` or `FIX gitignore`. For a repo on a machine without the global file, `python install.py --gitignore-template <repo>` creates `<repo>/.gitignore` from `templates/gitignore`, or appends only the lines that are missing; it never removes or reorders existing lines and runs only when asked.
-
-## Private and custom changes
-
-flowstate is one public repo. Nothing personal, private or machine-specific goes in it. Keep those changes in `~/.flowstate/`, which is outside the repo and never committed:
-
-| Where | What it holds |
-|---|---|
-| `~/.flowstate/config.json` | Per-machine settings. Keys the repo reads: `store` (ledger location: `repo`, an absolute path or a `~/` path), `link_url` and `looks_url` (the Looks page base; `link_url` wins), `routing_doc` and `budget_doc` (doc pointers the Flowstate skill installer writes), `install.allJobs` (`true` installs every scheduled job), and `launch` (`domain`, `vercel_team`, `cloudflare_zone` and `showcase` for the `launch-game` skill). The root `install.py` creates the file when it is missing and keeps it on later runs. |
-| `~/.flowstate/overrides/` | Your private or custom files: extra agents, skills, references, scripts or hooks. Create the folder yourself. |
-| `~/.flowstate/lint-names.txt` | Optional, one name per line. See the name lint below. |
-
-How overrides apply today:
-
-- Only the Agent Framework installer (`packages/agent-framework/install.py`) reads overrides. The root `install.py` does not read `~/.flowstate/overrides/` yet.
-- Use a separate `--target`, not `$HOME`. The root `install.py` links `~/.claude/agents`, `~/.claude/skills` and `~/.agents/skills` back into this checkout. The framework installer refuses those paths as foreign files, and `--adopt` would write your override into the checkout.
-- Example: `mkdir -p ~/.flowstate/overrides`, then `python packages/agent-framework/install.py install --profile framework-only --overrides-dir ~/.flowstate/overrides --target <dir>`.
-- A file at `<overrides>/<path>` is copied to `<target>/<path>`. The tree mirrors the target, not the repo layout. An override replaces a repo file at the same path, so the override wins.
-- Layout, mirroring the install target: `.claude/agents/<name>.md` for agents, `.claude/skills/<skill>/` and `.agents/skills/<skill>/` for skills, `.agents/references/` for references (the framework's own reference module installs under `.agents/references/domains/`).
-- Overrides are copies, not links. A link inside the overrides directory is refused.
-- `check` reports a modified override. `uninstall` removes the files it installed, restores a backup if it adopted one, and refuses a file you changed locally.
-- Copying a hook only places the file. Register it in your own `settings.json`.
-- Rerun the framework installer after you change an override. Installer options are in the [Agent Framework README](packages/agent-framework/README.md).
-
-Name lint. The portability lint (`python shared/skills/flowstate/scripts/portability_lint.py --root <repo>`) can flag your personal names in the skills. It has no names by default, so none live in the repo. List yours in `~/.flowstate/lint-names.txt` (one per line) or in the `FLOWSTATE_LINT_NAMES` environment variable (comma separated). Matching is case-sensitive and whole-word. The file is read only on your machine.
-
-Rules for contributors:
-
-1. If a change is useful to everyone, make it generic and send it as a pull request.
-2. If it names you, your projects, your hosts or your paths, put it in overrides or `config.json`.
-3. Run `python scripts/leak_scan.py` before every commit (see Verify).
-
-## Verify
-
-Run `python scripts/leak_scan.py` before committing. It scans the working directory by default. To scan what you committed, run `python scripts/leak_scan.py --ref HEAD` (any commit works). It checks file names and contents for known personal identifiers, private repo and project names, personal checkout paths and local host URLs, and exits non-zero on a hit. The PR gate (`scripts/pr_gate.py`) and the **Platform** workflow run it on the proposed Git tree, and the PR check uses the base branch's rules. It permits the legacy ledger state `needs-david` and CLI flag `--david`. It does not inspect Git history or replace a dedicated secret scanner.
-
-```sh
+# Re-check the install anytime without changing anything
 python install.py --check
-python shared/hooks/test_compound_check.py
 ```
 
-Then in a Claude Code session run `/context` and confirm `~/.claude/CLAUDE.md` and the imported `claude/CLAUDE.md` appear under Memory files.
+The check should end with `0 problem(s)`. Then start Claude Code in your repo and type
+`/flowstate <your goal>`.
 
-The **Platform** workflow uploads install and land logs, suite reports, and skip reasons for Windows, macOS, and Ubuntu. It uses a temporary home and a local bare Git remote.
+### Standards only (zero orchestration)
 
-## Land time log
+```bash
+python packages/agent-framework/install.py install --profile framework-only
+```
 
-A successful `git land` appends branch age and size to `~/.agent-timelog/lands.jsonl`. Timed attempts add `result`, elapsed seconds and stage durations. Use `git timelog --runs` for median and p90 seconds, failed and killed counts, and the slowest stage per repo and lane. Use `git timelog` for branch-age quartiles per repo and kind. A `Kind: <word>` commit trailer overrides the inferred kind (`code`, `docs`, `tests`).
+Installs portable engineering standards and ten on-demand domain reference shelves into your
+home folder. The shelves cost zero tokens at startup. Keep personal overrides outside the repo with
+`--overrides-dir ~/.flowstate/overrides`, and roll back cleanly anytime with
+`python packages/agent-framework/install.py uninstall`. The full install already includes all of
+this, so run one or the other.
 
-Timed agent-config lands also record completed suites under `suites`. Each suite has a `wall_s` value in seconds. Pytest suites include up to ten `[seconds, "phase test_id"]` pairs under `slowest`. The log shortens phase and ID strings longer than 96 characters and ends them with `...`. If a suite runs again in the same land, the row keeps its slowest run and the durations from that run.
+## Built not to torch your tokens
 
-## Gotchas
+Running parallel agents naively burns through a week's quota in an afternoon. Flowstate
+keeps token spend tight by default:
 
-- Claude Code writes `~/.claude/settings.json`. Run `python install.py --capture` after changing hooks or permissions to refresh the checkout's snapshot.
-- Claude Code skips a symlinked or hard-linked `~/.claude/CLAUDE.md` in Cowork desktop sessions. The stub-plus-import approach avoids that.
+| Problem | What Flowstate does |
+|---|---|
+| 200k-token threads looping | Keeps state in a ledger on disk so sessions start fresh and light |
+| Paying frontier prices for everything | Routes by stage: cheap models for fixes/lookups, mid-tier for builds, frontier for judgment and review ([models per stage](shared/model-routing.md)) |
+| Burning tokens on chores | Python and shell scripts handle ledger updates, diff hashing, and land checks (0 tokens) |
+| Every worker running the full test suite | Workers run only affected tests; broader tests run once at land |
+| Bloated startup prompts | Domain references and optional modules load on demand (0 startup tokens) |
+
+## Try the CLIs by hand
+
+The same delivery path using the CLIs alone, after the full install, from a feature branch:
+
+```bash
+python $HOME/.claude/skills/flowstate/scripts/flowstate.py add --repo demo --title "Add count_lines" --kind story
+python $HOME/.claude/skills/flowstate/scripts/flowstate.py set 1 --state running --branch feature
+python $HOME/.claude/skills/testing/scripts/verdict.py record --verdict pass --by reviewer --note "ok"
+python $HOME/.claude/skills/testing/scripts/land_gate.py
+git land
+python $HOME/.claude/skills/flowstate/scripts/flowstate.py land-record 1 --hash <sha> --note "count_lines"
+```
+
+`land_gate.py` refuses a code change with no test. Add `"verdict": {"required": true}` to your
+repo's `.testing.json` and it also refuses a missing, failed, or stale review. `git land` refuses
+uncommitted changes and a branch that is behind `origin/main`. It doesn't run your tests, so run
+them first. `examples/tiny-cli/` is a practice project.
+
+These checks catch mistakes by cooperating agents. They are not a security control between
+agents running as the same OS user.
+
+## Docs
+
+| Read | For |
+|---|---|
+| [docs/setup-reference.md](docs/setup-reference.md) | What the installer changes, background jobs, private settings, repo layout |
+| [shared/skills/flowstate/README.md](shared/skills/flowstate/README.md) | Config, ledger store, adapters, hooks |
+| [shared/skills/lead/SKILL.md](shared/skills/lead/SKILL.md) | How the Lead sizes, dispatches, reviews, QAs, and lands |
+| [shared/skills/lead/reference/ledger.md](shared/skills/lead/reference/ledger.md) | Ledger fields and commands |
+| [packages/agent-framework/README.md](packages/agent-framework/README.md) | Standalone Agent Framework profiles, overrides, and board CLI |
+
+## Tests
+
+```bash
+# Run the suites your change touches (needs pytest)
+python scripts/run_suites.py --base origin/main
+
+# Before every commit: flags personal names, paths, and hosts
+python scripts/leak_scan.py
+```
