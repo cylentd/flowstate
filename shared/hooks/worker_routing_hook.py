@@ -7,7 +7,9 @@ SKILLS = str(Path(__file__).resolve().parents[1] / 'skills')
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 
-from flowstate.scripts.flowstate_core import fable_grant, ledger_io, plan_routing, worker_routing  # noqa: E402
+from flowstate.scripts.flowstate_core import (  # noqa: E402
+    fable_grant, ledger_io, owner_named, plan_routing, worker_routing,
+)
 from flowstate.scripts.flowstate_core.authority import UNREGISTERED, identify  # noqa: E402
 from flowstate.scripts.flowstate_core.conductor_registry import never_registered  # noqa: E402
 from flowstate.scripts.flowstate_core.constants import TASTE_REVIEWER  # noqa: E402
@@ -40,6 +42,27 @@ def is_unregistered(payload, thread, load, read_first):
         return False
 
 
+def owner_problem(text, provider, model, load, *, review):
+    """Why this dispatch's `Owner named model:` line cannot be honored, or ''. No marker reads no ledger."""
+    match = owner_named.parse(text, provider, model)
+    if not match:
+        return ''
+    try:
+        rows = load().get('attempts') or {}
+    except FileNotFoundError:
+        rows = {}  # A new store has no receipts.
+    except Exception:
+        return LEDGER_UNAVAILABLE
+    row = rows.get(worker_routing.attempt_id(text))
+    builder = (row or {}).get('builder_attempt')
+    problem = owner_named.refusal_for(match, rows, row, builder, provider, review=review)
+    return f'routing: {owner_named.FIELD} — {problem}' if problem else ''
+
+
+def load_ledger():
+    return ledger_io.load(ledger_io.ledger_path(store_dir()))
+
+
 def mode_problem():
     """None means normal without a stateless routing.json override. Empty string means active policy."""
     try:
@@ -59,20 +82,23 @@ def t3_problem(tool_input, load, *, nested=False):
     if mode in (worker_routing.BUDGET, worker_routing.PLANS):
         problem = worker_routing.stateless_t3_problem(tool_input, mode=mode)
         return problem or t3_fable_problem(tool_input, nested=nested)
+    named = bool(owner_named.for_target(tool_input.get('task'), target))
     if mode == worker_routing.NORMAL and worker_routing.has_stateless_policy(worker_routing.NORMAL):
         if problem := worker_routing.stateless_t3_problem(tool_input, mode=worker_routing.NORMAL):
             return problem
         return t3_fable_problem(tool_input, nested=nested)
     if fable_grant.is_fable(model):
-        if role != 'design':
+        if role != 'design' and not named:
             return worker_routing.CLAUDE_RESERVE
         return t3_fable_problem(tool_input, nested=nested)
     attempt = worker_routing.attempt_id(tool_input.get('task'))
     instance = target.get('providerInstanceId')
     provider = next((provider for provider, name in PROVIDER_INSTANCES.items() if name == instance), '')
+    if named and not provider:
+        provider = instance
     if not provider or not model:
         return 'reserve: specify the configured Codex provider and model, or queue the stage.'
-    if provider == 'claude' and (role != 'design' or model != CLAUDE_OPUS_MODEL):
+    if not named and provider == 'claude' and (role != 'design' or model != CLAUDE_OPUS_MODEL):
         return worker_routing.CLAUDE_RESERVE
     if role == 'review':
         options = target.get('options') or {}
@@ -86,7 +112,7 @@ def t3_problem(tool_input, load, *, nested=False):
         return LEDGER_UNAVAILABLE
     return worker_routing.dispatch_problem(data, attempt, provider, model,
                                            design=role == 'design', review=role == 'review',
-                                           implementation=role == 'implementation')
+                                           implementation=role == 'implementation', named=named)
 
 
 def plans_active():
@@ -105,10 +131,11 @@ def t3_plan_advice(tool_input):
                                     target.get('model'), request=tool_input)
 
 
-def native_plan_problem(kind):
-    """Native agents spend the Claude plan. When it is low, only agents that judge finished work may run."""
+def native_plan_problem(kind, *, named=False):
+    """Native agents spend the Claude plan. When it is low, only agents that judge finished work, or a model the
+    Owner named, may run."""
     role = 'review' if kind in JUDGE_AGENTS else 'build'
-    return worker_routing.plan_problem(role, PROVIDER_INSTANCES['claude'], kind or 'agent')
+    return worker_routing.plan_problem(role, PROVIDER_INSTANCES['claude'], kind or 'agent', named=named)
 
 
 def art_direction_problem(attempt):
@@ -157,7 +184,8 @@ def fable_problem(prompt, target, *, via, role='design'):
         return fable_grant.TARGET_REQUIRED
     provider, model = target
     try:
-        worker_routing.claim_fable(worker_routing.attempt_id(prompt), via=via, provider=provider, model=model, role=role)
+        worker_routing.claim_fable(worker_routing.attempt_id(prompt), via=via, provider=provider, model=model, role=role,
+                                   named=owner_named.line_for(prompt, provider, model))
     except worker_routing.Fail as err:
         return str(err)
     except Exception:

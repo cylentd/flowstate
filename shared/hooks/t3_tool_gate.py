@@ -27,7 +27,7 @@ from functools import cache
 from warn_log import append_event
 from worker_role import is_native_subagent, may_not_delegate
 from worker_routing_hook import (
-    RESERVE_RULE, is_unregistered, mode_problem, t3_fable_problem, t3_plan_advice, t3_problem,
+    RESERVE_RULE, is_unregistered, mode_problem, owner_problem, t3_fable_problem, t3_plan_advice, t3_problem,
 )
 
 SKILLS_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills")
@@ -35,7 +35,7 @@ if SKILLS_DIR not in sys.path:
     sys.path.insert(0, SKILLS_DIR)
 from flowstate.scripts.flowstate_core.aliases import canon  # noqa: E402
 from flowstate.scripts.flowstate_core.fable_grant import is_fable  # noqa: E402
-from flowstate.scripts.flowstate_core import route_verification, worker_routing  # noqa: E402
+from flowstate.scripts.flowstate_core import owner_named, route_verification, worker_routing  # noqa: E402
 from flowstate.scripts.flowstate_core.model_fallback import (  # noqa: E402
     CLAUDE_OPUS_MODEL, CLAUDE_ROUTINE_MODELS, OPUS_BUILD_EVIDENCE, allowed_claude_build, design_model_problem,
     normalize_provider,
@@ -55,6 +55,7 @@ DESIGN_RULE = "design_worker_model"
 ADVICE_RULE = "plan_route_advice"  # only ever a warning
 IMPLEMENTATION = "implementation"
 ROUTINE_ROLES = {IMPLEMENTATION, "test", "research", "general"}
+REVIEW_ROLES = {"review", "validate", "validation"}  # judge another vendor's work
 CLAUDE_VENDOR = "claude"  # every Claude instance normalizes to this
 CLAUDE_MODEL_PREFIX = "claude-"
 FALLBACK_MARKER = "fallback:"  # compared against the lowercased task text
@@ -184,6 +185,21 @@ def _send_problem(data: dict, thread_id: str, now: datetime) -> str:
     return ""
 
 
+def _named(tool_input: dict) -> bool:
+    """The task says the Owner named this target's model."""
+    return bool(owner_named.for_target(tool_input.get("task"), tool_input.get("target")))
+
+
+def _owner_problem(tool_input: dict, data_fn) -> str:
+    """Why the task's `Owner named model:` line cannot be honored, or ''."""
+    target = tool_input.get("target") if isinstance(tool_input, dict) else None
+    if not isinstance(target, dict):
+        return ""
+    review = str(tool_input.get("role") or "").lower() in REVIEW_ROLES
+    return owner_problem(tool_input.get("task"), target.get("providerInstanceId"), target.get("model"), data_fn,
+                         review=review)
+
+
 def _routing_problem(tool_input: dict) -> str:
     """The denial text for a routine worker role sent to a Claude target, or ''."""
     role = str(tool_input.get("role") or "").lower()
@@ -224,6 +240,8 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
                     active = worker_routing.active_mode()
                 except worker_routing.Fail:
                     return RESERVE_RULE, worker_routing.UNAVAILABLE
+                if problem := _owner_problem(tool_input, data_fn):
+                    return RESERVE_RULE, problem
                 if problem := route_verification.dispatch_problem(tool_input, data_fn, active):
                     return RESERVE_RULE, problem
             mode = mode_problem()
@@ -231,14 +249,15 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
                 problem = MODEL_UNNAMED if free else mode or t3_problem(tool_input, data_fn, nested=bool(nested))
                 if problem:
                     return RESERVE_RULE, problem
-                if not nested and (note := t3_plan_advice(tool_input)):
+                if not nested and not _named(tool_input) and (note := t3_plan_advice(tool_input)):
                     return ADVICE_RULE, note
             else:
-                target = tool_input.get("target") or {}
-                if problem := design_model_problem(tool_input.get("role"), target.get("model")):
-                    return DESIGN_RULE, problem
-                if not nested and (problem := _routing_problem(tool_input)):
-                    return RULE_ROUTING, problem
+                if not _named(tool_input):
+                    target = tool_input.get("target") or {}
+                    if problem := design_model_problem(tool_input.get("role"), target.get("model")):
+                        return DESIGN_RULE, problem
+                    if not nested and (problem := _routing_problem(tool_input)):
+                        return RULE_ROUTING, problem
                 if problem := t3_fable_problem(tool_input, nested=bool(nested)):
                     return RESERVE_RULE, problem
         if nested:

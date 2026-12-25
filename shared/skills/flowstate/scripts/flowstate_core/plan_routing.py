@@ -152,12 +152,13 @@ def suggestion(job, routes):
     return f'{text} {REVIEWER}' if job == REVIEW else text
 
 
-def block(policy, plans, job, provider, model):
-    """The refusal for a plan that is out, or that is low and saved for other jobs. '' allows the dispatch."""
+def block(policy, plans, job, provider, model, *, owner_named=False):
+    """The refusal for a plan that is out, or that is low and saved for other jobs. '' allows the dispatch.
+    A model the Owner named may use a low plan."""
     if not provider or not str(model or '').strip():
         return UNNAMED
     name = plan_of(policy, provider)
-    if name is None or plans[name].state == OK:
+    if name is None or plans[name].state == OK or owner_named and plans[name].state == LOW:
         return ''
     routes = pick(policy, plans, job)
     if plans[name].state == LOW:

@@ -8,7 +8,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from . import attempt_shortcuts, brief_lint, check_in, codex_attempt_usage, fable_grant, git_metadata, plan_routing, play_gate
+from . import attempt_shortcuts, brief_lint, check_in, codex_attempt_usage, fable_grant, git_metadata, owner_named, plan_routing, play_gate
 from . import route_verification, worker_routing
 from .aliases import canon
 from .conductor_registry import Fail
@@ -162,6 +162,7 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
     worker_fleet.require_slot(rows, remote_env)
     brief = brief_lint.require(args.brief, args.attempt, rows, kind, row['expected']['revision'],
                                date.fromisoformat(row['started'][:len('YYYY-MM-DD')]))
+    named = owner_named.record(rows, row, args.builder_attempt, brief, route)
     if ledger is not None or fable_grant.is_fable(row['model']):
         try:
             fable_grant.bind_start(ledger if ledger is not None else {}, row, args.attempt, args.item)
@@ -169,9 +170,10 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
             if mode == worker_routing.RESERVE:
                 raise Fail(f'reserve: {err}', err.code) from err
             raise
-    if mode == worker_routing.PLANS and (problem := worker_routing.plan_problem(kind, row['provider'], row['model'])):
+    if mode == worker_routing.PLANS and (
+            problem := worker_routing.plan_problem(kind, row['provider'], row['model'], named=named)):
         raise Fail(problem, 2)
-    if problem := design_model_problem(kind, row['model']):
+    if not named and (problem := design_model_problem(kind, row['model'])):
         raise Fail(f'reserve: {problem}' if mode == worker_routing.RESERVE else problem, 2)
     if args.thought_level is not None:
         row['thought_level'] = args.thought_level
@@ -181,7 +183,8 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
         row[worker_routing.KEY] = mode
     elif mode == worker_routing.RESERVE:
         worker_routing.check_start(rows, row, args, brief)
-    elif kind == 'build' and normalize_provider(args.provider) == 'claude' and args.model.lower() in CLAUDE_OPUS_MODELS:
+    elif (not named and kind == 'build' and normalize_provider(args.provider) == 'claude'
+            and args.model.lower() in CLAUDE_OPUS_MODELS):
         evidence = hard_slice_evidence(brief)
         if not evidence:
             raise Fail(OPUS_BUILD_EVIDENCE, 2)

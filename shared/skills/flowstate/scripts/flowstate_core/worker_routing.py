@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import fable_grant, plan_routing
+from . import fable_grant, owner_named, plan_routing
 from .authority import EA, LEAD, LOCAL, ORCHESTRATOR, UNREGISTERED, bind_message, identify, owner_words, require_role
 from .conductor_registry import Fail, never_registered
 from .model_fallback import (
@@ -90,17 +90,18 @@ def plans_policy(home=None):
     return plan_routing.check_policy(routing_policy(PLANS, home=home))
 
 
-def plan_note(check, role, provider, model, home=None, *, request=None):
+def plan_note(check, role, provider, model, home=None, *, request=None, **options):
     """plan_routing.block or plan_routing.advice for one dispatch, against the current state of each plan."""
     policy = plans_policy(home)
     plans = plan_routing.statuses(policy, Path(home or Path.home()))
     job = plan_routing.dispatch_job(policy, request) if request else plan_routing.job_for(role)
-    return check(policy, plans, job, provider, model)
+    return check(policy, plans, job, provider, model, **options)
 
 
-def plan_problem(role, provider, model, home=None, *, request=None):
+def plan_problem(role, provider, model, home=None, *, request=None, named=False):
     try:
-        return plan_note(plan_routing.block, role, provider, model, home, request=request)
+        options = dict(owner_named=True) if named else {}
+        return plan_note(plan_routing.block, role, provider, model, home, request=request, **options)
     except Fail as err:
         return str(err)
     except Exception as err:  # the native gate allows a call when a check raises
@@ -109,10 +110,11 @@ def plan_problem(role, provider, model, home=None, *, request=None):
 
 def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     """Stateless check of (providerInstanceId, model, role) against routing.json for `mode`."""
+    named = bool(owner_named.for_target(tool_input.get('task'), tool_input.get('target')))
     if mode == PLANS:
         target = tool_input.get('target') or {}
         return plan_problem(tool_input.get('role'), target.get('providerInstanceId'), target.get('model'), home,
-                            request=tool_input)
+                            request=tool_input, named=named)
     try:
         policy = routing_policy(mode, home=home)
     except Fail as err:
@@ -124,7 +126,7 @@ def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     model = str(target.get('model') or '')
     role = str(tool_input.get('role') or 'general').lower()
     allow = policy.get('allow') or {}
-    if allow == '*':
+    if allow == '*' or named:
         return ''
     rule = allow.get(provider) if isinstance(allow, dict) else None
     if not provider or not model or not isinstance(rule, dict):
@@ -246,7 +248,8 @@ def register(sub, locked, load, save):
     setter.set_defaults(func=execute)
     claim = sub.add_parser('attempt-claim-fable', help='claim a granted Fable receipt before hookless dispatch')
     claim.add_argument('attempt')
-    claim.set_defaults(func=lambda args: claim_fable(args.attempt, via='direct'))
+    claim.set_defaults(func=lambda args: claim_fable(args.attempt, via='direct', named=(
+        load().get('attempts') or {}).get(args.attempt, {}).get(owner_named.FIELD)))
 
 
 def unit(row):
@@ -257,11 +260,14 @@ def unit(row):
 def check_start(rows, row, args, brief):
     provider = normalize_provider(row['provider'])
     kind, model = row['kind'], row['model']
+    named = owner_named.FIELD in row
     fable = provider == 'claude' and model == FABLE_MODEL and kind == 'design'
     if fable and fable_grant.ITEM_KEY in row:
         if any(prior['model'] in (FABLE_MODEL, 'fable') and unit(prior) == unit(row)
                for prior in rows.values()):
             raise Fail('reserve: Fable attempt already recorded for this unit', 2)
+    elif named:
+        pass
     elif provider == 'claude' and model == CLAUDE_OPUS_MODEL and kind == 'design':
         direction = ART_DIRECTION.search(brief or '')
         if not direction:
@@ -269,7 +275,7 @@ def check_start(rows, row, args, brief):
         row['art_direction'] = direction[0].rstrip()
     elif not reserve_model_allowed(provider, model, kind):
         raise Fail(MODEL_DENIAL, 2)
-    if kind == 'build' and model == MODELS['codex']['small']:
+    if kind == 'build' and model == MODELS['codex']['small'] and not named:
         criterion = SMALL_BUILD.search(brief or '')
         if not criterion:
             raise Fail(SMALL_BUILD_REQUIRED, 2)
@@ -302,8 +308,10 @@ def art_direction_receipt_problem(attempt, row):
     return ''
 
 
-def dispatch_problem(data, attempt, provider, model, *, design=False, review=False, implementation=False):
-    """Check the reservation at the dispatch boundary after the mode has been read."""
+def dispatch_problem(data, attempt, provider, model, *, design=False, review=False, implementation=False,
+                     named=False):
+    """Check the reservation at the dispatch boundary after the mode has been read. An Owner-named model skips
+    the model rules; the receipt must still match."""
     rows = data.get('attempts') if isinstance(data, dict) else None
     row = rows.get(attempt) if attempt and isinstance(rows, dict) else None
     if not isinstance(row, dict) or row.get(KEY) != RESERVE or row.get('outcome') != 'open' or row.get('observed'):
@@ -316,6 +324,13 @@ def dispatch_problem(data, attempt, provider, model, *, design=False, review=Fal
         return 'reserve: design dispatch requires a matching design attempt.'
     if implementation and row.get('kind') != 'build':
         return 'reserve: implementation dispatch requires a build attempt.'
+    if (row.get('kind') in REVIEW_KINDS) != review:
+        return 'reserve: review and validation attempts require a fresh review delegate.'
+    return '' if named else model_problem(attempt, row, provider, model, design)
+
+
+def model_problem(attempt, row, provider, model, design):
+    """The reserve-mode rules on which model may take this receipt."""
     if problem := design_model_problem(row.get('kind'), model):
         return f'reserve: {problem}'
     fable = model == FABLE_MODEL and fable_grant.ITEM_KEY in row
@@ -328,21 +343,21 @@ def dispatch_problem(data, attempt, provider, model, *, design=False, review=Fal
         return MODEL_DENIAL
     if row.get('kind') == 'build' and model == MODELS['codex']['small'] and not row.get('small_build'):
         return SMALL_BUILD_REQUIRED
-    if (row.get('kind') in REVIEW_KINDS) != review:
-        return 'reserve: review and validation attempts require a fresh review delegate.'
     return ''
 
 
-def claim_fable(attempt, *, via, provider=fable_grant.PROVIDER, model=FABLE_MODEL, role='design'):
+def claim_fable(attempt, *, via, provider=fable_grant.PROVIDER, model=FABLE_MODEL, role='design', named=None):
     """Consume one open authorization under the same lock used by receipt writers."""
     def authorize(data):
         row = fable_grant.dispatch_row(data, attempt, provider, model)
         mode = active_mode()
         problem = ''
         if mode == RESERVE:
-            problem = dispatch_problem(data, attempt, provider, model, design=True)
+            kind = row.get('kind') if named else 'design'
+            problem = dispatch_problem(data, attempt, provider, model, design=kind == 'design',
+                                       review=kind in REVIEW_KINDS, named=bool(named))
         elif has_stateless_policy(mode):
-            problem = stateless_t3_problem(dict(role=role, target=dict(
+            problem = stateless_t3_problem(dict(role=role, task=named, target=dict(
                 providerInstanceId=PROVIDER_INSTANCES[provider], model=model)), mode=mode)
         if problem:
             raise Fail(problem, 2)
