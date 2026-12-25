@@ -29,6 +29,18 @@ For a new thread, require Owner's direct request to launch that project's Orches
 2. Read the launched thread. Require the returned raw ID, environment and project to match the request, with an idle top-level thread, no parent, delegation, queued startup or active run. Use those observed host IDs with `fs launch-orchestrator register ID --to t3:<id> --environment-id ENV --project-id PROJECT`. A refusal leaves the thread idle.
 3. After verifying the live Orchestrator route in `fs portfolio`, queue a single `t3_thread_send` with the receipt's `send_request_id` as `clientRequestId`. Message: “Start the project's Flowstate Orchestrator from launch receipt ID. Follow the verified entry in the T3 Orchestrator adapter.” Include the requested goal reference if present. Reconcile uncertain delivery on that recipient and request ID before considering another send.
 
+## Replace a live Orchestrator
+
+Only Owner starts this, by typing the command in their own terminal at the project's root. Give them the command with the thread `fs portfolio` shows, and never run it for them. `fs` does not resolve in their shell, so write out the full path of the installed `flowstate.py`:
+
+```
+python <full path>/flowstate.py replace-orchestrator t3:<current Orchestrator>
+```
+
+It prints an approval `id`: single use, 24 hours, naming that thread and project. Running it again supersedes the earlier one. Then run `fs launch-orchestrator prepare --path ROOT --replace ID` in place of step 1 above, and follow steps 2 and 3. `register` moves the routes to the new thread, which starts its own chain under the EA. Asks, holds, deliveries and ticket grants stay. Then settle the old thread.
+
+A refusal changes nothing: the named thread is not the live Orchestrator, another one is live for the project, it holds a second project (move that first), or the approval is used, superseded, expired, for another project, or was prepared by an earlier Executive Assistant. A Lead scope that named no project keeps naming none until an ordinary Lead launch.
+
 ## Run on events
 
 On an event wake, run `fs ea-inbox --event EVENT_ID` in the event's mapped store before speaking. If `wake_event.quiet_noop` is true, emit zero Owner-visible output, including any preamble, even if an Owner ask remains open. If an acknowledged wake has fresh events or challenges, surface only that fresh work.

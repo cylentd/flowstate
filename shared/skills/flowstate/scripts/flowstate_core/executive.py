@@ -5,7 +5,8 @@ nothing, and Lead checks ask for an Orchestrator above the Lead, not for the cha
 """
 from .authority import bind_message
 from .conductor_registry import (
-    EA, ROOT_MARK, Fail, bound_coordinator, current_t3_thread, is_stale, one_thread_token, registration, t3_tokens)
+    EA, ROOT_MARK, WITHHELD, Fail, bound_coordinator, current_t3_thread, is_stale, one_thread_token, registration,
+    t3_tokens)
 from .remote_attempt import launched
 from .store import project_identity
 
@@ -98,7 +99,7 @@ def bind_project(data, orchestrator, project):
         if found not in (None, project):
             raise Fail(f"{scope} reports to {orchestrator} but belongs to project {found}; bind it to that "
                        "project's Orchestrator first", 2)
-        if found:
+        if found and not data["conductors"][scope].get(WITHHELD):
             data["conductors"][scope]["project_binding"] = found
     if entry.get("project_binding") not in (None, project):
         raise Fail(f"{orchestrator} is bound to project {entry['project_binding']}, not {project}", 2)

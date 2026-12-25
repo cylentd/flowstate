@@ -10,11 +10,11 @@ import sys
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
-from . import wake_binding
+from . import orchestrator_replace, wake_binding
 from .authority import EA, bind_message, identify, require_role
 from .conductor_registry import (
     ORCHESTRATOR, Fail, bind_scope, bound_coordinator, current_t3_thread, is_coordinator, is_stale, one_thread_token,
-    registration)
+    registration, settle_lines)
 from .constants import EXIT_INVALID_ITEM
 from .coordinator_rotation import resume, verified_launch
 from .executive import bind_project, live_orchestrator, report_to, scope_project
@@ -52,7 +52,7 @@ def prepare(data, entry, project, caller, message, stamp):
     require_vacant(data, project)
     same = {"project": project, "status": PREPARED, **host}
     for row in rows.values():
-        if all(row[field] == value for field, value in same.items()):
+        if "replaces" not in row and all(row[field] == value for field, value in same.items()):
             return row, False
     bind_message(data, message, f"starting an Orchestrator for {entry['name']}", False)
     rows[key] = {"id": key, "launch_request_id": f"orchestrator-launch-{key}", "status": PREPARED, "project": project,
@@ -72,14 +72,21 @@ def register_thread(data, row, caller, args, stamp):
         if row["new"] != token:
             raise Fail(f"launch {row['id']} already registered {row['new']}", EXIT_INVALID_ITEM)
         return False
+    old = row.get("replaces")
+    if old:
+        orchestrator_replace.require_preparer(row, caller)
+        orchestrator_replace.usable(data, row["id"], row["project"])
     if registration(data, token):
         raise Fail(f"{token} already holds or held a role; launch a fresh thread", EXIT_INVALID_ITEM)
-    require_vacant(data, row["project"])
+    require_vacant(data, row["project"], but=old)
     data.setdefault("coordinators", {})[token] = {
         "session": token, "seen": stamp, "registered": stamp, "role": ORCHESTRATOR, "predecessor": caller.token,
         "reports_to": caller.token, "project_binding": row["project"],
         "root_provenance": {"via": "/flowstate ea", "token": caller.token, "message": row["authorized_by"]}}
-    take_over(data, row["project"], token, stamp)
+    if old:
+        orchestrator_replace.retire(data, row, token, stamp)
+    else:
+        take_over(data, row["project"], token, stamp)
     row.update(status=REGISTERED, new=token, registered=stamp,
                send_request_id=f"orchestrator-start-{row['id']}")
     return True
@@ -137,6 +144,8 @@ def change(data, args, stamp):
     project = project_identity(entry["root"])
     if args.action == "adopt":
         return adopt(data, project, caller, one_thread_token(args.orchestrator, "--orchestrator")), True
+    if args.replace:
+        return orchestrator_replace.prepare(data, entry, project, caller, args.replace, stamp)
     return prepare(data, entry, project, caller, args.authorized_by, stamp)
 
 
@@ -163,14 +172,17 @@ def register(sub, locked, load, save, now):
                 save(data)
         print(json.dumps(result))
         if args.action == "register":  # the new thread cannot be bound from here; its receipt enforces it
-            for line in missing_wake(result["new"]):
+            settle = settle_lines(data, result.get("replaces", ""))
+            for line in settle + missing_wake(result["new"]):
                 print(line, file=sys.stderr)
 
     parser = sub.add_parser("launch-orchestrator", help="the Executive Assistant starts or adopts a project's Orchestrator")
     actions = parser.add_subparsers(dest="action", required=True)
     first = actions.add_parser("prepare", help="get the launch request for one portfolio project")
     first.add_argument("--path", required=True, help="the project's root")
-    first.add_argument("--authorized-by", required=True, metavar="MESSAGE", help="host id of the user's message")
+    why = first.add_mutually_exclusive_group(required=True)
+    why.add_argument("--authorized-by", metavar="MESSAGE", help="host id of the user's message")
+    why.add_argument("--replace", metavar="APPROVAL", help="the id the user's replace-orchestrator printed")
     first.set_defaults(func=run_change)
     second = actions.add_parser("register", help="register the thread the host launched")
     second.add_argument("id")

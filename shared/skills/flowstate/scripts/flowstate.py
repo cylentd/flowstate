@@ -12,7 +12,7 @@ import ledger_commands
 import preflight
 import ticket
 from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, incidents, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, wake_binding, worker_fleet, write_guard
-from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, owner_relay, portfolio, post_command, registration_args, taste_migration, taste_receipt, worker_routing
+from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, orchestrator_replace, owner_relay, portfolio, post_command, registration_args, taste_migration, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.authority import authorize_hello, identify, require_scope_control
 from flowstate_core.attempt_delivery import register as register_delivery
@@ -20,7 +20,7 @@ from flowstate_core.attempt_receipts import expired_by_item, register as registe
 from flowstate_core.conductor_launch import register as register_launch
 from flowstate_core.conductor_registry import (
     Fail, caller_lead_scopes, hand_off, handoff_scope, hello_entry, require_unretired,
-    settle_launched, settle_lines, stale_coordinator_lines, t3_tokens, who_rows,
+    kept_binding, settle_launched, settle_lines, stale_coordinator_lines, t3_tokens, who_rows,
 )
 from flowstate_core.self_pull import answer_lines
 from flowstate_core.constants import EXIT_ALREADY_ANSWERED, EXIT_INVALID_ITEM, LEDGER_LOCK_WAIT
@@ -293,8 +293,7 @@ def cmd_hello(args):
         settle_launched(data, args.repo, args.session, entry["seen"])
         if not t3_tokens(old.get("session")) & t3_tokens(args.session):
             data.get("coordinator_bindings", {}).pop(args.repo, None)
-            if old.get("project_binding"):
-                entry["project_binding"] = old["project_binding"]  # The scope keeps its project, not its Orchestrator.
+            entry.update(kept_binding(old))  # The scope keeps its project, not its Orchestrator.
         data["conductors"][args.repo] = entry
         save(data)
     wake_binding.warn(args.repo, args.session)
@@ -423,6 +422,7 @@ def build_parser(batch_state=None):
     ea_events.register(sub, locked, load, save, now)
     incidents.register(sub, __file__)
     orchestrator_launch.register(sub, locked, load, save, now)
+    orchestrator_replace.register(sub, locked, load, save, now)
     portfolio.register(sub, load)
     owner_relay.register(sub, locked, load, save, now, find_item, notify_answer)
     landing_authority.register(sub, load, find_item)
