@@ -27,7 +27,7 @@ PERCENT = 100
 CANONICAL_STAGES = looks_public.CANONICAL_STAGES
 FAILED_OUTCOMES = frozenset(("failed", "rejected", "expired", "error"))
 SUCCESS_OUTCOMES = frozenset(("accepted", "passed", "ok"))
-PROVIDER_NAMES = {"codex": "codex", "claudeAgent": "claude", "claude": "claude", "antigravity": "antigravity"}
+PROVIDER_NAMES = {"codex": "codex", "claudeAgent": "claude", "claudeCredits": "claude", "claude": "claude", "antigravity": "antigravity"}
 
 
 def _module(name):

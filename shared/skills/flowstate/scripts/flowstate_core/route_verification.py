@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import fable_grant, worker_routing
 from .conductor_registry import Fail
-from .model_fallback import PROVIDER_INSTANCES, normalize_provider
+from .model_fallback import instance_of
 
 FIELD = 'routing_verification'
 FALLBACK = re.compile(r'^Fallback:[ \t]+(\S+)[ \t]*\r?$', re.IGNORECASE | re.MULTILINE)
@@ -146,7 +146,7 @@ def fallback_check(rows, route, receipt, *, current_attempt=None):
 
 
 def receipt_route(provider, model, effort, host):
-    return dict(provider=PROVIDER_INSTANCES.get(normalize_provider(provider), provider), model=model,
+    return dict(provider=instance_of(provider), model=model,
                 reasoning_effort=effort, host=host)
 
 

@@ -48,7 +48,7 @@ Run `attempt-fallback` on a failed Codex attempt and on a Claude usage-limit or 
 
 When a design attempt switches to Codex, `attempt-fallback` selects Astra in either mode. Keep the design kind and role on the new attempt.
 
-For review or validation fallback, pass `--builder-provider`. Review fallback returns exit 4 if the builder's provider is unknown or matches the fallback target. For independent test validation, log any `same_family_review: true` exception in the ledger note. Independent validation, reviews and approvals still block dependent work.
+For review or validation fallback, pass `--builder-provider`. Review fallback returns exit 4 if the builder's provider is unknown or matches the fallback target. `claudeAgent`, `claudeLead` and `claudeCredits` are one builder, `claude`. For independent test validation, log any `same_family_review: true` exception in the ledger note. Independent validation, reviews and approvals still block dependent work.
 
 Pass `--kind` on every `attempt-start` and close every attempt on the worker's report, including failures. `attempt-split`, `po_observe.py` and the quality flags in `greet` share the closed-attempt checks. They flag Claude builds outside the approved routes and Claude judgment models on checklist QA, lookups or summaries. Check on events (Owner, 2026-11-25, #744 (6a)).
 
