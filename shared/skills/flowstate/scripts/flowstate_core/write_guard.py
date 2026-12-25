@@ -23,6 +23,7 @@ WORKER_ALLOWED_COMMANDS = frozenset({
     "idle-check",  # read-only: lists idle live Leads (#1498)
     "attempt-check", "attempt-deliver", "attempt-report", "attempt-split", "attempt-verify",
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger
+    "cloud-wait",  # reads the ledger and origin only
     "ticket authority", "ticket stale",
     "taste-record",  # writes taste.json beside captures and records the ledger round with --item (#1535)
     "challenges", "holds", "owner-approval", "portfolio", "owner-vision",

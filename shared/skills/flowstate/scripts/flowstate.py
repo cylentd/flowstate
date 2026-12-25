@@ -11,7 +11,7 @@ from pathlib import Path  # Legacy by-path callers patch pathlib file reads.
 import ledger_commands
 import preflight
 import ticket
-from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, incidents, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, wake_binding, worker_fleet, write_guard
+from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, incidents, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, remote_cloud, wake_binding, worker_fleet, write_guard
 from flowstate_core import ask_dedupe, routing_sync, coordinator_rotation,coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, orchestrator_replace, owner_relay, portfolio, post_command, registration_args, taste_migration, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.authority import authorize_hello, identify, require_scope_control
@@ -406,6 +406,7 @@ def build_parser(batch_state=None):
     register_delivery(sub, locked, load, save)
     register_remote_ledger(sub, locked, load, save)
     register_remote_worker(sub)
+    remote_cloud.register(sub, locked, load, save)
     register_launch(sub, locked, load, save, now)
     executive.register(sub, locked, load, save, now)
     ea_events.register(sub, locked, load, save, now)
