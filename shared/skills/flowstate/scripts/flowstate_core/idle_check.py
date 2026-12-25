@@ -10,56 +10,58 @@ from .aliases import canon
 from .conductor_registry import Fail, session_tokens, settle_call, t3_tokens, with_fix
 from .constants import EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, UNSETTLED_GRACE_MINUTES, UNSETTLED_WINDOW_HOURS
 from .self_pull import (
-    _minutes_since, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer, is_live_lead_token,
-    scope_has_running_work, scope_is_held, unacted_answers)
+    _minutes_since, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer,
+    scope_has_live_work, scope_is_held, sweep_session, unacted_answers)
 from .stuck_queue import SOURCE_PHRASES, rotate_line, rotation_hints, stuck_leads
 
 UNREADABLE_FIX = "repair or restore the ledger file (see `store-path`), then re-run idle-check"
 
 
-def idle_leads(data):
-    """One row per live Lead with no running item, no open attempt and no hold in its scope but
+def idle_leads(data, now):
+    """One row per checked Lead with no live work, no open attempt and no hold in its scope but
     eligible queued P1/P2 items: scope, session and its top MAX_REPORTED_ITEMS items."""
     rows = []
     for scope, entry in sorted((data.get("conductors") or {}).items()):
-        tokens = sorted(t3_tokens(entry.get("session", "")))
-        if not any(is_live_lead_token(data, token) for token in tokens):
+        session = sweep_session(data, entry)
+        if not session:
             continue
-        if scope_is_held(data, scope) or scope_has_running_work(data, scope):
+        if scope_is_held(data, scope) or scope_has_live_work(data, scope, now):
             continue
         eligible = [item for item in eligible_queue(data, scope) if not is_handled_answer(data, item)]
         if eligible:
-            rows.append({"kind": "idle", "scope": scope, "session": entry["session"], "queued": len(eligible),
+            rows.append({"kind": "idle", "scope": scope, "session": session, "queued": len(eligible),
                          "items": [{"id": i["id"], "priority": effective_priority(i), "title": i.get("title", "")}
                                    for i in eligible[:MAX_REPORTED_ITEMS]]})
     return rows
 
 
 def waiting_answers(data, now):
-    """One row per answered item no one acted on, in a scope with a live Lead. Running work or an
+    """One row per answered item no one acted on, in a scope with a checked Lead. Running work or an
     open attempt does not hide it (#1505)."""
     rows = []
     for scope, entry in sorted((data.get("conductors") or {}).items()):
-        if not any(is_live_lead_token(data, token) for token in t3_tokens(entry.get("session", ""))):
+        session = sweep_session(data, entry)
+        if not session:
             continue
         for item, minutes in unacted_answers(data, now):
             if item.get("repo") == scope:
-                rows.append({"kind": "answer", "scope": scope, "session": entry["session"], "id": item["id"],
+                rows.append({"kind": "answer", "scope": scope, "session": session, "id": item["id"],
                              "title": item.get("title", ""), "answered_via": item.get("answered_via", ""),
                              "minutes": minutes})
     return rows
 
 
 def waiting_delivered(data, now):
-    """One row per open attempt delivered but not closed, in a scope with a live Lead: the Lead
+    """One row per open attempt delivered but not closed, in a scope with a checked Lead: the Lead
     is likely waiting on a worker whose report is in (#1503). Running work does not hide it."""
     rows = []
     for scope, entry in sorted((data.get("conductors") or {}).items()):
-        if not any(is_live_lead_token(data, token) for token in t3_tokens(entry.get("session", ""))):
+        session = sweep_session(data, entry)
+        if not session:
             continue
         for attempt_id, record, minutes in delivered_unclosed(data, now):
             if canon(data, record["expected"]["scope"]) == scope:
-                rows.append({"kind": "delivered", "scope": scope, "session": entry["session"],
+                rows.append({"kind": "delivered", "scope": scope, "session": session,
                              "attempt": attempt_id, "id": record.get("task", ""),
                              "stage": record.get("stage", ""), "minutes": minutes})
     return rows
@@ -131,7 +133,7 @@ def register(sub, load):
         try:
             data = load()
             now = datetime.now(timezone.utc)
-            rows = idle_leads(data) + waiting_answers(data, now) + waiting_delivered(data, now)
+            rows = idle_leads(data, now) + waiting_answers(data, now) + waiting_delivered(data, now)
             rows += unsettled_leads(data, now) + stuck_leads(data, now)
             hints = rotation_hints(data, now)  # a hint informs; it never fails the sweep
         except (Fail, AttributeError, TypeError, ValueError) as err:

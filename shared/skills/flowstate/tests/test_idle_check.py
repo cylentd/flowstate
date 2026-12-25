@@ -109,6 +109,68 @@ def test_one_idle_lead_fails_the_sweep_even_when_another_has_running_work(invoke
     assert [row["scope"] for row in json.loads(out)] == ["plush"]
 
 
+@pytest.mark.parametrize("seen", [SEEN, "2000-01-01T00:00:00+00:00"], ids=["seen-now", "stopped"])
+def test_an_orchestrator_that_is_its_own_lead_is_listed_even_when_stopped(invoke, seen):
+    data = ledger_data([item(1)], session=COORDINATOR, seen=seen)
+    data["conductors"]["plush"].pop("predecessor")
+
+    code, out, _ = invoke(data, "--json")
+
+    assert code == EXIT_IDLE_WITH_WORK
+    assert [(row["kind"], row["session"]) for row in json.loads(out)] == [("idle", COORDINATOR)]
+
+
+@pytest.mark.parametrize("project,sessions", [("repo-a", [COORDINATOR]), ("repo-b", [])],
+                         ids=["same-project", "other-project"])
+def test_a_scope_whose_lead_is_stale_is_listed_under_its_projects_orchestrator(invoke, project, sessions):
+    data = ledger_data([item(1)], seen="2000-01-01T00:00:00+00:00", project_binding="repo-a")
+    data["coordinators"][COORDINATOR]["project_binding"] = project
+
+    _, out, _ = invoke(data, "--json")
+
+    assert [row["session"] for row in json.loads(out)] == sessions
+
+
+STALE = "2000-01-01T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("session", [COORDINATOR, "t3:lead-1"], ids=["registered-as-lead", "project-bound"])
+def test_a_retired_orchestrator_is_never_listed(invoke, session):
+    data = ledger_data([item(1)], session=session, seen=STALE, project_binding="repo-a")
+    data["conductors"]["plush"].pop("predecessor")
+    data["coordinators"][COORDINATOR]["project_binding"] = "repo-a"
+    data["settled"] = {COORDINATOR: {"settled": SEEN}}
+
+    code, out, _ = invoke(data, "--json")
+
+    assert (code, json.loads(out)) == (0, [])
+
+
+def bound(seen):
+    return {"root": "--david"[2:], "seen": seen, "project_binding": "repo-a"}
+
+
+def test_the_most_recently_seen_orchestrator_is_named_despite_offsets_and_partial_rows(invoke):
+    data = ledger_data([item(1)], seen=STALE, project_binding="repo-a")
+    data["coordinators"] = {
+        "t3:newer": bound("2026-12-25T09:00:00-08:00"), "t3:older": bound("2026-12-25T10:00:00+00:00"),
+        "t3:unseen": bound(None), "t3:empty": None}
+
+    _, out, _ = invoke(data, "--json")
+
+    assert [row["session"] for row in json.loads(out)] == ["t3:newer"]
+
+
+@pytest.mark.parametrize("minutes,listed", [(EXPIRY_MINUTES + 1, True), (EXPIRY_MINUTES - 1, False)],
+                         ids=["untouched-past-expiry", "touched-recently"])
+def test_a_running_item_with_no_attempt_hides_idleness_only_until_expiry(invoke, minutes, listed):
+    updated = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+    code, _, _ = invoke(ledger_data([item(1), item(2, state="running", updated=updated)]), "--json")
+
+    assert code == (EXIT_IDLE_WITH_WORK if listed else 0)
+
+
 @pytest.mark.parametrize("text", ["{not json", "[]"], ids=["invalid-json", "not-an-object"])
 def test_unreadable_ledger_refuses_and_names_the_fix(invoke, text):
     code, out, err = invoke(text)
