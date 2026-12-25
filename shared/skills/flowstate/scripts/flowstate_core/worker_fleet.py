@@ -209,6 +209,7 @@ def _evaluate_host(
         "active": active,
         "utilization": round(active / entry["cap"], 4),
         "cpu_used_percent": cpu_pct,
+        "cpu_measured": machine.get("cpuUsedPercent") is not None,  # 0.0 above also stands for no reading
         "memory_available_gb": float(machine.get("memoryAvailableGb") or 0.0),
         "reachable": entry["local"] or links is None or str(link.get("status") or "").lower() == "reachable",
         "pressure_ok": _pressure_healthy(machine),
@@ -339,10 +340,11 @@ def _cmd_worker_hosts(args, load) -> int:
 
 
 def _cmd_select_host(args, load) -> int:
-    choice = select_best_host(_evaluated_from_args(args, load))
+    hosts = _evaluated_from_args(args, load)
+    choice = select_best_host(hosts)
     if args.cloud_eligible:
         from . import remote_cloud  # remote_cloud imports this module through remote_attempt_ledger
-        choice = remote_cloud.offer(choice, args, load)
+        choice = remote_cloud.offer(choice, hosts, args, load)
     if args.json:
         print(json.dumps(choice, ensure_ascii=False))
     else:
@@ -371,6 +373,7 @@ def register(sub, load) -> None:
                           "a remote environment ID, local or queue")
     _add_filter_args(pick)
     pick.add_argument("--cloud-eligible", choices=("build", "review"),
-                      help="state that the work is nonvisual and may answer 'cloud' instead of 'queue'")
+                      help="state that the work is nonvisual: answer 'cloud' whenever the cloud's limits "
+                      "allow it (a build on credits keeps an idle machine)")
     pick.add_argument("--builder", help="for a cloud-eligible review: the provider that built the work")
     pick.set_defaults(func=lambda args: _cmd_select_host(args, load))

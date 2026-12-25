@@ -1,4 +1,4 @@
-"""#2235: nonvisual builds and reviews go to a Claude cloud run when every machine is full."""
+"""#2235: nonvisual builds and reviews go to a Claude cloud run first."""
 import json
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -128,9 +128,75 @@ def test_without_the_flag_a_full_fleet_still_queues(world):
     assert select(world) == {"target": "queue", "selected": None, "label": "queue", "reason": "no-room"}
 
 
-def test_a_machine_with_room_wins_over_the_cloud(world):
+@pytest.mark.parametrize("flags", [BUILD, REVIEW], ids=["build", "review"])
+def test_the_cloud_wins_over_a_machine_with_room(world, flags):
+    without_gemini(world)
     seed(world.cli, attempts={})
-    assert select(world, *BUILD)["target"] == "local"
+    assert select(world, *flags) == {"target": "cloud", "selected": "cloud", "label": "cloud",
+                                     "reason": "cloud-first"}
+
+
+def readings(world, **cpu_by_machine):
+    """A reads file; a CPU of None is a reading that carries no CPU figure."""
+    rows = [{"environmentId": name.replace("_", "-"), "machine": {} if cpu is None else {"cpuUsedPercent": cpu}}
+            for name, cpu in cpu_by_machine.items()]
+    target = world.tmp / "reads.json"
+    target.write_text(json.dumps(rows), encoding="utf-8")
+    return "--reads-json", target
+
+
+@pytest.fixture
+def on_credits(world):
+    """A free pool and a user routing file where the credits plan leads `route build`."""
+    seed(world.cli, attempts={})
+    routing = json.loads((FLOWSTATE.parents[1] / "routing.json").read_text(encoding="utf-8"))
+    plans = routing["modes"]["plans"]
+    plans["plans"]["claude-credits"] = {"instances": ["claudeCredits"]}
+    plans["jobs"]["build"].insert(0, [f"claudeCredits/{MODEL}"])
+    (world.home / ".flowstate" / "routing.json").write_text(json.dumps(routing), encoding="utf-8")
+    return world
+
+
+def test_a_build_on_credits_takes_a_machine_under_half_cpu(on_credits):
+    assert select(on_credits, *BUILD, *readings(on_credits, env_pc=49))["target"] == "local"
+
+
+@pytest.mark.parametrize("cpu", [50, None], ids=["half", "unread"])
+def test_a_build_on_credits_skips_a_machine_not_known_to_be_idle(on_credits, cpu):
+    assert select(on_credits, *BUILD, *readings(on_credits, env_pc=cpu))["target"] == "cloud"
+
+
+def test_a_build_on_credits_with_no_readings_goes_to_the_cloud(on_credits):
+    assert select(on_credits, *BUILD)["target"] == "cloud"
+
+
+def test_a_build_on_credits_chooses_only_among_idle_machines(on_credits):
+    write_config(on_credits.home, {**CONFIG, "worker_environments": [*POOL, {"id": "env-b", "cap": 1, "priority": 1}]})
+    choice = select(on_credits, *BUILD, *readings(on_credits, env_pc=60, env_b=10))
+    assert (choice["target"], choice["selected"]) == ("remote", "env-b")
+
+
+def test_a_review_goes_to_the_cloud_while_builds_run_on_credits(on_credits):
+    without_gemini(on_credits)
+    assert select(on_credits, *REVIEW, *readings(on_credits, env_pc=10))["target"] == "cloud"
+
+
+@pytest.mark.parametrize("state", ["low", "out"])
+def test_a_build_goes_to_the_cloud_once_the_credits_plan_is_not_ok(on_credits, state):
+    assert on_credits.cli("plan-set", "claude-credits", state).returncode == 0
+    assert select(on_credits, *BUILD, *readings(on_credits, env_pc=10))["target"] == "cloud"
+
+
+@pytest.mark.parametrize(("flags", "state", "why"), [
+    (BUILD, "low", "the claude plan is low"),
+    ((*BUILD, "--os", "linux", "--tag", "gpu"), "ok", "needs a particular machine"),
+], ids=["limit", "particular"])
+def test_a_refused_cloud_keeps_the_machine_answer_and_says_why(world, flags, state, why):
+    seed(world.cli, attempts={})
+    write_config(world.home, {**CONFIG, "worker_environments": [{**POOL[0], "os": "linux", "tags": ["gpu"]}]})
+    assert world.cli("plan-set", "claude", state).returncode == 0
+    choice = select(world, *flags)
+    assert (choice["target"], why in choice["cloud"]) == ("local", True)
 
 
 @pytest.mark.parametrize(("flags", "config", "why"), [
@@ -191,6 +257,31 @@ def test_the_build_prompt_carries_the_brief_and_the_rules(created):
     assert message["role"] == "user"
     for text in ("Add the greeting.", "claude/c1", created.base, "Start no subagents", "Open no pull request"):
         assert text in message["content"]
+
+
+@pytest.mark.parametrize("rule", [
+    "Send no notification", "delete scratch files", "delete them instead", "no PowerShell", "/opt/node24/bin",
+    "4 CPUs", "not fixed", "failing test first", "never skip or weaken a test",
+])
+def test_the_build_prompt_states_the_rules_a_run_broke(created, rule):
+    assert rule in created.body["job_config"]["ccr"]["events"][0]["data"]["message"]["content"]
+
+
+@pytest.mark.parametrize("path", ["~/.claude/agents/builder.md", "~/.agents/skills/x", r"C:\work\app", "d:/app"])
+def test_create_refuses_a_brief_that_names_a_path_the_run_lacks(world, path):
+    start(world)
+    brief = world.tmp / "task.md"
+    brief.write_text(f"Follow {path} first.\n", encoding="utf-8")
+    done = world.cli("cloud-create", "c1", "--brief", brief)
+    assert (done.returncode, done.stdout) == (2, "")
+    assert "relative to the repository" in done.stderr
+
+
+def test_create_takes_a_brief_with_web_and_repository_paths(world):
+    start(world)
+    brief = world.tmp / "task.md"
+    brief.write_text("Read https://example.com/a and claude/docs/x.md.\n", encoding="utf-8")
+    assert world.cli("cloud-create", "c1", "--brief", brief).returncode == 0
 
 
 def test_a_review_prompt_allows_only_the_verdict_file(world):
