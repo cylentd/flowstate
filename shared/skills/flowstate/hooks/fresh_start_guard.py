@@ -1,13 +1,10 @@
-"""Claude Code UserPromptSubmit hook: hold the first prompt sent into a large, idle session.
+"""Claude Code UserPromptSubmit hook: add Lead checkpoint and retired-Lead notes to a turn.
 
-A prompt sent after IDLE_MINUTES into a session whose context is over CONTEXT_LIMIT is
-probably a new task carrying the old one's context, and every turn re-reads all of it.
-The hook blocks that prompt once with a note saying /clear for a new task; sending again
-passes, however long after. The hold is keyed to the last reply's time, so it re-arms
-only after the session answers something. A prompt no person typed (UNATTENDED_MARKERS: another
-agent, a scheduled task, a wake) is never held, because nobody is there to resend it.Conductor sessions (env CLAUDE_CONDUCTOR, or a T3 Code
-thread the conductor ledger lists, its session holding t3:<thread id>) are never blocked: with no
-idle test, once per 25k of growth from CHECKPOINT_LIMIT, the hook adds a note to the turn telling
+It only adds text. No prompt is ever held or blocked.
+
+Conductor sessions (env CLAUDE_CONDUCTOR, or a T3 Code
+thread the conductor ledger lists, its session holding t3:<thread id>) get a note: once per 25k of
+growth from CHECKPOINT_LIMIT, the hook adds it to the turn telling
 the conductor to save state to the ledger and vision files. From CONTEXT_LIMIT (no running item
 for the repo) or CONDUCTOR_HARD_LIMIT (running work) the note also tells it to end its reply
 asking the user to /clear. autoCompactWindow stays their last backstop. A T3 conductor whose
@@ -18,12 +15,11 @@ A rotating Lead on a COMPACT_FIRST_KEYS key (trial) is first told to queue /comp
 thread; it rotates at the next line, after one compaction.
 
 Never fails a prompt by error: anything unexpected exits 0 with no output.
-Test override: FRESH_START_STATE_DIR (where holds are recorded).
+Test override: FRESH_START_STATE_DIR (where the notes already sent are recorded).
 """
 import datetime as dt
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -37,18 +33,15 @@ from .conductor_id import conductor_repo, read_ledger, retired_notice  # noqa: E
 # Usage analysis 2026-10-09: main-thread median context was 232k; 150k keeps most single
 # tasks below the line while catching sessions that carried several tasks.
 CONTEXT_LIMIT = 150_000
-# The session's prompt cache lives 1 hour; past it the next turn re-writes the whole
-# context at 2x input price, so the idle gap is also when a fresh start is cheapest.
-IDLE_MINUTES = 60
 # Conductors ran unchecked from 2026-11-14 to 11-19: one session cost 22% of a week's usage,
 # median context 196k over 2870 turns (2026-11-19). Their state lives in the ledger and
-# VISION.md, so a restart costs little. A conductor is held at CONTEXT_LIMIT when nothing runs.
-# With running work a /clear strands its notifications, so the hold waits for this higher line.
-# It sits under the launcher's 200k autocompact window, so the hold fires before a compaction.
+# VISION.md, so a restart costs little. A conductor is asked to clear at CONTEXT_LIMIT when
+# nothing runs. With running work a /clear strands its notifications, so that note waits for this
+# higher line. It sits under the launcher's 200k autocompact window, so it fires before a compaction.
 # A compaction restarts at about 85k (measured on 9 compactions, 2026-11-19), a /clear at 64k.
 CONDUCTOR_HARD_LIMIT = 190_000
-# A conductor is held again each time its context grows by this much, not on every prompt.
-# Under the gap between the two limits, so the running-work hold still fires after the clean one.
+# A conductor is told again each time its context grows by this much, not on every prompt.
+# Under the gap between the two limits, so the running-work note still fires after the clean one.
 CONDUCTOR_BAND = 25_000
 # A conductor restarts at 64k to 89k, so a note from 100k fires only after real growth. The
 # checkpoint notes at 100k, 125k (and 150k when work is running) make the conductor write state
@@ -61,23 +54,6 @@ RUNNING_STALE_HOURS = 24
 # thread 0.22M); a compaction restarts at about 85k, like a successor after startup. One
 # compaction only, so a summary is never summarised again. Test override: same env name.
 COMPACT_FIRST_KEYS = {k.strip() for k in os.environ.get("FLOWSTATE_COMPACT_FIRST", "demo-app").split(",")}
-
-# #2216: the hold warns a person once, who resends. A prompt no person typed has nobody to
-# resend it, so it is never held. Each pattern matches the start of the prompt only, so a person
-# quoting one later in their own text is still held. Texts taken from real transcripts, 2026-12-24.
-AGENT_SENT_MARKER = re.compile(r'\[T3 Code: the agent in T3 thread "[^"\n]+"(?: on linked environment '
-                               r'"[^"\n]+")? sent this message, not the user\.\]')
-T3_TOOLS_MARKER = re.compile(re.escape(
-    "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"))
-SCHEDULED_TASK_MARKER = re.compile(
-    r'\[T3 Code: scheduled task "[^"\n]+" sent this prompt, not the user typing in this chat\.\]')
-DELEGATE_WAKE_MARKER = re.compile(r"Delegated task node:delegated-task:\S+ ")
-PR_UPDATE_MARKER = re.compile(r"Update on pull request #\d+ \(\S+\), which T3 Code is watching for you:")
-PR_CLOSED_MARKER = re.compile(r"Pull request #\d+ \(\S+\) was [^\n]*so T3 Code stopped watching it\.")
-THREAD_ENDED_MARKER = re.compile(r"The thread you launched, \[[^\n]*\]\(t3-thread://\S+\), ended: ")
-TASK_NOTIFICATION_MARKER = re.compile(r"<task-notification>")
-UNATTENDED_MARKERS = (AGENT_SENT_MARKER, T3_TOOLS_MARKER, SCHEDULED_TASK_MARKER, DELEGATE_WAKE_MARKER,
-                      PR_UPDATE_MARKER, PR_CLOSED_MARKER, THREAD_ENDED_MARKER, TASK_NOTIFICATION_MARKER)
 
 
 def parse_ts(text):
@@ -123,24 +99,10 @@ def last_main_turn(transcript):
     return last
 
 
-def unattended(prompt):
-    """True when the prompt opens with a marker of a message no person typed."""
-    return any(marker.match(prompt) for marker in UNATTENDED_MARKERS)
-
-
 def state_file(session):
     root = Path(os.environ.get("FRESH_START_STATE_DIR")
                 or Path.home() / ".claude" / "state" / "fresh-start")
     return root / f"{session}.held"
-
-
-def already_held(path, last_reply):
-    """True if this idle stretch (identified by the last reply's time) was held before.
-    A time window failed: a resend after RESEND_MINUTES was held again, in a loop."""
-    try:
-        return parse_ts(path.read_text(encoding="utf-8").strip()) == last_reply
-    except (OSError, ValueError):
-        return False
 
 
 def running_items(data, repo, now):
@@ -209,7 +171,7 @@ def conductor_note(session, ctx, running, rotate=None, lead=False, compacted=0, 
                    persona=None):
     """Text to inject into a conductor's turn, once per CONDUCTOR_BAND of growth, or None.
     Only the conductor can write the ledger and vision files, so the hook asks it to, in the
-    same turn as the user's prompt, instead of blocking the prompt. From CHECKPOINT_LIMIT the
+    same turn as the user's prompt. From CHECKPOINT_LIMIT the
     note is a checkpoint; from the clear line it is a flush followed by a clear."""
     limit = CONDUCTOR_HARD_LIMIT if running else CONTEXT_LIMIT
     if ctx < CHECKPOINT_LIMIT:
@@ -275,49 +237,28 @@ def conductor_note(session, ctx, running, rotate=None, lead=False, compacted=0, 
 
 
 def decide(payload, now):
-    """Return (kind, text): kind "block" holds the prompt, "context" adds text to the turn.
-    None lets the prompt through."""
+    """Return the text to add to the turn, or None."""
     data = read_ledger()
     if notice := retired_notice(data):
-        return 'context', notice
+        return notice
     session = payload.get("session_id") or ""
     transcript = payload.get("transcript_path") or ""
-    if not session or not os.path.isfile(transcript):
+    repo = conductor_repo(data)
+    if not repo or not session or not os.path.isfile(transcript):
         return None
     turn = last_main_turn(transcript)
     if not turn:
         return None
-    ctx, at = turn
-    repo = conductor_repo(data)
-    if repo:
-        note = conductor_note(session, ctx, running_items(data, repo, now),
-                              rotating_token(data, repo), is_chained_lead(data, repo),
-                              compactions(transcript), repo in COMPACT_FIRST_KEYS,
-                              persona_name(data, repo))
-        return ("context", note) if note else None
-    idle = now - at
-    if unattended(str(payload.get("prompt") or "")):
-        return None
-    if ctx < CONTEXT_LIMIT or idle < dt.timedelta(minutes=IDLE_MINUTES):
-        return None
-    marker = state_file(session)
-    if already_held(marker, at):
-        return None
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(at.isoformat(), encoding="utf-8")
-    return ("block", f"Held once: {ctx // TOKENS_PER_K}k context, idle {int(idle.total_seconds() // 60)} min. "
-            f"New task: /clear, then send it. Same task: send it again.")
+    return conductor_note(session, turn[0], running_items(data, repo, now),
+                          rotating_token(data, repo), is_chained_lead(data, repo),
+                          compactions(transcript), repo in COMPACT_FIRST_KEYS,
+                          persona_name(data, repo))
 
 
 def main():
     payload = json.loads(sys.stdin.read())
-    result = decide(payload, dt.datetime.now(dt.timezone.utc))
-    if not result:
-        return
-    kind, text = result
-    if kind == "block":
-        print(json.dumps({"decision": "block", "reason": text}))
-    else:
+    text = decide(payload, dt.datetime.now(dt.timezone.utc))
+    if text:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit", "additionalContext": text}}))
 

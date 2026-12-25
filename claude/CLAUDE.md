@@ -52,7 +52,7 @@ Sessions start from `~/Github`, not from a repo. Consequences to work with, veri
 ### Context management
 
 - One task per session. Every turn re-reads the whole context, and cache reads were 73% of a week's usage (2026-10-09). When a task lands, end the reply with "Next task: /clear first."
-- Two automatic guards, so nobody has to remember: `autoCompactWindow` 300k is the backstop (120k was tried and dropped on 2026-11-19: a conductor restarts at ~85k after a compaction, so it would loop), and the `fresh-start-guard.py` hook holds a prompt once when the session is over 150k and idle 60+ min. Inside one live task, don't compact; a compact loses detail.
+- One automatic guard: `autoCompactWindow` 300k is the backstop (120k was tried and dropped on 2026-11-19: a conductor restarts at ~85k after a compaction, so it would loop). No hook holds a prompt. Inside one live task, don't compact; a compact loses detail.
 - Conductors and Leads: at a context checkpoint, before rotating, or when a read is capped, see [context rotation and the conductor read cap](../shared/skills/lead/reference/adapters/context-rotation.md).
 - Break subtasks small enough to finish in under 50% of context.
 - Use `/branch` (or `claude -r <id> --fork-session`) before pivoting to a risky alternative direction.
