@@ -149,8 +149,8 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
         check_owner_hold(ledger, row, args.item)
         row[route_verification.FIELD] = route
         row['host'] = route['host']
-        if args.item is not None:
-            row['item'] = args.item
+    if args.item is not None:  # A missing or closed item too: the task number must never stand in for it.
+        row['item'] = args.item
     if before_start is not None:
         before_start()
     expire_open(rows, row['started'])
