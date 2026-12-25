@@ -11,6 +11,9 @@ CONDUCTOR_STALE = 24 * 3600.0
 # rotated ~45 times on 2026-12-02, so 30 days at that rate is ~1350, rounded up to 2000 for margin.
 # The cycle check stops loops; this bound only stops a runaway launcher.
 MAX_CHAIN = 2000
+# Set on a scope that named no project when its Orchestrator was replaced (#2123). Renewal, adoption
+# and handoff keep it; only an ordinary Lead launch drops it and binds the scope.
+WITHHELD = "binding_withheld"
 # T3 names a worker thread's id with this prefix (same rule as claude/hooks/conductor_id.py).
 WORKER_PREFIX = "thread:delegated-task:"
 # `hello --david` writes this mark: the thread was a top-level thread Owner typed /lead in.
@@ -20,10 +23,10 @@ ROOT_MARK = "--david".removeprefix("--")
 # Keys a re-sent hello keeps from the entry it replaces (the SessionStart hook re-sends hello on
 # every compact or clear, and must not erase a rotation's state).
 KEPT_ON_HELLO = ("rotate", "heartbeat", "predecessor", "path", "root", "handoff_note", "lead", "coordinator",
-                 "project_binding")
+                 "project_binding", WITHHELD)
 # Keys a successor inherits from the registration it replaces.
 LEGACY_HOLD_FLAGS = ("held", "paused", "hold")
-INHERITED_ON_HANDOFF = ("path", "rotate", "project_binding", *LEGACY_HOLD_FLAGS)
+INHERITED_ON_HANDOFF = ("path", "rotate", "project_binding", WITHHELD, *LEGACY_HOLD_FLAGS)
 # What an Orchestrator successor keeps: who it reports to, its project, and which user invocation
 # granted the root. None of these is its place in the predecessor chain.
 KEPT_ON_TRANSFER = ("role", "reports_to", "project_binding", "root_provenance")
@@ -272,7 +275,8 @@ def require_same_project(data, scope, token):
 def bind_scope(data, scope, token):
     """Route a registered scope's reports to an Orchestrator of the same project."""
     require_same_project(data, scope, token)
-    if project := data["coordinators"][token].get("project_binding"):
+    project = data["coordinators"][token].get("project_binding")
+    if project and not data["conductors"][scope].get(WITHHELD):
         data["conductors"][scope]["project_binding"] = project
     data.setdefault("coordinator_bindings", {})[scope] = token
 
@@ -358,7 +362,7 @@ def launch(data, by_token, to_token, scope, note, stamp, path=None, replace=Fals
     entry = {"session": to_token, "seen": stamp, "predecessor": by_token, "handoff_note": note,
              "lead": lead_number(old) + 1 if old else FIRST_LEAD}
     if old:
-        entry.update({k: old[k] for k in INHERITED_ON_HANDOFF if old.get(k)})
+        entry.update({k: old[k] for k in INHERITED_ON_HANDOFF if old.get(k) and k != WITHHELD})
         for token in t3_tokens(old.get("session")) - {to_token}:  # a re-registered thread is not retired
             data.setdefault("settled", {})[token] = dict(old, scope=scope, settled=stamp, note=note)
     if rotate:
@@ -404,6 +408,11 @@ def settle_launched(data, scope, session, stamp):
     for token in t3_tokens(old.get("session")) - t3_tokens(session):
         if scope in agent_led(data, token):
             data.setdefault("settled", {})[token] = dict(old, scope=scope, settled=stamp, note="replaced by hello")
+
+
+def kept_binding(old):
+    """What a scope keeps when another thread registers it: its project, or the lack of one."""
+    return {key: old[key] for key in ("project_binding", WITHHELD) if old.get(key)}
 
 
 def who_rows(conductors):
