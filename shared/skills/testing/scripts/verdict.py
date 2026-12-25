@@ -12,6 +12,8 @@ The key is the sha256 of the origin remote URL (empty when none) and the bytes o
 and every `@@ ... @@` hunk header reduced to `@@`. A whitespace change or moving a changed line voids a verdict,
 because the context lines change. A clean rebase that only shifts line numbers preserves the key, but can
 still invalidate a base-bound PASS; one that changes a line within 3 of a hunk changes the key.
+Copies of a repeated block can share a key, so on the recorded merge-base a PASS also needs the recorded HEAD tree.
+On another merge-base, and for a record with no tree, only the key and any binding apply.
 Two repos never share a key. One JSON file per key under `<home>/verdicts/`
 (home: $AGENT_LAND_HOME, else ~/.agent-land). A later record for the same key replaces the earlier one, so a
 fail after a pass blocks. Every record is also appended to the sibling reviews.jsonl, with its key.
@@ -210,6 +212,10 @@ def _common_dir(root):
     return git_text(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
+def _tree(root, head):
+    return git_text(root, "rev-parse", f"{head}^{{tree}}")
+
+
 def _branch(root):
     return git_text(root, "rev-parse", "--abbrev-ref", "HEAD")
 
@@ -223,7 +229,7 @@ def _review_target(root, base, head):
 
 
 def _save(root, directory, key, target, **fields):
-    rec = {**fields, **target, "repo": str(pathlib.Path(root).resolve()), "git_common_dir": _common_dir(root),
+    rec = {**fields, **target, "tree": _tree(root, target["head"]), "repo": str(pathlib.Path(root).resolve()), "git_common_dir": _common_dir(root),
            "branch": _branch(root), "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     path = verdict_dir(directory) / f"{key}.json"
     try:
@@ -430,6 +436,10 @@ def gate_check(root, base, config, directory=None, *, policy_base=None):
                 if requested_base != merge_base:
                     raise CarryRefused("carried PASS does not apply to the requested base")
                 check_receipt(root, directory, key, rec, merge_base, diff)
+            # Copies of a repeated block share a key; on the reviewed base the tree tells them apart.
+            if rec.get("base") == merge_base and rec.get("tree") not in (None, _tree(root, "HEAD")):
+                return EXIT_BLOCKED, ["Stored PASS is for a different reviewed tree on this merge-base. "
+                                      "Re-review the branch and record a new PASS."]
             if bind and (rec.get("base") != merge_base or rec.get("diff_sha256") != hashlib.sha256(diff).hexdigest()):
                 return EXIT_BLOCKED, ["Stored PASS does not match this merge-base and diff. "
                                       "Re-review the branch on the current base and record a new PASS."]
