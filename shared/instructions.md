@@ -74,6 +74,10 @@ Only the parent delegates. Each brief names tools, scope and acceptance, forbids
 
 Prefer one session with bounded workers over idle terminals. For visual work follow <FLOWSTATE_HOME>/shared/visual-pipeline.md; crop and downscale images before including them. Restart a large interrupted unit from its last commit with a short handoff.
 
+## iOS simulators: one booted per Mac
+
+A booted iPhone simulator takes about 11 GB, so a Mac host runs one at a time across all projects. Run every simulator check through `python3 ~/.agents/skills/testing/scripts/sim_check.py --device <UDID> -- <command>`. It boots that device, runs the command and shuts it down, and exits 75 while any simulator is up: wait and run it again. Do not boot one any other way (`simctl boot`, the Simulator app, a build tool booting its own), and never shut down one you did not boot. The command must target that UDID; give `xcodebuild test` `-parallel-testing-enabled NO` so it clones no second simulator.
+
 ## Local web pages: one shared server, never your own
 
 Never start an http server (`python -m http.server`, `npx serve`, a dev server for static files). One server, kept up by the `devserver` job, serves every project at `http://127.0.0.1:8000/<mount>/`, where a mount maps a name to a folder. Per-session servers piled up on ports nobody could map back to a project (8000, 8010 and 8773 at once on 2026-10-02), and each held memory until someone killed it.
