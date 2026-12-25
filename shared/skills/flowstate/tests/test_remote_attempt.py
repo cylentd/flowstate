@@ -5,6 +5,7 @@ but the assignment JSON and the receipt JSON, which is all a T3 brief and comple
 """
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import shutil
@@ -19,13 +20,17 @@ from types import SimpleNamespace
 import pytest
 from _fresh_helpers import FLOWSTATE, run, sandbox_env, write_brief
 
-sys.path.insert(0, str(FLOWSTATE / "scripts"))
-
-import flowstate  # noqa: E402
-from flowstate_core import remote_attempt, remote_attempt_ledger, remote_attempt_worker  # noqa: E402
-from flowstate_core.conductor_registry import Fail  # noqa: E402
-
 SCRIPT = FLOWSTATE / "scripts" / "flowstate.py"
+# Hooks import the flowstate namespace package. Keep the CLI name and its search path local.
+with pytest.MonkeyPatch.context() as imports:
+    imports.syspath_prepend(str(SCRIPT.parent))
+    from flowstate_core import remote_attempt, remote_attempt_ledger, remote_attempt_worker
+    from flowstate_core.conductor_registry import Fail
+
+    SPEC = importlib.util.spec_from_file_location("remote_attempt_cli", SCRIPT)
+    flowstate = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(flowstate)
+
 ENVIRONMENT = "env-mac-1"
 THREAD = "thread:delegated-task:mac-worker"
 LAUNCHED = "mcp:launch:mac-worker"
