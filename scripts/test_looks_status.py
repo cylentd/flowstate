@@ -152,6 +152,18 @@ def test_AC_1436_1_an_open_attempt_is_a_worker_with_a_number_stage_and_start(hom
     assert workers() == [{"task": 55, "stage": "build", "started": started}]
 
 
+@pytest.mark.parametrize("ids,published", [
+    ({"task": "55", "item": 7}, 7),
+    ({"task": "named-job", "item": 7}, 7),
+    ({"task": "55", "item": None}, 55),
+    ({"task": "55", "item": "named-job"}, 55),
+    ({"task": "named-job"}, None),
+])
+def test_a_worker_publishes_its_valid_item_id_else_its_numeric_task(home, ids, published):
+    put_ledger(home, attempts={"a": {**_OPEN_ATTEMPT, **ids}})
+    assert [w["task"] for w in workers()] == [published]
+
+
 def test_a_delivered_attempt_that_is_still_open_stays_a_worker(home):
     put_ledger(home, attempts={"b": {**_OPEN_ATTEMPT, "started": stamp(1), "delivered": stamp(0)}})
     assert [(w["task"], w["delivered"]) for w in workers()] == [(55, True)]
