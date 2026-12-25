@@ -67,7 +67,10 @@ def timer(cwd, *args, **options):
     return subprocess.run([sys.executable, str(TIMER), *args], cwd=cwd, capture_output=True, text=True, **options)
 
 
-@pytest.mark.parametrize("action", [("stage", "push"), ("end",), ("finish", "failed"), ("inherited",)])
+@pytest.mark.parametrize("action", [
+    ("stage", "push"), ("end",), ("finish", "failed"), ("inherited",),
+    ("test-failure", "pytest", "AssertionError"),
+])
 def test_mark_from_another_repository_leaves_the_run_untouched(action, run_a, repo_b, log):
     before = run_a.read_bytes()
 
@@ -152,6 +155,48 @@ def test_finish_records_completed_suites_on_terminal_rows(run_a, log, outcome):
     assert (row["result"], row["suites"]) == (
         outcome, {"test_example.py": {"wall_s": 1.25, "slowest": [[0.5, "call test_example.py::test_example"]]}}
     )
+
+
+def test_finish_accepts_a_journal_written_before_failure_receipts(run_a, log):
+    historical = {"repo": "a", "repo_id": "a/.git", "branch": "main", "started": 100,
+                  "stage": "testsched", "stage_started": 101, "stages": {"preflight": 1}}
+    run_a.write_text(json.dumps(historical), encoding="utf-8")
+
+    subject.finish(run_a, subject.FAILED, now=102)
+
+    row = json.loads(log.read_bytes())
+    assert (row["result"], row["run_s"], row["stages"]) == ("failed", 2, {"preflight": 1, "testsched": 1})
+    assert "failure" not in row
+
+
+@pytest.mark.parametrize("invalid", [
+    ("pytest", "test_a.py::test_x[synthetic-value]", "AssertionError"),
+    ("pytest", "test_a.py::test_x", "AssertionError"),
+    ("pytest command", "AssertionError"),
+    ("a" * 65, "AssertionError"),
+    ("pytest", "AssertionError: synthetic-value"),
+    ("pytest", "AssertionError", "AssertionError"),
+    ("pytest", "AssertionError", "TypeError", "ValueError", "RuntimeError"),
+], ids=["parameterized-id", "plain-id", "suite-shape", "suite-bound", "raw-line", "duplicate", "line-bound"])
+def test_invalid_failure_cannot_claim_first_receipt(repo_a, run_a, invalid):
+    before = run_a.read_bytes()
+    rejected = timer(repo_a, "test-failure", *invalid)
+    after = run_a.read_bytes()
+    timer(repo_a, "test-failure", "pytest", "AssertionError", check=True)
+
+    assert after == before
+    assert rejected.stderr.strip() == "land timing: invalid test failure receipt"
+    assert json.loads(run_a.read_bytes())["failure"] == {"suite": "pytest", "lines": ["AssertionError"]}
+
+
+def test_later_failure_keeps_first_receipt(repo_a, run_a):
+    timer(repo_a, "test-failure", "pytest", "AssertionError", check=True)
+    first = run_a.read_bytes()
+
+    timer(repo_a, "test-failure", "check", "Command failed", check=True)
+
+    assert json.loads(first)["failure"] == {"suite": "pytest", "lines": ["AssertionError"]}
+    assert run_a.read_bytes() == first
 
 
 def test_record_suite_caps_long_test_ids_in_the_land_row(run_a, log):

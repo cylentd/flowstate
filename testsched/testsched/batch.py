@@ -15,6 +15,7 @@ import contextlib
 import os
 import re
 import time
+from pathlib import Path
 
 from loadgate import procs, state
 from testsched import eject_report, landtime, postland, queue, repoconf, runcost, runner, stack
@@ -27,6 +28,15 @@ MAX_RESTACKS = 3          # main moving more often than this inside the queue: g
 RETRY_EXITS = (2, 3)      # git land: origin/main moved (push race, or HEAD lacks it)
 EXIT_ALL, EXIT_SOME, EXIT_NONE, EXIT_QUEUE = 0, 10, 1, 2
 _FAILED = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.M)
+_PYTHON = re.compile(r"(?:python|pypy)(?:[0-9]+(?:\.[0-9]+)*)?|py")
+LAND_TIMER = Path(__file__).resolve().parents[2] / "shared/skills/testing/scripts/land_run.py"
+MAX_FAILURE_LABEL_BYTES = 64  # ASCII suite label, without command arguments or paths.
+MAX_FAILURE_LINES = 3  # Canonical error labels in output order, without message text.
+_SUITE_LABEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]*")
+_ERROR_LABEL = re.compile(r"(?:E +|(?:FAILED|ERROR) \S+ - )?"
+                          r"(AssertionError|ImportError|ModuleNotFoundError|TypeError|ValueError|RuntimeError)"
+                          r"(?=:|$)")
+_SHELL_ERROR = re.compile(r"(?:error\b|npm (?:err!|error)(?:\s|$))", re.IGNORECASE)
 CheckFailure = collections.namedtuple("CheckFailure", "command code output")
 clock = time.monotonic    # land time's clock, a seam for tests
 
@@ -34,6 +44,52 @@ clock = time.monotonic    # land time's clock, a seam for tests
 def failed_ids(output):
     """Test ids from pytest's short summary (`FAILED <id> - ...`), in order, once each."""
     return list(dict.fromkeys(_FAILED.findall(output or "")))
+
+
+def _failure_suite(program, args, fallback):
+    label = fallback
+    if program in ("npm", "pnpm", "yarn", "bun") and args[:1] == ("run",):
+        label = next(iter(args[1:]), fallback)
+    elif args and args[0].endswith((".py", ".sh", ".ps1")):
+        label = os.path.basename(args[0])
+    return label if len(label) <= MAX_FAILURE_LABEL_BYTES and _SUITE_LABEL.fullmatch(label) else fallback
+
+
+def _failure_lines(output):
+    # Exception messages, tracebacks and shell errors can quote arbitrary environment values.
+    lines = []
+    for raw in output.splitlines():
+        line = raw.lstrip()
+        match = _ERROR_LABEL.match(line)
+        if not match and not _SHELL_ERROR.match(line):
+            continue
+        label = match[1] if match else "Error"
+        if label not in lines:
+            lines.append(label)
+        if len(lines) == MAX_FAILURE_LINES:
+            break
+    return lines or ["Command failed"]
+
+
+def _record_failure(wt, argv, fallback, output):
+    """Send only bounded labels to the timer through the caller's process environment."""
+    executable = os.path.basename(argv[0])
+    program = executable.removesuffix(".exe")
+    args = argv[1:]
+    is_pytest = program == "pytest" or (_PYTHON.fullmatch(program) and args[:2] == ("-m", "pytest"))
+    suite = "pytest" if is_pytest else _failure_suite(os.path.splitext(executable)[0], args, fallback)
+    if LAND_TIMER.is_file():
+        code, warning = run(["python", str(LAND_TIMER), "test-failure", suite,
+                             *_failure_lines(output)], wt)
+        if code or warning:
+            say("land timing: could not record test failure receipt")
+
+
+def record_test_failure(bt, wt, _failing, output):
+    """Record suite diagnostics with the scheduled caller's existing argument order."""
+    conf = bt.conf_of(wt)
+    command, suite = (conf.test_full, "test_full") if bt.full else (conf.test, "test")
+    _record_failure(wt, command.argv, suite, output)
 
 
 class Batch:
@@ -146,7 +202,7 @@ def guard(bt, branch):
     return None
 
 
-def branch_check(bt, branch, parent):
+def branch_check(bt, branch, parent, *, scheduled=False):
     """Check a branch's own commit against its immediate parent in the proposed stack."""
     started = clock()
     conf = bt.conf_of(branch.worktree)
@@ -166,6 +222,8 @@ def branch_check(bt, branch, parent):
             for entry in landtime.parse_fallbacks(out, f"branch_check:{landtime.label(cmd.argv)}"):
                 bt.record_fallback(entry["source"], entry["reason"], entry["paths"], entry.get("detail", ""))
         if code != 0:
+            if scheduled or os.environ.get("AGENT_LAND_RUN"):
+                _record_failure(branch.worktree, cmd.argv, "branch_check", out)
             bt.eject(branch.name, "branch check", check=CheckFailure(" ".join(cmd.argv), code, out))
             bt.timing.checks_s += clock() - started
             return False
@@ -286,6 +344,8 @@ def stack_and_test(bt, branches, main_sha):
 
     m = stack.first_failing(len(stacked), probe)
     keep, bad, rest = stack.split(stacked, m)
+    if os.environ.get("AGENT_LAND_RUN"):
+        record_test_failure(bt, bad.worktree, runs[m][1], runs[m][2])
     bt.eject(bad.branch, "tests", runs[m][1], runs[m][2])
     bt.requeue.extend(s.branch for s in rest)
     return keep, res.base
@@ -392,6 +452,8 @@ def check_fold(bt, landable, base_sha):
         return True
     passed, failing, output = test_tree(bt, top.worktree)
     if not passed:
+        if os.environ.get("AGENT_LAND_RUN"):
+            record_test_failure(bt, top.worktree, failing, output)
         bt.eject(top.branch, "tests", failing, output)
     return passed
 
