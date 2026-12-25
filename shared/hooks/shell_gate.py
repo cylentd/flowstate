@@ -81,7 +81,7 @@ def evaluate(raw: str) -> dict | None:
             return _deny_output(refusal)
 
         from shell_rules import decide as decide_shell_rules
-        from worker_role import assistant_models, first_assistant_model, first_user_text, is_any_worker
+        from worker_role import caller_models, first_assistant_model, first_user_text, is_any_worker
 
         today = date.fromisoformat(os.environ["SHELL_RULES_TODAY"]) if os.environ.get("SHELL_RULES_TODAY") else None
         thread_id = os.environ.get("T3CODE_THREAD_ID") or ""
@@ -93,7 +93,7 @@ def evaluate(raw: str) -> dict | None:
             "thread_id": thread_id,
             "first_text": lambda: first_user_text(transcript),
             "model": lambda: first_assistant_model(transcript),
-            "session_models": lambda: assistant_models(transcript),
+            "session_models": lambda: caller_models(payload),
         }
         kind, text = decide_shell_rules(
             cmd,

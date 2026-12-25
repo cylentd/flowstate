@@ -48,8 +48,11 @@ TASTE_COMMAND = "taste-record"
 TASTE_LEDGER = os.path.join("~", ".flowstate", "taste-ledger.jsonl")
 DELEGATED_THREAD_PREFIX = "thread:delegated-task:"
 REVIEW_BRIEF_PREFIX = "Act as the review "
+# A sender thread, which may be on a linked environment, or a scheduled task (T3 `withMessageSenderNote`).
 T3_ATTRIBUTION_LINE = re.compile(
-    r'^\[T3 Code: the agent in T3 thread "[^"\s]+" sent this message, not the user\.\]$'
+    r'^\[T3 Code: (?:the agent in T3 thread "[^"\s]+"(?: on linked environment "[^"\s]+")? '
+    r'sent this message, not the user'
+    r'|scheduled task "[^"\s]+" sent this prompt, not the user typing in this chat)\.\]$'
 )
 # Added to agent-made messages with no sender thread (T3 `withMessageSenderNote`). Exact text only.
 T3_TOOLS_LINE = "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
@@ -68,11 +71,14 @@ TASTE_NOT_OPUS = ("Delegated taste-reviewer must run on Opus (claude-opus-5-5). 
                   "to claudeAgent claude-opus-5-5 with role='review' and 'Role: taste-reviewer' on its own line.")
 TASTE_SESSION_NOT_OPUS = ("A taste-reviewer session must run on Opus for every turn (claude-opus-5-5). Start a "
                           "new one with `claude --agent taste-reviewer --model claude-opus-5-5`.")
+TASTE_SUBAGENT_NOT_OPUS = ("A taste-reviewer subagent must run on Opus for every turn (claude-opus-5-5). Dispatch "
+                           "the taste-reviewer agent again without a model override.")
 TASTE_NO_PERMIT = ("Could not write the taste-record permit. Run the taste-reviewer agent again once "
                    "~/.flowstate is writable.")
 RULE_IDS = {DEVSERVER: "dev_server", PUBLISH: "worker_publish", NESTED_AGENT: "nested_agent",
             TASTE_NOT_REVIEWER: "taste_not_reviewer", TASTE_UNKNOWN_CALLER: "taste_unknown_caller",
             TASTE_NOT_OPUS: "taste_not_opus", TASTE_SESSION_NOT_OPUS: "taste_not_opus",
+            TASTE_SUBAGENT_NOT_OPUS: "taste_not_opus",
             TASTE_NO_PERMIT: "taste_no_permit"}
 
 ASSIGNMENT = re.compile(r"^[A-Za-z_]\w*=")
@@ -326,9 +332,10 @@ def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
     if agent_type:
         if agent_type != TASTE_REVIEWER:
             return None, TASTE_NOT_REVIEWER
-        # No agent_id: a whole `claude --agent taste-reviewer` session, on whatever model it chose (#2124).
-        if not agent_id and not _all_opus(caller.get("session_models")):
-            return None, TASTE_SESSION_NOT_OPUS
+        # A `claude --agent taste-reviewer` session (no agent_id, #2124) or a subagent whose dispatch may
+        # have overridden the model (#2127).
+        if not _all_opus(caller.get("session_models")):
+            return None, TASTE_SUBAGENT_NOT_OPUS if agent_id else TASTE_SESSION_NOT_OPUS
         return {"agent_id": agent_id, "agent_type": agent_type}, ""
     if agent_id:
         return None, TASTE_UNKNOWN_CALLER
@@ -350,7 +357,7 @@ def decide(cmd: str, is_worker_fn, today: date | None = None, *, session: str | 
            caller: dict | None = None, house_rules: bool = True) -> tuple[str, str]:
     """(kind, text), kind allow/warn/deny. is_worker_fn runs only when a worker-only rule matched.
     caller holds the hook input's agent_id and agent_type, plus optional T3 delegation metadata
-    (thread_id, first_text, model) and session_models (callable, read for a `--agent` session);
+    (thread_id, first_text, model) and session_models (callable: the models of a `--agent` session or subagent);
     a taste-record call needs the taste-reviewer. Without the house rules, the rules for everyone are off."""
     today = today or date.today()
     caller = caller or {}
