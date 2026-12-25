@@ -21,7 +21,7 @@ MAX_TAIL_BYTES = 32 * 1024 * 1024
 TAIL_GROWTH = 4
 WINDOWS = ('primary', 'secondary')
 RETRY_AFTER = timedelta(hours=5)  # Claude's short usage window; used when a limit error names no reset time
-NEVER = datetime(9999, 12, 31, tzinfo=timezone.utc)  # an out mark only a person's `plan-set` ends
+CREDITS_RETRY_AFTER = timedelta(days=1)  # #2245 (2026-12-24): no error names the renewal date, so try daily
 
 
 @dataclass(frozen=True)

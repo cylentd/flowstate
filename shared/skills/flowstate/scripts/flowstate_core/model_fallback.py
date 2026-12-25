@@ -39,8 +39,8 @@ SOL_DESIGN_DENIAL = 'Sol is unavailable for visual work. Select a design model i
 # #2237: a provider without CLAUDE_CODE_ENTRYPOINT or CLAUDE_AGENT_SDK_CLIENT_APP returns the same text.
 CREDIT_ERROR = re.compile(r'credit balance is too low', re.IGNORECASE)
 CREDIT_NOTE = ('Credit balance is too low. First check that the claudeCredits provider sets '
-               'CLAUDE_CODE_ENTRYPOINT=sdk-ts and CLAUDE_AGENT_SDK_CLIENT_APP=t3-code. When the setup is fixed or '
-               'the credits renew, run `flowstate.py plan-set claude-credits ok`.')
+               'CLAUDE_CODE_ENTRYPOINT=sdk-ts and CLAUDE_AGENT_SDK_CLIENT_APP=t3-code. The plan is tried again '
+               'after one day. To reopen it sooner, run `flowstate.py plan-set claude-credits ok`.')
 LIMIT_ERROR = re.compile(
     r'usage[ _-]?limit|rate[ _-]?limit|quota|too many requests|hit your limit|limit reached'
     # #1036: "429 tokens" is a count, at any spacing; JSON '"status": 429' is a status (#1038).

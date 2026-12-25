@@ -84,11 +84,20 @@ def test_low_credit_balance_needs_the_credits_plan_to_list_the_instance(provider
 
 
 @pytest.mark.parametrize("provider", ["claudeCredits", "claude-credits"])
-def test_low_credit_balance_marks_only_the_credits_plan_until_reset_by_hand(tmp_path, provider):
+def test_low_credit_balance_marks_only_the_credits_plan_for_one_day(tmp_path, provider):
     result = fallback(tmp_path, provider)
     assert (result["action"], result["providerInstanceId"]) == ("switch", "claudeAgent")
-    later = states(tmp_path, NOW + timedelta(days=3650))
-    assert (later["claude-credits"], later["claude"]) == ("out", "ok")
+    before = states(tmp_path, NOW + timedelta(days=1, seconds=-1))
+    assert (before["claude-credits"], before["claude"]) == ("out", "ok")
+    assert states(tmp_path, NOW + timedelta(days=1))["claude-credits"] == "ok"
+
+
+def test_a_repeat_credit_error_after_the_day_marks_the_plan_out_again(tmp_path):
+    fallback(tmp_path, "claudeCredits")
+    again = NOW + timedelta(days=1)
+    plan_routing.fallback(POLICY, tmp_path, {"a2": row("claudeCredits")}, "a2", ERROR, None, again)
+    assert states(tmp_path, again + timedelta(days=1, seconds=-1))["claude-credits"] == "out"
+    assert states(tmp_path, again + timedelta(days=1))["claude-credits"] == "ok"
 
 
 def without_credits_plan(claude_instances):
@@ -117,13 +126,14 @@ def test_low_credit_balance_says_what_to_check_first(tmp_path):
     note = fallback(tmp_path, "claudeCredits")["note"]
     assert "CLAUDE_CODE_ENTRYPOINT=sdk-ts" in note and "CLAUDE_AGENT_SDK_CLIENT_APP=t3-code" in note
     assert "plan-set claude-credits ok" in note
-    assert plan_routing.statuses(POLICY, tmp_path, NOW)["claude-credits"].why == "until reset by hand"
+    why = plan_routing.statuses(POLICY, tmp_path, NOW)["claude-credits"].why
+    assert why == f"until {plan_routing.local(NOW + timedelta(days=1))}"
 
 
 def test_an_operator_ok_reopens_the_credits_plan(tmp_path):
     fallback(tmp_path, "claudeCredits")
     plan_routing.mark(tmp_path, "claude-credits", "ok", until=NOW + timedelta(hours=5), now=NOW)
-    assert states(tmp_path, NOW + timedelta(days=1))["claude-credits"] == "ok"
+    assert states(tmp_path, NOW)["claude-credits"] == "ok"
 
 
 @pytest.mark.parametrize("provider", ["claudeCredits", "claudeLead"])
