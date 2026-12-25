@@ -174,7 +174,7 @@ Each gate keeps one deliberately bad example that must keep failing. The source 
 
 | Gate | Seeded bad example | Lives |
 |---|---|---|
-| `honest_tests.py` | One file per code: `SLEEP`, `SKIP`, `FOCUS`, `NOASSERT`, `TAUTOLOGY`, `COND_ASSERT` | Beside the script in this skill, run as its own tests |
+| `honest_tests.py` | One file per code: `SLEEP`, `SKIP`, `FOCUS`, `NOASSERT`, `TAUTOLOGY`, `COND_ASSERT`, `BIG_EQUAL` | Beside the script in this skill, run as its own tests |
 | `land_gate.py` | A branch with a source change and no test change, with and without `Test-Exempt` | Same |
 | `test-validator` | A test that checks only a status code or page load for a functional AC; must come back `adequate: false` | Run by hand when the validator prompt or model changes |
 | A repo's own rule | e.g. worker-app's `tests/test_honest_tests.py` for its browser rules | That repo's test suite |

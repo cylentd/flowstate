@@ -235,3 +235,16 @@ def test_land_gate_runs_the_lint_check_end_to_end(repo):
     backlog.write(repo, "lint", ["tests/test_a.py::test_a::NOASSERT"])
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stdout
+
+
+# ---------------------------------------------------------------- the large-object equality backlog
+
+BIG_EQUAL = "it('gone', () => {\n  assert.equal(scene.getObjectByName('a'), undefined);\n});\n"
+
+
+def test_existing_big_equal_findings_seed_their_own_first_backlog(repo):
+    put(repo, {"tests/a.test.js": BIG_EQUAL})
+    backlog.write(repo, "lint", [])
+    assert run_cli(repo / "tests", "--write-backlog").returncode == 0
+    assert backlog.load(repo) == {"lint": [], "lint-big-equal": ["tests/a.test.js::gone::BIG_EQUAL"]}
+    assert gate(repo)[0] == 0

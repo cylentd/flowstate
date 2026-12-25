@@ -376,3 +376,43 @@ JAVA_CASES = [
 @pytest.mark.parametrize("src,expected", [c[1:] for c in JAVA_CASES], ids=[c[0] for c in JAVA_CASES])
 def test_java_cases(src, expected):
     assert found("FooTest.java", src) == expected
+
+
+# ---------------------------------------------------------------- equality on a large object
+
+
+def in_test(line):
+    return found("sample.test.js", f'it("a", () => {{\n  {line}\n}});\n')
+
+
+@pytest.mark.parametrize("line", [
+    "assert.equal(scene.getObjectByName(x), undefined);",
+    "assert.strictEqual(scene.getObjectById(7), null);",
+    "assert.deepEqual(world.scene.getObjectByProperty('uuid', id), mesh);",
+    "assert.deepStrictEqual(mesh, scene.getObjectByName(`a(${x})`), 'gone');",
+    "assert.equal(document.querySelector('.row'), null);",
+    "assert.equal(document.getElementById('hud')!, null);",
+    "assert.equal(root.querySelectorAll('li'), before);",
+    "assert.equal(await page.scene().getObjectByName(x), undefined);",
+    "assert.strict.equal(game?.scene.getObjectByName(x), undefined);",
+])
+def test_equality_on_a_scene_or_dom_lookup_is_flagged(line):
+    assert in_test(line) == [(2, "BIG_EQUAL")]
+
+
+@pytest.mark.parametrize("line", [
+    "assert.ok(!scene.getObjectByName(x));",
+    "assert.equal(scene.getObjectByName(x).visible, true);",
+    "assert.equal(document.querySelector('p').textContent, 'hi');",
+    "assert.equal(!scene.getObjectByName(x), true);",
+    "assert.equal(typeof scene.getObjectByName(x), 'undefined');",
+    "assert.equal(scene.getObjectByName(x) === undefined, true);",
+    "assert.equal(count, 3);",
+    "assert.equal(items.find(isOld), undefined);",
+    "assert.equal(n, 1, scene.getObjectByName(x));",
+    "assert.equal(label, 'scene.getObjectByName(x)');",
+    "assert.notEqual(scene.getObjectByName(x), undefined);",
+    "assert.equal(scene.getObjectByName(x), undefined); // honest: allow BIG_EQUAL two nodes",
+])
+def test_scalar_and_boolean_comparisons_are_not_flagged(line):
+    assert in_test(line) == []
