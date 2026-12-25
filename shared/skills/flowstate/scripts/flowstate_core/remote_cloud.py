@@ -28,7 +28,7 @@ from .worker_fleet import select_best_host
 CLOUD = 'cloud'  # the environment name on the attempt; the real ID stays in the user config
 CONFIG_KEY = 'cloud_environment_id'
 BUILD, REVIEW = 'build', 'review'
-MAX_OPEN_RUNS = 4  # Owner, 2026-12-24: more needs Owner.
+MAX_OPEN_RUNS = 8  # Owner, 2026-12-25: more needs Owner.
 IDLE_CPU_PERCENT = 50  # Starting value of 2026-12-25, not set by the Owner: under it a machine is idle.
 START_DELAY_MINUTES = 3  # RemoteTrigger wants run_once_at a few minutes ahead.
 WAIT_SECONDS = 6900  # under the two-hour ceiling of a background command

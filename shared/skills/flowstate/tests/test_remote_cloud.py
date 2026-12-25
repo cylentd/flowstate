@@ -226,16 +226,17 @@ def test_a_hand_set_ok_claude_plan_is_enough(world):
     assert select(world, *BUILD)["target"] == "cloud"
 
 
-@pytest.mark.parametrize(("open_runs", "target"), [(3, "cloud"), (4, "queue")])
-def test_at_most_four_cloud_runs_are_open_at_once(world, open_runs, target):
+@pytest.mark.parametrize(("open_runs", "target"), [(7, "cloud"), (8, "queue")])
+def test_at_most_eight_cloud_runs_are_open_at_once(world, open_runs, target):
     add_rows(world, **{f"run{n}": cloud_row() for n in range(open_runs)})
     assert select(world, *BUILD)["target"] == target
 
 
 def test_finished_cloud_runs_do_not_count(world):
+    # 7 open runs is one below the limit, so a finished run that counted would queue the build.
     add_rows(world, closed=cloud_row(outcome="accepted"), delivered=cloud_row(delivered="2026-01-01T00:00:00Z"),
              old=cloud_row(started=(datetime.now(timezone.utc) - timedelta(days=2)).isoformat()),
-             **{f"run{n}": cloud_row() for n in range(3)})
+             **{f"run{n}": cloud_row() for n in range(7)})
     assert select(world, *BUILD)["target"] == "cloud"
 
 
@@ -296,8 +297,8 @@ def test_a_review_prompt_allows_only_the_verdict_file(world):
     ("design", "claude", "claude-opus-5-6", (), 0, "only a build or a review"),
     ("build", "codex", "gpt-6.2-sol", (), 0, "not a Claude attempt"),
     ("review", "claude", MODEL, ("--builder", "claude"), 0, "does not name Claude"),
-    ("build", "claude", MODEL, (), 4, "4 cloud runs are already open"),
-], ids=["visual", "not-claude", "claude-built", "fifth-run"])
+    ("build", "claude", MODEL, (), 8, "8 cloud runs are already open"),
+], ids=["visual", "not-claude", "claude-built", "ninth-run"])
 def test_create_refuses_what_the_limits_forbid(world, stage, provider, model, flags, others, why):
     start(world, stage=stage, provider=provider, model=model)
     add_rows(world, **{f"run{n}": cloud_row() for n in range(others)})
