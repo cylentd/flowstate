@@ -2,7 +2,6 @@ name: Platform
 
 on:
   pull_request:
-  pull_request_target:
   # Nightly, not on every push to main: one Mac runs these jobs and the PR checks one at a time.
   schedule:
     - cron: "0 10 * * *"
@@ -12,25 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  privacy:
-    name: Public tree leak scan
-    if: github.event_name == 'pull_request_target'
-    runs-on: [self-hosted, macOS, ARM64, mac-mini]
-    timeout-minutes: 5
-    steps:
-      # Only trusted base code runs on the host. Read PR blobs without checking them out.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-      - name: Check committed files with the base branch rules
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
-          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
-          python3 -I scripts/leak_scan.py --ref "$HEAD_SHA"
-
   pr:
     # Branch protection on main requires this exact name, so it still says macOS. Renaming it blocks every PR.
     name: PR Scoped Checks (macOS)

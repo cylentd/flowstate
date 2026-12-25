@@ -16,6 +16,12 @@ def _load_workflow():
 HOSTED_IMAGES = ["ubuntu-latest", "windows-latest", "macos-latest"]
 
 
+def test_no_trigger_github_blocks_on_a_public_repository_and_no_job_left_for_it():
+    workflow = _load_workflow()
+    assert set(workflow[True]) == {"pull_request", "schedule", "workflow_dispatch"}
+    assert set(workflow["jobs"]) == {"pr", "platform"}
+
+
 def test_platform_workflow_runs_the_self_hosted_mac_and_each_hosted_os():
     platform = _load_workflow()["jobs"]["platform"]
     assert platform["runs-on"] == "${{ matrix.runner }}"
