@@ -35,6 +35,11 @@
           "description": "Machines that run workers, each a T3 environment: the ledger's own and any linked ones.",
           "items": { "$ref": "#/$defs/worker_environment" }
         },
+        "cloud_environment_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Claude cloud environment for runs when every machine is full. Unset turns cloud runs off."
+        },
         "budget_doc": { "type": "string" },
         "projects": {
           "type": "array",
