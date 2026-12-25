@@ -15,6 +15,8 @@ MESSAGES = {
     "FOCUS": "focused test left in; the rest of the suite is not running",
     "NOASSERT": "test has no assertion",
     "TAUTOLOGY": "assertion cannot fail",
+    "BIG_EQUAL": "equality assertion on a scene or DOM node can exhaust memory when it fails; "
+                 "use assert.ok(!node) or compare one field",
 }
 
 

@@ -1,7 +1,7 @@
 """honest_tests checks for JS/TS and Java test files, which are matched as masked text."""
 import re
 
-from honest_core import MESSAGES, Finding, Source, match_close, squash
+from honest_core import MESSAGES, Finding, Source, match_close, split_args, squash
 
 # ------------------------------------------------------------------ JS / TS
 
@@ -14,6 +14,12 @@ JS_SLEEP = re.compile(r"\.waitForTimeout\s*\(|(?<![\w$])sleep\s*\("
 JS_EXPECT = re.compile(r"(?<![\w$.])expect\s*\(")
 JS_MATCHER = re.compile(r"\s*\.\s*(not\s*\.\s*)?(toBe|toEqual|toStrictEqual|toBeTruthy)\s*\(")
 JS_ASSERT_EQ = re.compile(r"(?<![\w$.])assert\s*\.\s*(equal|strictEqual|deepEqual|deepStrictEqual|ok)\s*\(")
+JS_NODE_EQ = re.compile(r"(?<![\w$.])assert\s*\.\s*(?:strict\s*\.\s*)?"
+                        r"(?:equal|strictEqual|deepEqual|deepStrictEqual)\s*\(")
+JS_BRACKETS = re.compile(r"\([^()\[\]{}]+\)|\[[^()\[\]{}]+\]|\{[^()\[\]{}]+\}")
+# A member chain ending in a three.js or DOM lookup: the value is the node, not a property of it.
+JS_LOOKUP = re.compile(r"(?:await\s+)?(?:[\w$]+(?:\(\)|\[\])*\s*[?!]?\.\s*)+"
+                       r"(?:getObjectBy(?:Name|Id|Property)|getElementById|querySelector(?:All)?)\(\)!?")
 FN_ARG = re.compile(r"=>|\bfunction\b")
 PLAIN_CHAIN = {"", "only", "skip", "concurrent", "serial", "fails"}
 
@@ -80,6 +86,24 @@ def js_tautology_findings(src, add):
             add(m.start(), "TAUTOLOGY")
 
 
+def is_lookup(masked_arg):
+    """Whether the whole argument is a lookup call, judged with bracket contents emptied."""
+    found = 1
+    while found:
+        masked_arg, found = JS_BRACKETS.subn(lambda m: m.group()[0] + m.group()[-1], masked_arg)
+    return JS_LOOKUP.fullmatch(masked_arg) is not None
+
+
+def js_big_equal_findings(src, add):
+    for m in JS_NODE_EQ.finditer(src.masked):
+        close = match_close(src.masked, m.end() - 1)
+        if close == -1:
+            continue
+        compared = split_args(src.masked, src.masked, m.end() - 1, close)[:2]
+        if any(is_lookup(arg) for arg in compared):
+            add(m.start(), "BIG_EQUAL")
+
+
 def check_js(path, text):
     src = Source(text, "js")
     out = []
@@ -90,6 +114,7 @@ def check_js(path, text):
     js_block_findings(src, add)
     js_sleep_findings(src, add)
     js_tautology_findings(src, add)
+    js_big_equal_findings(src, add)
     return out
 
 

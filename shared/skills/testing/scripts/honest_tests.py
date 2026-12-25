@@ -9,6 +9,8 @@ NOASSERT (test with no assertion), TAUTOLOGY (assertion that cannot fail), COND_
 (Python only: an assertion inside an if/for/while/try/match body of a test; one outcome per
 test, so parametrize), LITERAL_URL (hardcoded URL), OVER_BUDGET (test body over the line limit),
 COMMENTED_CODE (disabled code), RAW_LOCATOR (literal CSS or XPath in UI tests),
+BIG_EQUAL (JS only: a Node assert equality on a three.js or DOM lookup; own backlog key
+"lint-big-equal", so existing findings can be seeded once),
 SYNTAX (the file does not parse; no opt-out).
 Python (pytest, unittest), JS/TS (jest, vitest, mocha, playwright) and Java (JUnit).
 
@@ -55,6 +57,7 @@ JAVA_METHOD = re.compile(r"\bvoid\s+(\w+)\s*\(")
 ALLOW = re.compile(r"(?:#|//|/\*)\s*honest:\s*allow\s+([A-Z_]+(?:,[A-Z_]+)*)[ \t]+\S")
 LINT_KEY = "lint"
 AUTHORING_KEY = "lint-4.11"
+BIG_EQUAL_KEY = "lint-big-equal"
 
 
 # ------------------------------------------------------------------ one file
@@ -207,7 +210,7 @@ def gate_check(root, base, config):
     try:
         files = lint_files(str(root), config)
         authoring = authoring_enabled(config) and authoring_enabled(gate.read_json_at(root, base, fallback=False))
-        keys = (LINT_KEY, AUTHORING_KEY) if authoring else (LINT_KEY,)
+        keys = lint_keys(authoring)
         known = {item for key, entries in backlog.load(root).items() if key in keys
                  for item in entries if backlog_key(item) == key}
     except (gate.GitError, ValueError) as exc:
@@ -230,8 +233,15 @@ def gate_check(root, base, config):
     return 0, [f"ok: {len(files)} test files, {len(known)} backlogged"]
 
 
+def lint_keys(authoring):
+    return (LINT_KEY, BIG_EQUAL_KEY) + ((AUTHORING_KEY,) if authoring else ())
+
+
 def backlog_key(item):
-    return AUTHORING_KEY if item.rsplit("::", 1)[-1] in AUTHORING_CODES else LINT_KEY
+    code = item.rsplit("::", 1)[-1]
+    if code == "BIG_EQUAL":
+        return BIG_EQUAL_KEY
+    return AUTHORING_KEY if code in AUTHORING_CODES else LINT_KEY
 
 
 def write_backlog(files, root, *, authoring=False):
@@ -239,7 +249,7 @@ def write_backlog(files, root, *, authoring=False):
     scanned = {gate.normalise(os.path.relpath(full, root)) for _, full in files}
     now = {entry(rel, f) for rel, f in scan(root, files, authoring=authoring)}
     existing = backlog.load(root)
-    for key in (LINT_KEY, AUTHORING_KEY) if authoring else (LINT_KEY,):
+    for key in lint_keys(authoring):
         kept = [e for e in existing.get(key, []) if e.split("::", 1)[0] not in scanned]
         current = [e for e in now if backlog_key(e) == key]
         if key == LINT_KEY or current or key in existing:
