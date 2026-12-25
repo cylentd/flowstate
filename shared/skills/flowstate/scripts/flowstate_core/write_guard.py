@@ -32,7 +32,7 @@ WORKER_ALLOWED_COMMANDS = frozenset({
 # Refused to a worker even with a private store: authority checks, grants and Owner-only operations.
 PRIVILEGED_COMMANDS = frozenset({
     "challenge", "ea", "ea-ack", "ea-brief", "ea-inbox", "ea-report", "hold", "hold-lift", "holds-migrate", "launch-orchestrator", "override",
-    "landing-authority", "portfolio-add", "relay-owner", "taste-correct", "taste-migrate",
+    "landing-authority", "portfolio-add", "relay-owner", "replace-orchestrator", "taste-correct", "taste-migrate",
 })
 
 ROUTING_WRITES = ("routing-set", "plan-set")  # per user, so a private ledger store does not isolate them
