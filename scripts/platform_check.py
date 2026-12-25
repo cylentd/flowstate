@@ -142,6 +142,7 @@ def run_lane(root, reports, paths, cache, lane, summary):
         repo, origin = smoke.seed_checkout(run, ROOT, home, root)
         summary["guard"] = smoke.check_install(run, repo, home)
         summary["land"] = smoke.exercise_land(run, repo, origin, root, home)
+        smoke.check_uninstall(run, repo, home)
     else:
         full_suite(run, reports, summary)
 

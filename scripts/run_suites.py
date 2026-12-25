@@ -49,7 +49,7 @@ PYTEST_COMMAND = ("-m", "pytest")
 PYTEST_OPTIONS = ("-q", "-rs", "-p", "no:cacheprovider")
 PYTEST_FILE_OPTIONS = ("-q", "-p", "no:cacheprovider")
 PYTEST_TARGET = len(PYTEST_COMMAND) + 1  # After the Python executable and -m pytest.
-MAX_BATCH_FILES = 10  # Keep safe suites within the process budget as isolated ledger suites grow.
+MAX_BATCH_FILES = 14  # Keeps safe suites in the process budget: 163 for 340 files, limit 170 (2026-12-25)
 PYTEST_TESTS_FAILED = 1  # pytest.ExitCode.TESTS_FAILED, without importing pytest in the runner.
 SESSION_PLUGIN = re.compile(r"^pytest_plugins\s*[:=]", re.MULTILINE)
 SAFE_CONFTEST_IMPORTS = {"__future__", "os", "pathlib", "pytest", "shutil"}

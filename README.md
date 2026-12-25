@@ -17,17 +17,17 @@ You need Git, Claude Code, Python 3.12 or newer, and a repo with a `main` branch
 By default a second provider (Codex or Gemini) reviews what Claude builds. Running it
 [with only Claude](docs/setup-reference.md#providers) isn't proven end to end yet.
 
-This sets up your whole machine, not one repo, and there's no uninstall command yet. It:
+The installer sets up your whole user account, not one repo. Your own settings stay, and it asks
+before it adds any of these:
 
-- replaces `~/.codex/AGENTS.md`
-- stops Claude from chaining shell commands or running full test suites, in every project
-- turns on Remote Control and two third-party plugins in Claude Code
-- blocks commits straight to `main` in every repo
-- schedules background jobs on Windows and macOS
+- house rules for Claude Code and Codex, which stop agents from chaining shell commands or running
+  full test suites in any project
+- Git hooks that refuse commits straight to `main` in every repo
+- background jobs that remove idle agent worktrees and, on Windows, keep Flowstate up to date
 
 [See everything it changes](docs/setup-reference.md#what-the-installer-changes) before you run it.
-If you already have your own `~/.claude/CLAUDE.md` or skills, it stops and changes nothing until you
-[make room for it](docs/setup-reference.md#if-you-already-have-your-own-files).
+If you already have your own skills, agents, or hooks in `~/.claude`, it stops and changes nothing
+until you [make room for it](docs/setup-reference.md#if-you-already-have-your-own-files).
 
 ```bash
 # Flowstate expects its checkout in ~/Projects (create the folder if you don't have one)
@@ -40,6 +40,9 @@ python install.py
 
 # Re-check the install anytime without changing anything
 python install.py --check
+
+# Take it back out
+python install.py --uninstall
 ```
 
 The check should end with `0 problem(s)`. Then start Claude Code in your repo and type
@@ -54,8 +57,8 @@ python packages/agent-framework/install.py install --profile framework-only
 Installs portable engineering standards and ten on-demand domain reference shelves into your
 home folder. The shelves cost zero tokens at startup. Keep personal overrides outside the repo with
 `--overrides-dir ~/.flowstate/overrides`, and roll back cleanly anytime with
-`python packages/agent-framework/install.py uninstall`. The full install already includes all of
-this, so run one or the other.
+`python packages/agent-framework/install.py uninstall`. The full install with its house
+rules already includes all of this, so run one or the other.
 
 ## Built not to torch your tokens
 

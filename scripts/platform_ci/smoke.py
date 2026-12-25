@@ -17,6 +17,7 @@ rejected = Path('reject-platform-ci.txt').exists()
 sys.exit(7 if rejected else 0)
 """
 CI_BRANCH = "platform-ci-fixture"
+STALE_ALIAS = "!git show main:scripts/timelog.py | python"  # An older install's alias, which a reinstall replaces.
 EXECUTABLE_MODE = 0o755
 
 
@@ -73,7 +74,7 @@ def require_output(output, fragment):
 def check_install(run, repo, home):
     installer = [sys.executable, str(repo / "install.py"), "--user-home", str(home)]
     require_output(run(*installer, "--check", expect=1), "problem(s)")
-    first = run(*installer)
+    first = run(*installer, "--extras", "all")
     guard = ("SKIP Windows guard status in an isolated home" if os.name == "nt"
              else "UNSUPPORTED Windows guard status requires Windows")
     require_output(first, guard)
@@ -93,9 +94,9 @@ def check_install(run, repo, home):
 
 
 def check_drift(run, installer, repo):
-    run("git", "config", "--global", "alias.timelog", "false", cwd=repo)
+    run("git", "config", "--global", "alias.timelog", STALE_ALIAS, cwd=repo)
     require_output(run(*installer, "--check", expect=1), "FIX gitconf")
-    if run("git", "config", "--get", "alias.timelog", cwd=repo).strip() != "false":
+    if run("git", "config", "--get", "alias.timelog", cwd=repo).strip() != STALE_ALIAS:
         raise ValueError("check changed the drifted alias")
     run(*installer)
     require_output(run(*installer, "--check"), "0 problem(s)")
@@ -209,6 +210,16 @@ def check_stale_guard(run, worktree, origin, before, landed):
     if observed != landed:
         raise ValueError("stale-base guard moved the remote main")
     return observed
+
+
+def check_uninstall(run, repo, home):
+    uninstaller = [sys.executable, str(repo / "install.py"), "--user-home", str(home), "--uninstall"]
+    run(*uninstaller)
+    installed = (".claude/settings.json", ".claude/hooks", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".gitconfig")
+    left = [name for name in installed if (home / name).exists()]
+    if left:
+        raise ValueError(f"uninstall left {', '.join(left)}")
+    require_output(run(*uninstaller), "Nothing to remove.")
 
 
 def sha(run, repo, ref):

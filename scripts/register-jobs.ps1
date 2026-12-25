@@ -15,12 +15,16 @@
 
 .PARAMETER PreserveDisabledJobs
   Comma-separated task names to verify as already disabled, including tasks outside Only.
+
+.PARAMETER Remove
+  Unregister every job this repo owns, disabled ones included. With Check, only list them.
 #>
 [CmdletBinding()]
 param(
     [switch]$Check,
     [string]$Only,
-    [string]$PreserveDisabledJobs
+    [string]$PreserveDisabledJobs,
+    [switch]$Remove
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +39,27 @@ $problems = 0
 
 function Write-JobStatus($ok, $text) {
     Write-Host ("{0} job      {1}" -f $(if ($ok) { "OK " } else { "FIX" }), $text)
+}
+
+if ($Remove) {
+    foreach ($job in $Jobs) {
+        if ($job.Owner -notin $OwnedHere) { continue }
+        # A task of the user's may share the name. Every task registered here runs through run-job.ps1.
+        $ours = @(Get-ScheduledTask -TaskName $job.Name -ErrorAction SilentlyContinue | Where-Object {
+            @($_.Actions | Where-Object { $_.Arguments -like "*run-job.ps1*" }).Count -gt 0 })
+        if ($ours.Count -eq 0) { continue }
+        $detail = "$($job.Name) (remove)"
+        $removed = $false
+        if (-not $Check) {
+            try {
+                $ours | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop
+                $removed = $true
+            } catch { $detail += "  FAILED: $($_.Exception.Message)" }
+        }
+        Write-JobStatus $removed $detail
+        if (-not $removed) { $problems++ }
+    }
+    exit [int]($problems -gt 0)
 }
 
 foreach ($name in $preserved) {

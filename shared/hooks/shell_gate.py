@@ -44,6 +44,27 @@ def _warn_output(warning_text: str) -> dict:
     }
 
 
+def _house_rules_on() -> bool:
+    try:
+        from house_rules import on
+        return on()
+    except Exception:
+        return True  # a partial install keeps the checks
+
+
+def _house_rule_refusal(payload: dict, tool: str, cmd: str) -> str:
+    """Why the house rules refuse this command, or ''. The dev-server rule is in shell_rules."""
+    if tool == "Bash":
+        from compound_check import check as check_compound, reason as compound_reason
+
+        if hits := check_compound(cmd):
+            return compound_reason(hits)
+
+    from suite_check import reason_for_payload
+
+    return reason_for_payload(payload) or ""
+
+
 def evaluate(raw: str) -> dict | None:
     """Evaluate a raw PreToolUse stdin JSON string across all four shell checks in one process."""
     try:
@@ -55,18 +76,9 @@ def evaluate(raw: str) -> dict | None:
             return None
         cmd = (payload.get("tool_input") or {}).get("command") or ""
 
-        if tool == "Bash":
-            from compound_check import check as check_compound, reason as compound_reason
-
-            hits = check_compound(cmd)
-            if hits:
-                return _deny_output(compound_reason(hits))
-
-        from suite_check import reason_for_payload
-
-        suite_reason = reason_for_payload(payload)
-        if suite_reason:
-            return _deny_output(suite_reason)
+        house_rules = _house_rules_on()
+        if house_rules and (refusal := _house_rule_refusal(payload, tool, cmd)):
+            return _deny_output(refusal)
 
         from shell_rules import decide as decide_shell_rules
         from worker_role import assistant_models, first_assistant_model, first_user_text, is_any_worker
@@ -89,6 +101,7 @@ def evaluate(raw: str) -> dict | None:
             today,
             session=session,
             caller=caller,
+            house_rules=house_rules,
         )
         if kind == "deny":
             return _deny_output(text)

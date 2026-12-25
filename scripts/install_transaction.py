@@ -55,6 +55,14 @@ def read_file(path):
     return path.read_bytes()
 
 
+def own_file(path):
+    """A file's bytes, or None when it is missing or behind a link, where an install never writes."""
+    try:
+        return read_file(path)
+    except ValueError:
+        return None
+
+
 def file_state(path):
     data = read_file(path)
     if data is None:
@@ -80,7 +88,8 @@ def link_state(path):
         return ["directory"]
     if state.kind == "missing":
         return None
-    raise ValueError(f"{path} is occupied")
+    raise ValueError(f"{path} is occupied. Flowstate links that whole folder, so rename yours first. "
+                     "See docs/setup-reference.md#if-you-already-have-your-own-files")
 
 
 def set_link(path, current, wanted):
@@ -178,7 +187,7 @@ class Change:
             else:
                 git(repo, "worktree", "add", "--detach", str(path), after[0])
         elif self.kind == "link":
-            if rollback:
+            if rollback or after is None:
                 set_link(path, current, after)
             else:
                 owned = {Path(before[1])} if before and before[0] != "directory" else set()
@@ -202,14 +211,17 @@ class Plan:
         self.problems += not ok
 
     def add(self, label, change):
-        self.report(label, change.before == change.after, change.name)
+        if change.before is None and change.after is None:
+            return  # Nothing is there and nothing is wanted.
+        self.report(label, change.before == change.after, change.name + (" (remove)" if change.after is None else ""))
         if change.before != change.after:
             self.changes.append(change)
 
     def file(self, label, path, data):
+        """Plan the file's bytes, or its removal when `data` is None."""
         before = file_state(path)
-        mode = before[1] if before else None
-        self.add(label, Change("file", str(path), before, file_value(data, mode)))
+        after = None if data is None else file_value(data, before[1] if before else None)
+        self.add(label, Change("file", str(path), before, after))
 
 
 @contextmanager

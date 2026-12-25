@@ -87,7 +87,8 @@ def test_full_suite_fails_if_ordinary_discovery_is_empty(monkeypatch, capsys):
 @pytest.mark.parametrize("path", [
     "install.py", "install.ps1", "bin/claude-conductor", "bin/claude-lead", "claude/settings.json",
     "scripts/install_entrypoints.py", "scripts/install_layout.py", "scripts/install_settings.py",
-    "scripts/install_transaction.py", "scripts/test_install_portable.py",
+    "scripts/install_transaction.py", "scripts/test_install_portable.py", "scripts/install_extras.py",
+    "scripts/install_text.json",
 ])
 def test_installer_changes_have_explicit_impact_coverage(path):
     pick = impact.select([path])

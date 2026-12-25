@@ -12,7 +12,7 @@ starts at ~58k tokens of context against ~22k for a read-only type. Three refusa
    asks for no writes. Lookups go to `researcher` or `Explore`.
 
 A session outside Flowstate skips refusals 2 and 3 and the worker routing policy. It only has to name the model
-on a generic agent. Fable keeps every rule (Owner, 2026-12-22).
+on a generic agent. Fable keeps every rule (Owner, 2026-12-22). Without the house rules it skips all of them.
 
 Typed agents (builder, reviewer, designer...) carry their model in frontmatter and pass. `fork` ignores
 model and passes. An `Owner named model:` first line in the prompt lifts the model rules (#2141); on a review it
@@ -60,9 +60,11 @@ NESTED = "Workers never start agents; only the parent delegates. Queue the out-o
 FABLE_UNVERIFIED = "The Fable grant could not be verified. Queue the stage."
 
 
-def decide(tool_input, *, unregistered=False, nested=False):
+def decide(tool_input, *, unregistered=False, nested=False, house_rules=True):
     """None to allow, else the deny reason. `unregistered`: the adapter proved the session is outside Flowstate.
     `nested`: the caller is itself a worker."""
+    if unregistered and not house_rules:
+        return None
     kind = (tool_input.get("subagent_type") or "").strip()
     raw_model = tool_input.get("model") or ""
     model = raw_model.strip().lower()

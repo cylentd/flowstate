@@ -66,6 +66,8 @@ Set `require_receipt` to `true` in a routing mode to require a dispatch request 
 
 A recorded `attempt-fallback` switch can authorize one new attempt for the same stage. Include `Fallback: ID` in the request. The hook checks that the switch still authorizes the target at dispatch. An item in `needs-david` blocks verified starts and dispatches.
 
+`install.extras` (array of `rules`, `git-hooks` and `jobs`) records which [optional parts](../../../../docs/setup-reference.md#optional-parts) this machine has. Set it with `python install.py --extras <parts>`. An install from before the choice has no such key and keeps all three.
+
 `install.allJobs` (boolean, default false) includes personal jobs when registering Windows tasks. To keep selected tasks disabled, list their exact names in `install.preserveDisabledJobs` in the same config file. This setting applies even with `--all-jobs`. Both install and `--check` verify that each listed task exists and is disabled. If any listed task is missing or enabled, the installer stops before changing scheduled tasks. To resume normal registration, remove its name from the list. On macOS the list applies to the jobs launchd runs ([scheduled jobs](../../../../claude/docs/reference/scheduled-jobs.md#macos)): a listed job must not be loaded.
 
 `worktree_holds` (`ledger` or `t3-threads`, default `ledger`) names what keeps a worktree from the hourly sweep. Use `t3-threads` on a worker whose ledger is on another machine. The sweep then keeps worktrees with an open, pinned or recently active T3 thread. It stops without changes if it cannot read the T3 state.

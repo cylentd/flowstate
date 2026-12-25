@@ -82,6 +82,14 @@ def publish_base(repo, origin):
     git(repo, "fetch", "-q", "origin")
 
 
+def test_a_checkout_outside_the_usual_place_is_told_where_to_go(home):
+    usual = home / "Projects\x2fflowstate"
+    result = run_install(home)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert f"no checkout at {usual}" in result.stderr
+    assert "FLOWSTATE_HOME" in result.stderr and "--repo" in result.stderr
+
+
 def test_install_check_fails_when_origin_main_is_unknown(home, repo):
     installed(home)
     result = run_install(home, "--check")
@@ -139,11 +147,11 @@ def test_settings_render_hooks_and_capture_local_edits(home, repo):
     command = config["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert (home / ".claude/hooks/conductor-read-cap.py").as_posix() in command
     assert '"~/.claude/hooks/conductor-read-cap.py"' not in command
-    config["model"] = "local-model"
+    config["permissions"]["allow"].append("LocalRule")
     settings.write_text(json.dumps(config), encoding="utf-8")
     installed(home, "--capture")
     snapshot = (repo / "claude/settings.json").read_text(encoding="utf-8")
-    assert json.loads(snapshot)["model"] == "local-model"
+    assert "LocalRule" in json.loads(snapshot)["permissions"]["allow"]
     assert home.as_posix() not in snapshot
 
 
@@ -261,7 +269,7 @@ def test_posix_conductor_forwards_repo_and_claude_arguments(home, repo):
 
 
 def test_install_exposes_domain_references_without_inlining_into_codex_agents(home, repo):
-    installed(home)
+    installed(home, "--extras", "rules")  # The Codex file is part of the house rules.
     source_domains = ROOT / "packages/agent-framework/references/domains"
     installed_domains = home / ".agents/references/domains"
     expected = sorted(p.name for p in source_domains.glob("*.md"))

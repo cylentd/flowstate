@@ -18,7 +18,7 @@ Read the repo's `## Testing` section (AGENTS.md or CLAUDE.md). It names commands
 3. **Write the failing test.** Carry the AC ID in the test name when it proves an AC. Where identifiers forbid punctuation, use underscores (`AC-749.1` → `test_AC_749_1_retry_preserves_cart`). Read one exemplar first to load the test checklist. Copy its shape; reuse a building block before writing a new one.
 4. **Run it and watch it fail for the right reason.** A test that passes before the code exists proves nothing. A failure on an import error is not the right reason.
 5. **Write the least code that passes.** Run the single test, then the repo's while-working command.
-6. **Self-review** against the checklist in `~/.claude/rules/tests.md` (it loads by itself when a test file is read).
+6. **Self-review** against the checklist in `~/.claude/rules/tests.md` (it loads by itself when a test file is read). If the install left the house rules out, read `claude/rules/tests.md` in the Flowstate checkout.
 
 A change with no testable behaviour (copy, tokens, docs, a pure rename) gets no new test. Say so in the commit with a `Test-Exempt: <reason>` trailer, which the land gate in section 4 honours.
 
