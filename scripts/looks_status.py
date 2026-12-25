@@ -99,7 +99,8 @@ def workers_of(attempts, keys, labels):
             continue
         stage = row.get("kind") or row.get("stage")
         # The row carries its own item and checkout: the page joins it to no other attempt.
-        shown = {"task": looks_public.number(row.get("item", row.get("task"))),
+        item = looks_public.number(row.get("item"))
+        shown = {"task": looks_public.number(row.get("task")) if item is None else item,
                  "stage": stage if stage in looks_public.CANONICAL_STAGES else "",
                  "started": looks_public.epoch(row.get("started"))}
         environment = looks_public.recorded_environment(row)

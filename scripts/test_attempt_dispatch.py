@@ -92,6 +92,19 @@ def test_dispatch_with_no_matching_item_keeps_legacy_receipt(dispatch, task, rep
     assert items(dispatch) == [before]
 
 
+@pytest.mark.parametrize('state, named, kind', [
+    ('queued', '9', 'build'), ('landed', '1', 'build'), ('dropped', '1', 'build'), ('queued', '9', 'review'),
+])
+def test_an_explicit_item_is_recorded_when_it_cannot_be_marked_running(dispatch, state, named, kind):
+    before = item(dispatch, state)
+
+    started = start(dispatch, '5', '--kind', kind, '--item', named)
+
+    assert started.returncode == 0, started.stderr
+    assert json.loads(dispatch[1].read_bytes())['attempts']['worker'].get('item') == int(named)
+    assert items(dispatch) == [before]
+
+
 def test_failed_worker_check_does_not_write(dispatch):
     item(dispatch)
     assert start(dispatch).returncode == 0
