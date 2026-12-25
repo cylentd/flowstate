@@ -35,8 +35,8 @@ set "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1"
 cd /d "%USERPROFILE%\Github"
 rem The opening prompt greets once per launch (lead skill, section 0); a resume never re-sends it.
 rem Opus for sizing and routing judgment. Compaction at 200k: a Lead restarts at about 85k after
-rem one, so 120k left 35k of room and would loop (measured 2026-11-19). fresh-start-guard.py holds the
-rem prompt at 150k or 190k first, so /clear (restart at 64k) is the normal exit and this is the backstop.
+rem one, so 120k left 35k of room and would loop (measured 2026-11-19). fresh-start-guard.py notes
+rem at 150k or 190k first, so /clear (restart at 64k) is the normal exit and this is the backstop.
 rem One session ran 22% of a week's usage at a 196k median context. Needs claude 2.1.221+.
 claude --name "%LEAD_NAME%" --model opus --effort medium --autocompact 200000 "/lead greet"
 endlocal
