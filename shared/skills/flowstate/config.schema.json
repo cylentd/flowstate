@@ -38,7 +38,7 @@
         "cloud_environment_id": {
           "type": "string",
           "minLength": 1,
-          "description": "Claude cloud environment for runs when every machine is full. Unset turns cloud runs off."
+          "description": "Claude cloud environment for nonvisual builds and reviews, used before the worker machines. Unset turns cloud runs off."
         },
         "budget_doc": { "type": "string" },
         "projects": {
