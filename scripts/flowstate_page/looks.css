@@ -153,6 +153,7 @@ a.q-id:hover { color: var(--text-2); text-decoration: underline; }
 
 /* answers: the keycap is the signature, here and nowhere else */
 .answers { display: grid; gap: var(--s2); }
+.approve-hint { margin: 0 0 var(--s2); font-size: var(--t-s); color: var(--text); overflow-wrap: anywhere; }
 .answer-list { margin: 0; padding-inline-start: var(--s5); }
 .answer-list li + li { margin-top: var(--s2); }
 .answer-list li::marker { color: var(--muted); }
