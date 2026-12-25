@@ -189,6 +189,8 @@ def split(rows, since_epoch):
         kind, model = row.get('kind'), row['model']
         if provider != 'claude':
             continue
+        if row.get('owner_named'):
+            continue
         unexpected_build = kind == 'build' and not allowed_claude_build(model, row.get('hard_slice'))
         judgment_on_gpt_work = kind in GPT_KINDS and tier_of(model) == 'judgment'
         if unexpected_build or judgment_on_gpt_work:
