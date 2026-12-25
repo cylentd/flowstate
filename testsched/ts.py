@@ -239,11 +239,10 @@ def _say_result(res, as_json):
 def _timed_batch(repo, branches, a, yes, lg):
     """Give a direct invocation the same timing owner as the repository's land script."""
     worktree = Path(branches[-1][1])
-    scripts = worktree / "shared/skills/testing/scripts"
-    if a.dry_run or os.environ.get("AGENT_LAND_RUN") or not (scripts / "land_run.py").is_file():
+    if a.dry_run or os.environ.get("AGENT_LAND_RUN") or not batch.LAND_TIMER.is_file():
         return batch.land(repo, branches, full=a.full, dry_run=a.dry_run, yes=yes, lg=lg)
 
-    sys.path.insert(0, str(scripts.resolve()))
+    sys.path.insert(0, str(batch.LAND_TIMER.parent))
     try:
         import land_run
     finally:

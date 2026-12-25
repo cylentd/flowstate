@@ -95,7 +95,7 @@ def test_git_can_execute_the_copied_pre_push_hook(isolated, pre_push_hooks):
 
 
 @pytest.fixture
-def checkout(isolated, pre_push_hooks):
+def checkout(isolated, pre_push_hooks, request):
     origin, main = (isolated / name for name in ("github.com-origin.git", "main"))
     git(isolated, "init", "-q", "--bare", "-b", "main", str(origin))
     git(isolated, "clone", "-q", str(origin), str(main))
@@ -103,7 +103,8 @@ def checkout(isolated, pre_push_hooks):
     git(main, "config", "user.email", "land@example.test")
     git(main, "config", "alias.land", f"!bash '{(ROOT / 'scripts/git-land.sh').as_posix()}'")
     git(main, "config", "core.hooksPath", pre_push_hooks.as_posix())
-    (main / ".testsched.json").write_text(json.dumps(CONFIG), encoding="utf-8")
+    config = getattr(request, "param", CONFIG)
+    (main / ".testsched.json").write_text(json.dumps(config), encoding="utf-8")
     (main / "check.py").write_text(BRANCH_CHECK, encoding="utf-8")
     git(main, "add", ".")
     git(main, "commit", "-qm", "base")
@@ -181,6 +182,33 @@ def test_queued_refusal_keeps_remote_and_records_failure(scratch, filename, args
     row, = timing()
     assert row["result"] == "failed"
     assert row["stage"] in {"fetch", "testsched"}
+
+
+def test_scheduled_branch_check_failure_records_suite_in_owned_run(scratch):
+    _, _, worktree = scratch
+    (worktree / "reject.txt").touch()
+    git(worktree, "add", "reject.txt")
+    git(worktree, "commit", "--amend", "--no-edit", "-q")
+
+    result = land(worktree, "--direct", "--yes")
+
+    assert result.returncode == 1
+    row, = timing()
+    assert row["failure"] == {"suite": "check.py", "lines": ["Command failed"]}
+
+
+@pytest.mark.parametrize("checkout", [{**CONFIG, "test": ["python", "suite.py"]}], indirect=True)
+def test_scheduled_suite_failure_records_labels_in_owned_run(scratch):
+    _, _, worktree = scratch
+    (worktree / "suite.py").write_text('raise AssertionError("synthetic-value")\n', encoding="utf-8")
+    git(worktree, "add", "suite.py")
+    git(worktree, "commit", "--amend", "--no-edit", "-q")
+
+    result = land(worktree, "--direct", "--yes")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    row, = timing()
+    assert row.get("failure") == {"suite": "suite.py", "lines": ["AssertionError"]}, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("runner", RUNNERS)
