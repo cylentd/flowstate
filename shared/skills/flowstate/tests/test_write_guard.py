@@ -96,7 +96,7 @@ WRITING = {
     "plan-set",
     "incident-record",
     "rotate-coordinator", "rotate-orchestrator", "rotate-lead",
-    "routing-set", "set", "takeover", "taste-correct", "taste-migrate", "thread-settled", "verify",
+    "routing-copy", "routing-set", "set","takeover", "taste-correct", "taste-migrate", "thread-settled", "verify",
     "ticket ack", "ticket event", "ticket open", "ticket release", "ticket update", "ticket wake",
 }
 
