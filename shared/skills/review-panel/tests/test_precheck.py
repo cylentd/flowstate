@@ -158,6 +158,15 @@ def test_directory_scope_is_recursive_but_not_a_string_prefix(repo):
     assert result.stdout.splitlines()[0] == "[scope] FAIL: 'src-old/file'"
 
 
+@pytest.mark.parametrize('path,scope,matched', [
+    ('src', 'src/**', False), ('src/a', 'src/*/**', False), ('src/a', 'src/**/**', True),
+    ('src/a', 'src/**', True), ('src/a/b', 'src/*/**', True), ('src/a', 'src/**/a', True),
+])
+def test_double_star_needs_a_segment_only_at_the_end(path, scope, matched):
+    glob_match = runpy.run_path(str(SCRIPT))['glob_match']
+    assert glob_match(tuple(path.split('/')), tuple(scope.split('/'))) is matched
+
+
 def test_unexpected_exception_is_a_setup_error(repo, monkeypatch, capsys):
     main = runpy.run_path(str(SCRIPT))['main']
 
