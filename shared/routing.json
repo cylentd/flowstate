@@ -10,10 +10,10 @@
         "gemini": {"instances": ["antigravity"]}
       },
       "jobs": {
-        "build": [["claudeAgent/claude-sonnet-5-6", "codex/gpt-6.2-sol"], ["antigravity/gemini-4-neon"]],
-        "lookup": [["claudeAgent/claude-haiku-5-5", "codex/gpt-6-luna"], ["antigravity/gemini-4-carbon"]],
+        "build": [["antigravity/gemini-4-neon"], ["claudeAgent/claude-sonnet-5-6", "codex/gpt-6.2-sol"]],
+        "lookup": [["antigravity/gemini-4-carbon"], ["claudeAgent/claude-haiku-5-5", "codex/gpt-6-luna"]],
         "design": [["claudeAgent/claude-opus-5-6", "codex/gpt-6.3-astra"]],
-        "review": [["antigravity/gemini-4-neon", "codex/gpt-6.3-astra"], ["claudeAgent/claude-opus-5-6"]],
+        "review": [["antigravity/gemini-4-neon"], ["claudeAgent/claude-opus-5-6", "codex/gpt-6.3-astra"]],
         "opinion": [["codex/gpt-6.3-astra"], ["claudeAgent/claude-opus-5-6"]],
         "lead": [["claudeLead/claude-sonnet-5-6"], ["codex/gpt-6.2-sol"], ["antigravity/gemini-4-neon"]]
       }

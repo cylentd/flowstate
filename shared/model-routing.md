@@ -1,6 +1,6 @@
 # Model routing for dispatch and subagents
 
-**In `plans` mode, ignore the route tables below.** `modes.plans` in `routing.json` is the only list of routes. Run `flowstate.py route <job>` before each dispatch and use what it prints. [Plan routing](skills/flowstate/reference/config.md#plan-routing)
+**In `plans` mode, ignore the route tables below.** `modes.plans` in `routing.json` is the only list of routes. Run `flowstate.py route <job>` before each dispatch and use what it prints. For a nonvisual build, ask the cloud before `route build`. Risky reviews and second opinions go to Codex. Checklist QA has no route job and goes to Gemini Neon first. [Plan routing](skills/flowstate/reference/config.md#plan-routing)
 
 Choose the vendor first, then the model for the task. This is a dispatch policy, not a claim that models from different vendors perform equally.
 
