@@ -356,7 +356,7 @@ def test_taste_record_by_another_agent_is_denied_and_names_the_fix(tmp_path):
 
 
 def test_taste_record_by_the_taste_reviewer_is_allowed_and_leaves_a_permit(tmp_path):
-    r = taste_run(tmp_path, agent_id="a1", agent_type="taste-reviewer")
+    r = subagent_run(tmp_path, ADAPTER, ["claude-opus-5-5"])
     assert (r.returncode, r.stdout) == (0, "")
     (permit,) = taste_permits(tmp_path)
     assert (permit["agent_id"], permit["agent_type"]) == ("a1", "taste-reviewer")
@@ -615,4 +615,70 @@ def test_delegated_taste_reviewer_on_a_model_that_only_contains_opus_is_denied(t
         "vt-inside-opening"])
 def test_delegated_taste_reviewer_rejects_other_line_breaks(tmp_path, monkeypatch, brief):
     decision, _ = taste_decide(tmp_path, monkeypatch, brief)
+    assert (decision, taste_permits(tmp_path)) == ("deny", [])
+
+
+# -- taste-record from a native taste-reviewer subagent (#2127) ------------------------------------
+
+
+def subagent_run(tmp_path, adapter, models, parent_model="claude-opus-5-5"):
+    """Run taste-record as subagent a1: its own sidechain transcript sits under the session's folder."""
+    session = tmp_path / "session.jsonl"
+    session.write_text(json.dumps({"type": "assistant", "message": {"model": parent_model}}) + "\n",
+                       encoding="utf-8")
+    if models is not None:
+        own = tmp_path / "session" / "subagents" / "agent-a1.jsonl"
+        own.parent.mkdir(parents=True)
+        own.write_text("".join(json.dumps({"type": "assistant", "isSidechain": True, "message": {"model": m}}) + "\n"
+                               for m in models), encoding="utf-8")
+    return taste_run(tmp_path, adapter, transcript_path=str(session), agent_id="a1", agent_type="taste-reviewer")
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+@pytest.mark.parametrize("models", [
+    ["claude-sonnet-5-5"],
+    ["claude-haiku-5-5"],
+    ["claude-opus-5-5", "claude-sonnet-5-5"],
+    [],
+    None,
+], ids=["sonnet", "haiku", "switched", "no-turns", "no-transcript"])
+def test_taste_subagent_is_denied_unless_every_turn_of_its_own_is_opus(tmp_path, adapter, models):
+    r = subagent_run(tmp_path, adapter, models)
+    assert r.stdout, "the call was allowed"
+    out = json.loads(r.stdout)["hookSpecificOutput"]
+    assert (out["permissionDecision"], "Opus" in out["permissionDecisionReason"]) == ("deny", True)
+    assert taste_permits(tmp_path) == []
+
+
+@pytest.mark.parametrize("adapter", [ADAPTER, GATE_ADAPTER])
+def test_taste_subagent_on_opus_is_allowed_under_a_parent_on_another_model(tmp_path, adapter):
+    r = subagent_run(tmp_path, adapter, ["claude-opus-5-5"], parent_model="claude-sonnet-5-5")
+    assert (r.returncode, r.stdout) == (0, "")
+    (permit,) = taste_permits(tmp_path)
+    assert (permit["agent_id"], permit["agent_type"]) == ("a1", "taste-reviewer")
+
+
+# -- linked-environment and scheduled-task attribution lines (#2127) --------------------------------
+
+T3_LINKED_ATTR = ('[T3 Code: the agent in T3 thread "mcp:launch:abc" on linked environment "env-1" '
+                  "sent this message, not the user.]")
+T3_SCHEDULED_ATTR = ('[T3 Code: scheduled task "scheduled-task:abc" sent this prompt, '
+                     "not the user typing in this chat.]")
+
+
+@pytest.mark.parametrize("line", [T3_LINKED_ATTR, T3_SCHEDULED_ATTR], ids=["linked", "scheduled"])
+def test_delegated_taste_reviewer_allows_the_linked_and_scheduled_lines(tmp_path, monkeypatch, line):
+    assert taste_decide(tmp_path, monkeypatch, f"{line}\n\n{REVIEW_TASTE_BRIEF}") == ("allow", "")
+
+
+@pytest.mark.parametrize("opening", [
+    f"{T3_LINKED_ATTR}\n\n{T3_LINKED_ATTR}",
+    f"{T3_SCHEDULED_ATTR}\n\n{T3_ATTR}",
+    f"{T3_LINKED_ATTR} extra",
+    f"{T3_SCHEDULED_ATTR} extra",
+    T3_LINKED_ATTR.replace('"env-1"', '""'),
+    T3_SCHEDULED_ATTR.replace('"scheduled-task:abc"', '""'),
+])
+def test_delegated_taste_reviewer_rejects_near_misses_of_those_lines(tmp_path, monkeypatch, opening):
+    decision, _ = taste_decide(tmp_path, monkeypatch, f"{opening}\n\n{REVIEW_TASTE_BRIEF}")
     assert (decision, taste_permits(tmp_path)) == ("deny", [])

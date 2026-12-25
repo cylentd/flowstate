@@ -11,6 +11,7 @@ may_not_delegate is both kinds, and also reads a brief below the line in which T
 (the dispatch gates).
 """
 import json
+import os
 import re
 
 # 20: the first user message is within the first lines of a transcript; never read further.
@@ -77,8 +78,21 @@ def first_user_text(path: str | None) -> str | None:
     return None
 
 
-def assistant_models(path: str | None) -> set[str]:
-    """Every model id on non-sidechain assistant rows, the whole transcript (`/model` can switch).
+def caller_models(payload: dict) -> set[str]:
+    """Models of whoever made this call. A subagent's hook input names its parent's transcript; its own
+    turns are sidechain rows in <session>/subagents/agent-<agent_id>.jsonl (#2127)."""
+    path = payload.get("transcript_path")
+    if not is_native_subagent(payload):
+        return assistant_models(path)
+    if not path:
+        return set()
+    own = os.path.join(os.path.splitext(path)[0], "subagents", f"agent-{payload['agent_id']}.jsonl")
+    return assistant_models(own, sidechains=True)
+
+
+def assistant_models(path: str | None, sidechains: bool = False) -> set[str]:
+    """Every model id on assistant rows, the whole transcript (`/model` can switch). Sidechain rows
+    count only with sidechains, for a subagent's own transcript.
     "<synthetic>" marks a message the CLI wrote itself, not a model. Fails closed: empty when the file
     is unreadable or any row leaves open which model ran (#2124)."""
     models: set[str] = set()
@@ -88,14 +102,14 @@ def assistant_models(path: str | None) -> set[str]:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
-                    models.update(_row_models(json.loads(line)))
+                    models.update(_row_models(json.loads(line), sidechains))
     except (OSError, ValueError):  # ValueError covers bad JSON, bad UTF-8 and an ambiguous row
         return set()
     return models - {SYNTHETIC_MODEL}
 
 
-def _row_models(rec) -> set[str]:
-    """The model this row puts on record, empty for a row that is not a main-thread assistant turn."""
+def _row_models(rec, sidechains: bool) -> set[str]:
+    """The model this row puts on record, empty for a row that is not an assistant turn that counts."""
     if not isinstance(rec, dict) or not isinstance(rec.get("type"), str):
         raise ValueError("row with no type")
     if rec["type"] != "assistant":
@@ -103,7 +117,7 @@ def _row_models(rec) -> set[str]:
     sidechain = rec.get("isSidechain", False)
     if not isinstance(sidechain, bool):
         raise ValueError("isSidechain is not true or false")
-    if sidechain:
+    if sidechain and not sidechains:
         return set()
     message = rec.get("message")
     model = message.get("model") if isinstance(message, dict) else None
