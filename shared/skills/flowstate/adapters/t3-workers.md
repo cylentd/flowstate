@@ -33,6 +33,7 @@ If `attempt-start` reports that Lead rotation is due, follow [Codex standing Lea
      2. Expected land lane / full-suite fallback risk (e.g. shared paths like `scripts/run_suites.py` or `scripts/impact.json`)
      3. Lowest test layer per behavior (unit / contract / integration — keep full `run_suites.py` for land)
      4. Explicit skip/deferral (what stays out of worker runs)
+   - For a job that runs an iOS simulator: "Run each simulator check through `~/.agents/skills/testing/scripts/sim_check.py`; exit 75 means another simulator is up, so wait and run it again. With the T3 device tools, check `device_list` first, wait while any simulator is booted, and shut down the one you booted when done."
    - For a reserve Luna build, copy the saved brief's `Small build:` line into the task. Use the implementation role and the same self-check and independent review as for other builds.
    - For normal-mode Opus in the `implementation` role, copy the [hard-slice rationale and independent review plan](../../../model-routing.md#opus-hard-slices) from the saved attempt brief into the task text. The Lead owns the independent review of the authored diff.
    - "First name your branch: `git switch -c <name>` if `git branch --show-current` prints nothing (a worker forked from the detached wake home), else `git branch -m <name>`. The report's first line is your branch and `git rev-parse --show-toplevel`."
