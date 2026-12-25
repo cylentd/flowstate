@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -147,14 +148,32 @@ def test_finish_removes_suite_receipts(run_a):
 
 @pytest.mark.parametrize("outcome", [subject.FAILED, subject.KILLED])
 def test_finish_records_completed_suites_on_terminal_rows(run_a, log, outcome):
-    subject.record_suite(run_a, "test_example.py", 1.25, [(0.5, "call test_example.py::test_example")])
+    ids = ["call test_example.py::test_example[synthetic-value]", "setup test_example.py::test_other"]
+    subject.record_suite(run_a, "test_example.py", 1.25, [(0.5, ids[0]), (0.25, ids[1])])
+    state = subject.read_state(run_a)
 
-    subject.finish(run_a, outcome)
+    subject.finish(run_a, outcome, now=state["started"] + 2)
 
-    row = json.loads(log.read_bytes())
-    assert (row["result"], row["suites"]) == (
-        outcome, {"test_example.py": {"wall_s": 1.25, "slowest": [[0.5, "call test_example.py::test_example"]]}}
-    )
+    assert json.loads(log.read_bytes()) == {
+        "repo": "a", "branch": "main", "stage": "preflight",
+        "finished": datetime.fromtimestamp(state["started"] + 2, timezone.utc).isoformat(), "run_s": 2,
+        "run_id": run_a.name, "repo_id": state["repo_id"], "result": outcome, "stages": {"preflight": 2},
+        "suites": {"test_example.py": {"wall_s": 1.25, "slowest": [[0.5], [0.25]]}},
+    }
+
+
+def test_landed_row_keeps_test_ids(run_a, log):
+    test_id = "call test_example.py::test_example[synthetic-value]"
+    subject.record_suite(run_a, "test_example.py", 1.25, [(0.5, test_id)])
+    state = subject.read_state(run_a)
+
+    subject.append(run_a, {"repo": "a"}, subject.LANDED, state["started"] + 2)
+
+    assert json.loads(log.read_bytes()) == {
+        "repo": "a", "run_s": 2, "run_id": run_a.name, "repo_id": state["repo_id"], "result": "landed",
+        "stages": {"preflight": 2},
+        "suites": {"test_example.py": {"wall_s": 1.25, "slowest": [[0.5, test_id]]}},
+    }
 
 
 def test_finish_accepts_a_journal_written_before_failure_receipts(run_a, log):
@@ -203,7 +222,7 @@ def test_record_suite_caps_long_test_ids_in_the_land_row(run_a, log):
     prefix = "call test_example.py::test_example["
     subject.record_suite(run_a, "test_example.py", 1.25, [(0.5, prefix + "a" * 2048 + "]")])
 
-    subject.finish(run_a, subject.FAILED)
+    subject.append(run_a, {"repo": "a"}, subject.LANDED)
 
     [[seconds, test_id]] = json.loads(log.read_bytes())["suites"]["test_example.py"]["slowest"]
     assert (seconds, test_id) == (0.5, prefix + "a" * (96 - len(prefix) - len("...")) + "...")

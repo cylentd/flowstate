@@ -284,7 +284,8 @@ inferred kind (`code`, `docs`, `tests`).
 
 Flowstate's own lands also log each test suite under `suites`, with `wall_s` in seconds and up to ten
 `[seconds, "phase test_id"]` pairs under `slowest`. Strings over 96 characters are cut and end with `...`.
-A suite that runs twice in one land keeps its slowest run.
+A suite that runs twice in one land keeps its slowest run. Failed and killed lands keep the durations
+only, as `[seconds]`, with no phase or test ID.
 
 ## Repo layout
 
