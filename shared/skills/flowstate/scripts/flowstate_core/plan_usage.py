@@ -21,6 +21,7 @@ MAX_TAIL_BYTES = 32 * 1024 * 1024
 TAIL_GROWTH = 4
 WINDOWS = ('primary', 'secondary')
 RETRY_AFTER = timedelta(hours=5)  # Claude's short usage window; used when a limit error names no reset time
+NEVER = datetime(9999, 12, 31, tzinfo=timezone.utc)  # an out mark only a person's `plan-set` ends
 
 
 @dataclass(frozen=True)
