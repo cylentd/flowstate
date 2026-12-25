@@ -124,6 +124,21 @@ def test_a_review_another_vendor_can_take_stays_queued(world):
     assert select(world, *REVIEW)["cloud"] == "route review --builder codex does not name Claude"
 
 
+def test_a_build_is_offered_to_the_cloud_while_gemini_leads_the_build_route(world):
+    assert world.cli("routing-set", "plans").returncode == 0
+    seed(world.cli, attempts={})
+    assert world.cli("route", "build").stdout.splitlines()[0] == "antigravity/gemini-4-neon"
+    assert select(world, *BUILD)["target"] == "cloud"
+
+
+@pytest.mark.parametrize(("builder", "gemini", "target"), [
+    ("codex", "ok", "queue"), ("codex", "low", "queue"), ("codex", "out", "cloud"), ("antigravity", "ok", "cloud"),
+], ids=["gemini-ok", "gemini-low", "gemini-out", "gemini-built"])
+def test_a_review_is_offered_to_the_cloud_only_while_gemini_cannot_take_it(world, builder, gemini, target):
+    assert world.cli("plan-set", "gemini", gemini).returncode == 0
+    assert select(world, "--cloud-eligible", "review", "--builder", builder)["target"] == target
+
+
 def test_without_the_flag_a_full_fleet_still_queues(world):
     assert select(world) == {"target": "queue", "selected": None, "label": "queue", "reason": "no-room",
                              "reasons": {"env-pc": ["at-cap"]}}
