@@ -2,6 +2,7 @@ import pytest
 
 import bounty_constants as K
 from bounty_finding import blocks, effective_priority, evidence_errors, fingerprint, issue_body, issue_title, labels
+from bounty_fixtures import make_finding  # noqa: F401
 
 
 def test_fingerprint_ignores_control_order_and_viewport(make_finding):

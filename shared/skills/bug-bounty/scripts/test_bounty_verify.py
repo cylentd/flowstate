@@ -2,6 +2,7 @@
 import pytest
 
 import bounty_constants as K
+from bounty_fixtures import case, repo  # noqa: F401
 from bounty_verify import closure_errors
 from closure_kit import BROKEN, CLEAN, FIXED_START, ISSUE, Case
 from testkit import replay_record

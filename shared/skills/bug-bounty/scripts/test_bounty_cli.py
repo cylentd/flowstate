@@ -8,6 +8,7 @@ import pytest
 
 import bounty_constants as K
 from bounty_finding import fingerprint
+from bounty_fixtures import case, make_finding, repo  # noqa: F401
 from testkit import open_issue, replay_record
 
 CLI = str(Path(__file__).with_name('bounty.py'))
