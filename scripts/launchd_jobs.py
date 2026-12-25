@@ -5,9 +5,9 @@ from pathlib import Path
 import plistlib
 import re
 import subprocess
-import sys
 import time
 
+from install_python import stable_python
 from personal_jobs import LEGACY_CATALOG
 import run_job
 
@@ -48,7 +48,7 @@ def agent(job, home):
     log = str(home / ".agent-jobs" / f"{job.name}.launchd.log")
     return plistlib.dumps({
         "Label": f"flowstate.{job.name}",
-        "ProgramArguments": [sys.executable, str(home / run_job.CODE / "scripts/run_job.py"), job.script],
+        "ProgramArguments": [str(stable_python()), str(home / run_job.CODE / "scripts/run_job.py"), job.script],
         "StartInterval": job.minutes * SECONDS_PER_MINUTE,
         "EnvironmentVariables": {"PATH": ":".join(TOOLS)},
         "StandardOutPath": log, "StandardErrorPath": log,

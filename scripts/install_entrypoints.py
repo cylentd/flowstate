@@ -5,10 +5,10 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 
 from install_gitignore import excludes_value, note_existing
+from install_python import stable_python
 from install_transaction import Change, read_file, registry_state
 
 BROWSER_TIMEOUT_MS = "900000"  # Existing agent-browser idle timeout.
@@ -43,7 +43,7 @@ def alias(git_dir, script, runner, *, fallback=None):
 
 
 def git_values(repo, git_dir):
-    python = shlex.quote(Path(sys.executable).as_posix())
+    python = shlex.quote(stable_python().as_posix())
     work_fallback = ("work.ps1", "powershell -NoProfile -ExecutionPolicy Bypass -File")
     values = {
         "core.hooksPath": (repo / "git-hooks").as_posix(),
