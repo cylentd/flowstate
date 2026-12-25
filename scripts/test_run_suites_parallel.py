@@ -285,6 +285,21 @@ def test_timed_pytest_failure_keeps_the_same_tail_as_untimed(timed_land, monkeyp
     assert len(json.loads(log.read_bytes())["suites"]["test_example.py"]["slowest"]) == 10
 
 
+def test_failed_land_row_from_a_real_pytest_run_has_durations_and_no_test_ids(timed_land, tmp_path):
+    timer, state, log = timed_land
+    suite = tmp_path / "test_example.py"
+    suite.write_text("import pytest\n@pytest.mark.parametrize('v', ['synthetic-value'])\n"
+                     "def test_case(v): assert False\n", encoding="utf-8")
+
+    assert run_suites.run_all([("example", run_suites.python_argv(suite))]) == ["example"]
+    timer.finish(state, timer.FAILED)
+
+    line = log.read_text(encoding="utf-8")
+    assert "synthetic-value" not in line and "test_case" not in line
+    slowest = json.loads(line)["suites"]["example"]["slowest"]
+    assert slowest and all(len(entry) == 1 and isinstance(entry[0], float) for entry in slowest)
+
+
 def test_ac3_timelog_loads_legacy_and_suite_timed_rows_together(timed_land):
     timer, state, log = timed_land
     legacy = {"repo": "agent-config", "kind": "docs", "minutes": 2, "landed": "2026-12-01T00:00:00Z"}

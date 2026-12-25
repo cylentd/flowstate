@@ -274,6 +274,13 @@ def log_lock(path, purpose):
         yield
 
 
+def _drop_test_ids(suites):
+    """Keep only the durations: a pytest ID can carry parameter data a stored record must not hold."""
+    for entry in suites.values():
+        if "slowest" in entry:
+            entry["slowest"] = [[seconds] for seconds, _ in entry["slowest"]]
+
+
 def append(path, row, result, now=None):
     state = read_state(path)
     if now is not None:
@@ -285,6 +292,8 @@ def append(path, row, result, now=None):
     if lane := state.get("lane"):
         row["lane"] = lane
     if suites := _suite_times(path):
+        if result in (FAILED, KILLED):
+            _drop_test_ids(suites)
         row["suites"] = suites
     if result in (FAILED, KILLED) and FAILURE in state:
         row[FAILURE] = state[FAILURE]
