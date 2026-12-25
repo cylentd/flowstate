@@ -6,6 +6,7 @@ import pytest
 
 import bounty_constants as K
 from bounty_finding import fingerprint
+from bounty_fixtures import make_finding  # noqa: F401
 from bounty_ledger import empty, load, record, save
 from bounty_triage import triage
 from testkit import replay_record

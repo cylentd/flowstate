@@ -1,3 +1,5 @@
+"""Fixtures a suite imports by name. They live outside a conftest.py so scripts/run_suites.py can
+batch this directory: `repo` is module-scoped, so no suite sees another's copy. Not runtime."""
 import pytest
 
 

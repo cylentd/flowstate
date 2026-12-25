@@ -330,3 +330,11 @@ def test_queue_environment_isolation_leaves_neighbouring_suites_batchable():
 
     assert run_suites.batch_directory((queue, commands[queue])) is None
     assert run_suites.batch_directory((neighbour, commands[neighbour])) == run_suites.ROOT / directory
+
+
+def test_bug_bounty_shared_fixtures_leave_its_suites_batchable():
+    commands = dict(run_suites.suites())
+    directory = "shared/skills/bug-bounty/scripts/"
+
+    for name in (directory + "test_bounty_board.py", directory + "test_bounty_cli.py"):
+        assert run_suites.batch_directory((name, commands[name])) == run_suites.ROOT / directory

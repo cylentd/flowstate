@@ -2,6 +2,7 @@
 import json
 
 import bounty_constants as K
+from bounty_fixtures import repo  # noqa: F401
 from bounty_verify import closure_errors
 from closure_kit import CHECK, ISSUE, RECEIPT_NAME, git
 from history import run_history
