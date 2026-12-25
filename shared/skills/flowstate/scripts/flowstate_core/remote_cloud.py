@@ -1,4 +1,6 @@
-"""Claude cloud runs for nonvisual builds and reviews when every worker machine is full (#2235).
+"""Claude cloud runs for nonvisual builds and reviews, used before the worker machines (#2235).
+
+While builds run on usage credits, a build still takes an idle machine.
 
 A run is an ordinary remote attempt whose environment is `cloud`: it takes no machine slot and no T3
 thread or checkout path exists for it. Only an agent can call RemoteTrigger, so `cloud-create` prints
@@ -19,13 +21,15 @@ from .attempt_delivery import REPORT_MAX_LINES
 from .attempt_receipts import expiry_due, now
 from .conductor_registry import Fail
 from .constants import REMOTE_MAX_REPORT_CHARS
-from .model_fallback import PROVIDER_INSTANCES, instance_of
+from .model_fallback import CREDITS_PLAN, PROVIDER_INSTANCES, instance_of
 from .store import read_user_config
+from .worker_fleet import select_best_host
 
 CLOUD = 'cloud'  # the environment name on the attempt; the real ID stays in the user config
 CONFIG_KEY = 'cloud_environment_id'
 BUILD, REVIEW = 'build', 'review'
-MAX_OPEN_RUNS = 4  # Owner, 2026-12-24: more needs Owner.
+MAX_OPEN_RUNS = 8  # Owner, 2026-12-25: more needs Owner.
+IDLE_CPU_PERCENT = 50  # Starting value of 2026-12-25, not set by the Owner: under it a machine is idle.
 START_DELAY_MINUTES = 3  # RemoteTrigger wants run_once_at a few minutes ahead.
 WAIT_SECONDS = 6900  # under the two-hour ceiling of a background command
 POLL_SECONDS = 60  # one request a minute to the git host
@@ -34,6 +38,17 @@ EXIT_TIMEOUT = 8  # cloud-wait ran out of time; 2 to 7 already mean other things
 TOOLS = ('Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep')
 SSH_URL = re.compile(r'(?:ssh://)?git@([^:/]+)[:/](.+)')
 URL_USERINFO = re.compile(r'(https?://)[^/@]+@')
+# A home tool folder or a Windows drive path (the letter must not end a word such as `https`).
+ABSENT_PATH = re.compile(r'~[\\/]\.(?:claude|agents)\b|(?<![A-Za-z0-9])[A-Za-z]:[\\/]')
+# Each line answers a real run that went wrong.
+RUN_RULES = (
+    'Send no notification.',
+    'Leave a clean tree before the one push: delete scratch files. If a stop hook asks to commit untracked '
+    'files, delete them instead. A second commit would replace the report.',
+    'The machine is Linux with 4 CPUs, 15 GB, no GPU and no PowerShell. The default Node is 22; Node 24 is at '
+    '/opt/node24/bin, so put it first on PATH when the repository needs it. List tests that fail only for '
+    'these reasons in the report; they are not fixed.',
+)
 
 
 def branch_of(attempt):
@@ -82,19 +97,30 @@ def limit_problem(rows, job, builder):
     return ''
 
 
-def offer(choice, args, load):
-    """Turn a `queue` answer into `cloud` when the caller says the work may go there and every limit holds."""
-    if choice['target'] != 'queue':
-        return choice
+def builds_on_credits():
+    """True while the credits plan is ok and leads `route build`."""
+    policy = worker_routing.plans_policy()
+    plans = plan_routing.statuses(policy, Path.home())
+    routes = plan_routing.pick(policy, plans, BUILD)
+    return (bool(routes) and plan_routing.plan_of(policy, routes[0].split('/')[0]) == CREDITS_PLAN
+            and plans[CREDITS_PLAN].state == plan_routing.OK)
+
+
+def offer(choice, hosts, args, load):
+    """Answer `cloud` when the caller says the work may go there and every limit holds."""
     if args.os not in (None, 'linux') or args.arch or args.tag:
         return dict(choice, cloud='the work needs a particular machine')
     try:
-        problem = limit_problem(load().get('attempts') or {}, args.cloud_eligible, args.builder)
+        if problem := limit_problem(load().get('attempts') or {}, args.cloud_eligible, args.builder):
+            return dict(choice, cloud=problem)
+        idle = [host for host in hosts if host['eligible'] and host['cpu_measured']
+                and host['cpu_used_percent'] < IDLE_CPU_PERCENT]
+        if idle and args.cloud_eligible == BUILD and builds_on_credits():
+            return select_best_host(idle)
     except Fail as err:
-        problem = str(err)
-    if problem:
-        return dict(choice, cloud=problem)
-    return dict(target=CLOUD, selected=CLOUD, label=CLOUD, reason='fleet-full')
+        return dict(choice, cloud=str(err))
+    reason = 'fleet-full' if choice['target'] == 'queue' else 'cloud-first'
+    return dict(target=CLOUD, selected=CLOUD, label=CLOUD, reason=reason)
 
 
 def git(tree, *args):
@@ -138,7 +164,10 @@ def prompt(attempt, row, job, brief):
     lines = [f'You are the only worker for Flowstate attempt {attempt}. Start no subagents.',
              f'Start from commit {base}: `git switch -c {branch} {base}`.',
              f'Push exactly one branch, {branch}, once, after your last commit. Open no pull request. '
-             'Do not land, merge or push any other branch.']
+             'Do not land, merge or push any other branch.',
+             *RUN_RULES]
+    if job == BUILD:
+        lines.append('Write the failing test first and see it fail; never skip or weaken a test.')
     if job == REVIEW:
         lines.append(f'This is a review. Change no code. Push only the verdict file {verdict_file(attempt)} in one '
                      f'commit: PASS or FAIL first, then the findings, in at most {REPORT_MAX_LINES} lines.')
@@ -173,6 +202,9 @@ def create(rows, attempt, builder, brief):
         raise Fail('this attempt already has a cloud run; close it before another one', 2)
     if problem := limit_problem(rows, job, builder):
         raise Fail(f'cloud: {problem}', 2)
+    if found := ABSENT_PATH.search(brief):
+        raise Fail(f'cloud: the brief names {found[0]}, and the cloud machine has no such path. Write the method '
+                   'into the brief and use paths relative to the repository.', 2)
     tree, base = row['expected']['tree'], row['expected']['revision']
     if not git(tree, 'branch', '-r', '--list', 'origin/*', '--contains', base):
         raise Fail('no origin branch holds the starting revision; push the starting revision first', 2)
