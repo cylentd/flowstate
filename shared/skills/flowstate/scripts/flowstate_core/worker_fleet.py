@@ -15,6 +15,9 @@ from .store import read_user_config
 ACTIVE_THREAD_STATES = frozenset({"preparing", "queued", "starting", "running", "waiting", "working"})
 THREAD_LINK = re.compile(r"\]\(t3-thread://v\d+/([^/]+)/")
 HEALTHY_PRESSURE = "none"
+# Fractions of a limit closer than this are a tie. Chosen to sit far above float rounding (about 1e-16 near 1.0,
+# as in a reading of 25.000000000000004% for 25%) and far below any real load difference (0.001% of a limit is 1e-5).
+LOAD_TIE_TOLERANCE = 1e-9
 
 
 def _read_json_arg(path_str: str | None) -> Any:
@@ -290,17 +293,32 @@ def evaluate_fleet(
     return [_evaluate_host(entry, links, reads, active, filters) for entry in entries]
 
 
+def _lowest(hosts: list[dict[str, Any]], load) -> list[dict[str, Any]]:
+    """The hosts that tie for the lowest load."""
+    floor = min(load(host) for host in hosts)
+    return [host for host in hosts if load(host) <= floor + LOAD_TIE_TOLERANCE]
+
+
+def _cpu_load(host: dict[str, Any]) -> float:
+    return host["cpu_used_percent"] / MAX_HOST_CPU_PERCENT
+
+
+def _nearest_limit(host: dict[str, Any]) -> float:
+    """How far toward its closest limit a machine is: much of its CPU load is outside the ledger's slots."""
+    return max(host["active"] / host["cap"], _cpu_load(host))
+
+
 def select_best_host(evaluated: list[dict[str, Any]]) -> dict[str, Any]:
     eligible = [host for host in evaluated if host["eligible"]]
     if not eligible and any(host["local"] for host in evaluated):
-        return {"target": "queue", "selected": None, "label": "queue", "reason": "no-room"}
+        return {"target": "queue", "selected": None, "label": "queue", "reason": "no-room",
+                "reasons": {host["id"]: host["reasons"] for host in evaluated}}  # IDs are unique, labels need not be
     if not eligible:
         reason = "no-worker-environments" if not evaluated else "no-eligible-remote-host"
         return {"target": "local", "selected": None, "label": "local", "reason": reason}
-    winner = min(
-        eligible,
-        key=lambda h: (h["priority"], h["utilization"], h["cpu_used_percent"], -h["memory_available_gb"], h["order"]),
-    )
+    first = min(host["priority"] for host in eligible)
+    tied = _lowest([host for host in eligible if host["priority"] == first], _nearest_limit)
+    winner = min(_lowest(tied, _cpu_load), key=lambda h: (-h["memory_available_gb"], h["order"]))
     return {
         "target": "local" if winner["local"] else "remote",
         "selected": winner["id"],
@@ -334,7 +352,8 @@ def _cmd_worker_hosts(args, load) -> int:
         print("no worker environments configured")
         return 0
     for row in rows:
-        state = "ready" if row["eligible"] else ",".join(row["reasons"])
+        free = "ready" if row["cpu_measured"] else "no-reading"  # eligible without a CPU reading is not known ready
+        state = free if row["eligible"] else ",".join(row["reasons"])
         print(f"{row['id']} ({row['label']}) slots={row['active']}/{row['cap']} os={row['os'] or '?'} {state}")
     return 0
 

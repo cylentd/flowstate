@@ -50,6 +50,27 @@ def test_legacy_single_worker_environment_normalizes_into_fleet(tmp_path: Path):
     assert (hosts[0]["id"], hosts[0]["cap"], hosts[0]["eligible"]) == ("env-mac-legacy", 6, True)
 
 
+def host_states(home: Path, *args: str) -> dict[str, str]:
+    """The last word of each `worker-hosts` text line, by machine ID."""
+    res = run_cli(home, "worker-hosts", *args)
+    assert res.returncode == 0, res.stderr
+    return {line.split()[0]: line.split()[-1] for line in res.stdout.splitlines()}
+
+
+def test_worker_hosts_without_reads_json_says_no_reading_not_ready(multi_fleet_home: Path):
+    assert host_states(multi_fleet_home) == {"env-mac-a": "no-reading", "env-linux-b": "no-reading"}
+
+
+def test_worker_hosts_says_ready_only_for_a_machine_with_a_cpu_reading(multi_fleet_home: Path, tmp_path: Path):
+    reads = tmp_path / "reads.json"
+    reads.write_text(json.dumps([
+        {"environmentId": "env-mac-a", "machine": {"cpuUsedPercent": 0}},
+        {"environmentId": "env-linux-b", "machine": {"pressure": "none"}},
+    ]), encoding="utf-8")
+    assert host_states(multi_fleet_home, "--reads-json", str(reads)) == {
+        "env-mac-a": "ready", "env-linux-b": "no-reading"}
+
+
 def test_select_worker_host_picks_least_loaded_healthy_system(multi_fleet_home: Path, tmp_path: Path):
     reads = tmp_path / "reads.json"
     active = tmp_path / "active.json"
