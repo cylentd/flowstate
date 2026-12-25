@@ -346,12 +346,12 @@ def _resolve_taste_caller(caller: dict) -> tuple[dict | None, str]:
     return {"agent_id": thread_id, "agent_type": TASTE_REVIEWER, "via": "t3-delegate", "model": model}, ""
 
 
-def decide(cmd: str, is_worker_fn, today: date | None = None,
-           *, session: str | None = None, caller: dict | None = None) -> tuple[str, str]:
+def decide(cmd: str, is_worker_fn, today: date | None = None, *, session: str | None = None,
+           caller: dict | None = None, house_rules: bool = True) -> tuple[str, str]:
     """(kind, text), kind allow/warn/deny. is_worker_fn runs only when a worker-only rule matched.
     caller holds the hook input's agent_id and agent_type, plus optional T3 delegation metadata
     (thread_id, first_text, model) and session_models (callable, read for a `--agent` session);
-    a taste-record call needs the taste-reviewer."""
+    a taste-record call needs the taste-reviewer. Without the house rules, the rules for everyone are off."""
     today = today or date.today()
     caller = caller or {}
     for scope, msg in check(cmd):
@@ -370,7 +370,7 @@ def decide(cmd: str, is_worker_fn, today: date | None = None,
                 append_event("shell_rules", "block", RULE_IDS[msg], session, cmd)
                 return "deny", msg
             continue
-        if scope == WORKER and not _safe(is_worker_fn):
+        if scope == EVERYONE and not house_rules or scope == WORKER and not _safe(is_worker_fn):
             continue
         blocked = today >= ENFORCE_FROM
         append_event("shell_rules", "block" if blocked else "warn", RULE_IDS[msg], session, cmd)

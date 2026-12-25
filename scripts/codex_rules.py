@@ -36,6 +36,12 @@ def _section_body(lines, section):
     return None
 
 
+def _key_line(lines, section, key):
+    """The index of the line that sets `key`, or None."""
+    start, end = _section_body(lines, section) or (0, 0)
+    return next((i for i in range(start, end) if re.match(rf"\s*{key}\s*=", lines[i])), None)
+
+
 def _set_key(lines, section, key, value):
     entry = f"{key} = {value}"
     body = _section_body(lines, section)
@@ -43,10 +49,10 @@ def _set_key(lines, section, key, value):
         while lines and not lines[-1].strip():
             lines = lines[:-1]
         return [*lines, "", f"[{section}]", entry, ""]
+    at = _key_line(lines, section, key)
+    if at is not None:
+        return [*lines[:at], entry, *lines[at + 1:]]
     start, end = body
-    for i in range(start, end):
-        if re.match(rf"\s*{key}\s*=", lines[i]):
-            return [*lines[:i], entry, *lines[i + 1:]]
     while end > start and not lines[end - 1].strip():
         end -= 1
     return [*lines[:end], entry, *lines[end:]]
@@ -62,6 +68,21 @@ def with_settings(text):
     result = newline.join(lines)
     tomllib.loads(result)
     return result
+
+
+def without_settings(text, before=""):
+    """`text` with each setting put back to its line in `before`, or dropped. A value changed since stays."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines, earlier = text.split(newline), before.splitlines()
+    for section, key, value in SETTINGS:
+        at, old = _key_line(lines, section, key), _key_line(earlier, section, key)
+        if at is None or lines[at] != f"{key} = {value}":
+            continue
+        lines[at:at + 1] = [] if old is None else [earlier[old]]
+        start, end = _section_body(lines, section)
+        if section and not any(line.strip() for line in lines[start:end]):
+            del lines[start - 1:end]  # The section held only our setting, so its header goes too.
+    return newline.join(lines)
 
 
 def _read(path):
@@ -84,10 +105,23 @@ def _head_sha(root):
     return out.strip() if code == 0 and out.strip() else None
 
 
+def _house_rules_on(home):
+    """False when this machine's installer was told to leave the house rules out."""
+    sys.path.insert(0, str(ROOT / "shared" / "hooks"))
+    try:
+        import house_rules
+    except ImportError:  # a partial copy of the checkout
+        return True
+    return house_rules.on(home)
+
+
 def _sync_files(root, home, *, check=False, include_suite_rules=False):
     codex = (home or pathlib.Path.home()) / ".codex"
     if not codex.is_dir():
         print(f"no {codex}, so nothing to keep in step")
+        return 0
+    if not _house_rules_on(home):
+        print(f"the house rules are off, so {codex} stays as it is")
         return 0
     config = codex / "config.toml"
     wanted = {codex / "AGENTS.md": joined_rules(root), config: with_settings(_read(config) or "")}

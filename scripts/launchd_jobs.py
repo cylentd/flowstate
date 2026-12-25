@@ -56,21 +56,26 @@ def agent(job, home):
     })
 
 
+def launchctl_with(run):
+    return lambda *args: run(["launchctl", *args], capture_output=True, text=True)
+
+
+def agents(root, home, uid, launchctl):
+    """Each declared agent as (job, launchd target, plist path, whether it is loaded)."""
+    for job in mac_jobs((root / LEGACY_CATALOG).read_text(encoding="utf-8-sig")):
+        target = f"gui/{uid}/flowstate.{job.name}"
+        plist = home / "Library/LaunchAgents" / f"flowstate.{job.name}.plist"
+        yield job, target, plist, launchctl("print", target).returncode == 0
+
+
 def sync(plan, root, home, *, check, preserve=(), run=subprocess.run):
     """Load (or with check, verify) each agent; True when all are in place."""
     uid, account_home = account()
     if home.resolve() != account_home.resolve():
         plan.report("jobs", True, "skipped (HOME is not this account's; launchd is per account)")
         return True
-    domain, before = f"gui/{uid}", plan.problems
-
-    def launchctl(*args):
-        return run(["launchctl", *args], capture_output=True, text=True)
-
-    for job in mac_jobs((root / LEGACY_CATALOG).read_text(encoding="utf-8-sig")):
-        target = f"{domain}/flowstate.{job.name}"
-        plist = home / "Library/LaunchAgents" / f"flowstate.{job.name}.plist"
-        loaded = launchctl("print", target).returncode == 0
+    launchctl, before = launchctl_with(run), plan.problems
+    for job, target, plist, loaded in agents(root, home, uid, launchctl):
         if job.name in preserve:
             plan.report("jobs", not loaded, f"{job.name}  {'EXPECTED DISABLED' if loaded else 'DISABLED (preserved)'}")
             continue
@@ -78,9 +83,25 @@ def sync(plan, root, home, *, check, preserve=(), run=subprocess.run):
         ok = loaded and wrapper.is_file() and plist.is_file() and plist.read_bytes() == wanted
         detail = f"{job.name} through launchd every {job.minutes} min"
         if not ok and not check:
-            ok, error = register(launchctl, domain, target, loaded, plist, wanted, home, wrapper)
+            ok, error = register(launchctl, f"gui/{uid}", target, loaded, plist, wanted, home, wrapper)
             detail += error
         plan.report("jobs", ok, detail)
+    return plan.problems == before
+
+
+def remove(plan, root, home, *, check, run=subprocess.run):
+    """Unload and delete (or with check, list) each agent; True when none is left."""
+    uid, account_home = account()
+    if home.resolve() != account_home.resolve():
+        return True  # launchd is per account, and this home is not the account's.
+    launchctl, before = launchctl_with(run), plan.problems
+    for job, target, plist, loaded in agents(root, home, uid, launchctl):
+        if not loaded and not plist.is_file():
+            continue
+        if not check:
+            plist.unlink(missing_ok=True)
+        gone = not check and (not loaded or launchctl("bootout", target).returncode == 0)
+        plan.report("jobs", gone, f"{job.name} (remove)")
     return plan.problems == before
 
 

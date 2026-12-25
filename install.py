@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Install Flowstate's linked user configuration from a canonical checkout."""
+"""Install Flowstate's linked user configuration from a canonical checkout, or take it back out."""
 
 import argparse
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -13,14 +15,20 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from install_entrypoints import git_config, launch_environment
+from install_entrypoints import git_config, git_config_path, launch_environment, remove_environment, sync_git
+from install_extras import (TEXT, agreed, ask_extras, at_terminal, choose, parse_extras, save_choice, show,
+                            show_next_steps)
 from install_gitignore import apply_template, plan_gitignore
-from install_jobs import configured_jobs, sync_jobs
-from install_layout import archive, plan_codex, plan_links, plan_profiles, plan_stubs, report_capabilities, select_repo
-from install_settings import capture, sync_settings
+from install_jobs import install_options, remove_jobs, settle_jobs
+from install_layout import (SHARED_LINKS, STATE_FOLDERS, WEB_SERVER, already_installed, archive, known_roots,
+                            lead_core_status, plan_house_rules, plan_links, plan_profiles, remove_codex, remove_links,
+                            remove_stubs, report_windows_guards, select_repo)
+from install_settings import capture, remove_settings, sync_settings
 from install_transaction import Plan, apply, installer_lock, json_bytes, read_file, rollback
+from repo_home import repo_home
 
-JOURNAL = "install-upgrade.json"
+JOURNAL = ".flowstate/install-upgrade.json"
+CONFIG = ".flowstate/config.json"
 
 
 def parse(argv):
@@ -28,8 +36,13 @@ def parse(argv):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Inspect the install without changing it.")
     mode.add_argument("--capture", action="store_true", help="Capture Claude settings and statusline to the checkout.")
+    mode.add_argument("--uninstall", action="store_true",
+                      help="Take out what installs added and put back what they replaced.")
     mode.add_argument("--upgrade-from", type=Path, help="Archive a separate pre-upgrade checkout before installing.")
     mode.add_argument("--rollback", action="store_true", help="Reverse the last upgrade, keeping the personal archive.")
+    parser.add_argument("--extras", type=parse_extras, metavar="PARTS",
+                        help="The optional parts to have: all, none, or any of rules,git-hooks,jobs. "
+                             "Later installs keep the choice.")
     parser.add_argument("--archive-config", action="append", default=[], metavar="NAME=PATH",
                         help="Include an explicit local config or task XML file in the upgrade archive.")
     parser.add_argument("--user-home", type=Path, help="Use an isolated home and avoid Windows user-registry writes.")
@@ -41,6 +54,8 @@ def parse(argv):
     args = parser.parse_args(argv)
     if args.archive_config and args.upgrade_from is None:
         parser.error("--archive-config requires --upgrade-from")
+    if args.extras is not None and (args.capture or args.rollback or args.uninstall):
+        parser.error("--extras applies to an install or --check")
     return args
 
 
@@ -63,30 +78,35 @@ def isolate_git(home):
         os.environ["GIT_CONFIG_GLOBAL"] = str(home / ".gitconfig")
 
 
-def plan_install(plan, home, repo, git_dir, previous, isolated):
-    plan_links(plan, home, repo, previous)
-    plan_stubs(plan, home, repo, previous)
+def plan_config(plan, home, extras, save):
+    """Create Flowstate's config, or save this machine's choice in it. Otherwise it stays as it is."""
+    config = home / CONFIG
+    data = read_file(config)
+    if data is None:
+        build = runpy.run_path(str(ROOT / "shared/skills/flowstate/install.py"))
+        data = json_bytes(build["build_config"](build["parse"](["--config-only"])))
+    plan.file("flowstate", config, save_choice(data, extras) if save else data)
+
+
+def plan_install(plan, home, repo, git_dir, previous, isolated, extras):
+    rules = "rules" in extras
+    plan_links(plan, home, repo, previous, SHARED_LINKS)
+    plan_house_rules(plan, ROOT, home, repo, previous, rules)
     sync_settings(plan, repo, home)
     plan_gitignore(plan, home, repo)
-    git_config(plan, home, repo, git_dir, isolated)
+    git_config(plan, home, repo, git_dir, isolated, known_roots(home, repo, previous), hooks="git-hooks" in extras)
     launch_environment(plan, home, repo, isolated)
-    config = home / ".flowstate/config.json"
-    old = read_file(config)
-    if old is None:
-        build = runpy.run_path(str(ROOT / "shared/skills/flowstate/install.py"))
-        defaults = build["build_config"](build["parse"](["--config-only"]))
-        plan.file("flowstate", config, json_bytes(defaults))
-    else:
-        plan.report("flowstate", True, config)
-    plan_codex(plan, ROOT, home)
     plan_profiles(plan, ROOT, home, repo)
-    core = report_capabilities(ROOT, home, isolated)
+    if rules:
+        report_windows_guards(ROOT, isolated)
+    core = lead_core_status(ROOT)
     plan.report("lead-core", core.startswith("present "), core)
 
 
-def verify_strategy(home):
+def verify_strategy(home, rules):
     script = home / ".agents/skills/testing/scripts/policy_check.py"
-    result = subprocess.run([sys.executable, "-B", str(script), "--home", str(home)],
+    command = [sys.executable, "-B", str(script), "--home", str(home)]
+    result = subprocess.run(command if rules else [*command, "--skip-codex"],
                             capture_output=True, text=True, encoding="utf-8")
     print(f"{'OK ' if result.returncode == 0 else 'FIX'} strategy {result.stdout.strip() or result.stderr.strip()}")
     return result.returncode == 0
@@ -109,48 +129,138 @@ def report_live_checkout(plan, repo):
         print(f"    fix: git -C {repo} merge --ff-only {BASE_REF}")
 
 
-def run_install(args, home, isolated):
-    journal = home / ".flowstate" / JOURNAL
-    if args.rollback:
-        rollback(journal, home=home, isolated=isolated)
-        print("Rolled back installer changes. Personal archive retained.")
-        return 0
-    all_jobs, preserve_disabled_jobs = (False, ()) if args.capture else configured_jobs(home)
-    job_options = dict(all_jobs=args.all_jobs or all_jobs, isolated=isolated,
-                       preserve_disabled_jobs=preserve_disabled_jobs)
-    previous = args.upgrade_from.absolute() if args.upgrade_from else None
-    repo, git_dir = select_repo(home, previous, args.repo)
-    plan = Plan()
-    recorded = read_file(journal)
+def upgrade_record(home):
+    recorded = read_file(home / JOURNAL)
     record = json.loads(recorded) if recorded else None
     if record and not record.get("complete"):
         raise ValueError("upgrade interrupted; run --rollback before continuing")
-    if args.capture:
-        capture(plan, repo, home)
-    else:
-        plan_install(plan, home, repo, git_dir, previous, isolated)
+    return record
+
+
+def ask_first(home, repo, previous):
+    """Ask for each optional part, unless a folder in use would stop the install anyway."""
+    with redirect_stdout(io.StringIO()):
+        plan_links(Plan(), home, repo, previous, SHARED_LINKS)
+    return ask_extras()
+
+
+def report_check(plan, repo, verify, jobs):
+    report_live_checkout(plan, repo)
+    settle_jobs(plan, ROOT, check=True, **jobs)
+    if plan.problems == 0 and not verify():
+        plan.problems += 1
+    print(f"{plan.problems} problem(s)")
+    return int(bool(plan.problems))
+
+
+def apply_upgrade(plan, record, metadata, archive_config, verify):
+    """Archive the older checkout, then apply the plan with a record --rollback can reverse. False when it fails."""
+    if record and (any(record.get(key) != value for key, value in metadata.items()) or plan.changes):
+        raise ValueError("a different upgrade has already been recorded; run --rollback first")
+    home, previous, repo = (Path(metadata[key]) for key in ("home", "previous", "repo"))
+    print(f"Archived {archive(home, previous, repo, ROOT, archive_config)}")
+    if record:
+        return verify()
+    apply(plan, home / JOURNAL, metadata, verify)
+    return True
+
+
+def run_install(args, home, isolated):
+    options = install_options(home)
+    previous = args.upgrade_from.absolute() if args.upgrade_from else None
+    repo, git_dir = select_repo(home, previous, args.repo)
+    record = upgrade_record(home)
+    existing = previous is not None or already_installed(home, known_roots(home, repo))
+    undecided = not existing or not (home / CONFIG).is_file()  # A deleted config takes the choice with it.
+    guided = undecided and not args.check and args.extras is None and at_terminal()
+    extras, decided = choose(args.extras, options.get("extras"), existing,
+                             (lambda: ask_first(home, repo, previous)) if guided else None, args.all_jobs)
+    jobs = dict(wanted="jobs" in extras, decided=decided, isolated=isolated,
+                all_jobs=args.all_jobs or options.get("allJobs", False),
+                preserve_disabled_jobs=tuple(options.get("preserveDisabledJobs", ())))
+
+    def verify():
+        return verify_strategy(home, "rules" in extras)
+
+    plan = Plan()
+    plan.report("extras", True, ", ".join(extras) or "none")
+    plan_config(plan, home, extras, decided)  # First, so an interrupted install still knows what was left out.
+    plan_install(plan, home, repo, git_dir, previous, isolated, extras)
     if args.check:
-        report_live_checkout(plan, repo)
-        sync_jobs(plan, ROOT, check=True, **job_options)
-        if plan.problems == 0 and not verify_strategy(home):
-            plan.problems += 1
-        print(f"{plan.problems} problem(s)")
-        return int(bool(plan.problems))
-    verify = None if args.capture else lambda: verify_strategy(home)
-    if previous is not None:
-        metadata = dict(home=str(home), isolated=isolated, previous=str(previous), repo=str(repo))
-        if record and (any(record.get(key) != value for key, value in metadata.items()) or plan.changes):
-            raise ValueError("a different upgrade has already been recorded; run --rollback first")
-        print(f"Archived {archive(home, previous, repo, ROOT, args.archive_config)}")
-        if not record:
-            apply(plan, journal, metadata, verify)
-        elif not verify():
-            return 1
-    else:
-        apply(plan, verify=verify)
-    if not args.capture and not sync_jobs(plan, ROOT, check=False, **job_options):
+        return report_check(plan, repo, verify, jobs)
+    if guided and not agreed(TEXT["confirm"]):
+        show("declined")
         return 1
+    metadata = dict(home=str(home), isolated=isolated, previous=str(previous), repo=str(repo))
+    if previous is None:
+        apply(plan, verify=verify)
+    elif not apply_upgrade(plan, record, metadata, args.archive_config, verify):
+        return 1
+    if not settle_jobs(plan, ROOT, check=False, **jobs):
+        return 1
+    if not existing:
+        show_next_steps(extras)
     return 0
+
+
+def run_capture(args, home):
+    repo, _ = select_repo(home, None, args.repo)
+    upgrade_record(home)
+    plan = Plan()
+    capture(plan, repo, home)
+    apply(plan)
+    return 0
+
+
+def plan_uninstall(plan, home, roots, isolated):
+    """Settings go first and links last, because a hook whose file is gone blocks every tool call."""
+    remove_settings(plan, ROOT, home)
+    remove_stubs(plan, home, roots)
+    remove_codex(plan, home)
+    plan.file("gitignore", home / ".flowstate/gitignore", None)
+    sync_git(plan, git_config_path(home, isolated), home, roots, {})
+    remove_environment(plan, home, roots, isolated)
+    plan.file("upgrade", home / JOURNAL, None)
+    remove_links(plan, home, roots)
+
+
+def show_leftovers(home):
+    """Name the folders an uninstall leaves: records, logs and this checkout."""
+    show("removed")
+    print("\n".join(f"  {path}" for path in (*(home / name for name in STATE_FOLDERS), ROOT) if path.is_dir()))
+    if (home / WEB_SERVER).is_dir():
+        show("web-server")
+
+
+def run_uninstall(args, home, isolated):
+    upgrade_record(home)
+    install_options(home)  # Refuse a config that can't be read before anything is planned.
+    plan = Plan()
+    plan_uninstall(plan, home, known_roots(home, (args.repo or repo_home(home)).resolve(), ROOT), isolated)
+    remove_jobs(plan, ROOT, check=True, isolated=isolated)
+    if not plan.problems:
+        show("nothing-to-remove")
+        return 0
+    if (config := read_file(home / CONFIG)) is not None:
+        plan.file("flowstate", home / CONFIG, save_choice(config, ()))  # Another install starts without the extras.
+    if at_terminal() and not agreed(TEXT["confirm"]):
+        show("declined")
+        return 1
+    apply(plan)
+    if not remove_jobs(plan, ROOT, check=False, isolated=isolated):
+        return 1
+    show_leftovers(home)
+    return 0
+
+
+def run(args, home, isolated):
+    if args.rollback:
+        rollback(home / JOURNAL, home=home, isolated=isolated)
+        print("Rolled back installer changes. Personal archive retained.")
+        return 0
+    if args.capture:
+        return run_capture(args, home)
+    return (run_uninstall if args.uninstall else run_install)(args, home, isolated)
 
 
 def main(argv=None):
@@ -166,7 +276,7 @@ def main(argv=None):
         if args.check:
             return run_install(args, home, isolated)
         with installer_lock(home / ".flowstate"):
-            return run_install(args, home, isolated)
+            return run(args, home, isolated)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"install: {getattr(error, 'stderr', None) or error}", file=sys.stderr)
         if args.check:

@@ -11,6 +11,7 @@ from functools import cache
 _HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.expanduser("~"), ".agents", "hooks"))
 sys.path.insert(0, os.path.join(_HERE, "..", "..", "shared", "hooks"))   # repo checkout wins when present
+import house_rules  # noqa: E402
 from agent_gate import decide, unverified  # noqa: E402
 from worker_role import first_user_text  # noqa: E402
 from t3_tool_gate import is_nested  # noqa: E402
@@ -29,7 +30,8 @@ def _caller(payload: dict) -> dict:
     from flowstate.hooks.conductor_id import load_ledger
     who = (payload, os.environ.get("T3CODE_THREAD_ID", "").strip(), cache(load_ledger),
            cache(lambda: first_user_text(payload.get("transcript_path"))))
-    return dict(unregistered=is_unregistered(*who), nested=_nested(*who))
+    chosen = house_rules.on()
+    return dict(unregistered=is_unregistered(*who, house_rules=chosen), nested=_nested(*who), house_rules=chosen)
 
 
 def main() -> None:

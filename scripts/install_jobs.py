@@ -8,6 +8,7 @@ import sys
 
 import launchd_jobs
 from install_entrypoints import default_jobs
+from install_extras import EXTRAS
 from personal_jobs import LEGACY_CATALOG
 
 SCRIPT = "scripts/register-jobs.ps1"
@@ -32,13 +33,13 @@ def _valid_preserved_name(name):
             and not name.startswith("-") and not any(char in name for char in ',"*?[]\\/'))
 
 
-def configured_jobs(home):
-    """Read both scheduler settings together before allowing job registration."""
+def install_options(home):
+    """The install settings in Flowstate's config, all checked before anything is planned."""
     try:
         config = json.loads((home / ".flowstate/config.json").read_text(encoding="utf-8-sig"),
                             object_pairs_hook=_unique_json_object)
     except FileNotFoundError:
-        return False, ()
+        return {}
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise ValueError(f"invalid JSON in .flowstate/config.json: {error}") from error
     if not isinstance(config, dict):
@@ -46,15 +47,23 @@ def configured_jobs(home):
     install = config.get("install", {})
     if not isinstance(install, dict):
         raise ValueError("install must be an object in .flowstate/config.json")
-    if install.keys() - {"allJobs", "preserveDisabledJobs"}:
-        raise ValueError("unknown install option in .flowstate/config.json; expected allJobs or preserveDisabledJobs")
-    all_jobs = install.get("allJobs", False)
-    if not isinstance(all_jobs, bool):
+    if install.keys() - {"allJobs", "extras", "preserveDisabledJobs"}:
+        raise ValueError("unknown install option in .flowstate/config.json; "
+                         "expected allJobs, extras or preserveDisabledJobs")
+    if not isinstance(install.get("allJobs", False), bool):
         raise ValueError("install.allJobs must be a boolean")
+    extras = install.get("extras", [])
+    if not isinstance(extras, list) or not all(name in EXTRAS for name in extras):
+        raise ValueError(f"install.extras must be an array of {', '.join(EXTRAS)}")
     preserve = install.get("preserveDisabledJobs", [])
     if not isinstance(preserve, list) or not all(map(_valid_preserved_name, preserve)):
         raise ValueError("install.preserveDisabledJobs must be an array of valid task names")
-    return all_jobs, tuple(preserve)
+    return install
+
+
+def configured_jobs(home):
+    install = install_options(home)
+    return install.get("allJobs", False), tuple(install.get("preserveDisabledJobs", []))
 
 
 def jobs_command(root, names, check, preserve_disabled_jobs):
@@ -83,3 +92,21 @@ def sync_jobs(plan, root, *, check, all_jobs, isolated, preserve_disabled_jobs=(
     ok = run(jobs_command(root, names, check, preserve_disabled_jobs)).returncode == 0
     plan.report("jobs", ok, "scheduler jobs from scripts/jobs.ps1" + ("" if ok else "  run install.ps1 -Check"))
     return ok
+
+
+def remove_jobs(plan, root, *, check, isolated, run=subprocess.run):
+    """Unregister (or with check, list) every job an install registered; True when none is left."""
+    if not isolated and os.name == "nt":
+        gone = run([*jobs_command(root, None, check, ()), "-Remove"]).returncode == 0
+        plan.problems += not gone
+        return gone
+    if not isolated and sys.platform == "darwin":
+        return launchd_jobs.remove(plan, root, Path.home(), check=check, run=run)
+    return True
+
+
+def settle_jobs(plan, root, *, wanted, decided, check, isolated, run=subprocess.run, **options):
+    """Register the jobs this install includes, or remove them when this run decided to leave them out."""
+    if wanted:
+        return sync_jobs(plan, root, check=check, isolated=isolated, run=run, **options)
+    return not decided or remove_jobs(plan, root, check=check, isolated=isolated, run=run)

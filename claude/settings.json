@@ -1,7 +1,6 @@
 {
   "env": {
-    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1",
-    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
   },
   "permissions": {
     "allow": [
@@ -30,8 +29,6 @@
       "Bash(python scripts/land.py --yes)",
       "PowerShell(python scripts/land.py --yes)",
       "PowerShell(.\\scripts\\land.ps1*)",
-      "Bash(PYTHONIOENCODING=utf-8 python:*)",
-      "Bash(PYTHONIOENCODING=utf-8 python3:*)",
       "PowerShell(Get-ChildItem *)",
       "PowerShell(Get-Item *)",
       "PowerShell(Get-Content *)",
@@ -79,7 +76,6 @@
       "Read(~/.config/*/discord.json)"
     ]
   },
-  "model": "sonnet",
   "hooks": {
     "PreToolUse": [
       {
@@ -218,55 +214,12 @@
     "command": "@PYTHON@ @CLAUDE_HOME@/statusline.py",
     "refreshInterval": 10
   },
-  "enabledPlugins": {
-    "i-have-adhd@i-have-adhd": true,
-    "impeccable@impeccable": true,
-    "discord@claude-plugins-official": false
-  },
-  "extraKnownMarketplaces": {
-    "i-have-adhd": {
-      "source": {
-        "source": "github",
-        "repo": "ayghri/i-have-adhd"
-      }
-    },
-    "impeccable": {
-      "source": {
-        "source": "github",
-        "repo": "pbakaus/impeccable"
-      }
-    }
-  },
-  "modelSettings": {
-    "claude-sonnet-5": {
-      "effortLevel": "medium",
-      "autoCompactWindow": 200000
-    },
-    "claude-opus-5": {
-      "effortLevel": "medium"
-    },
-    "claude-opus-5-5": {
-      "effortLevel": "medium",
-      "autoCompactWindow": 300000
-    },
-    "claude-sonnet-5-5": {
-      "effortLevel": "medium",
-      "autoCompactWindow": 200000
-    },
-    "claude-opus-5-6": {
-      "autoCompactWindow": 300000
-    },
-    "claude-sonnet-5-6": {
-      "autoCompactWindow": 200000
-    }
-  },
   "skillOverrides": {
     "brand-guidelines": "name-only",
     "docx": "name-only",
     "pdf": "name-only",
     "pptx": "name-only",
     "xlsx": "name-only",
-    "kling-cli": "name-only",
     "theme-factory": "name-only",
     "web-artifacts-builder": "name-only",
     "resource-hog": "name-only",
@@ -279,27 +232,11 @@
     "anthropic-skills:pdf": "off",
     "anthropic-skills:pptx": "off",
     "anthropic-skills:xlsx": "off",
-    "anthropic-skills:skill-creator": "off",
-    "anthropic-skills:docs": "name-only",
-    "anthropic-skills:deep-research": "name-only",
-    "anthropic-skills:morning": "name-only",
-    "anthropic-skills:google-workspace": "name-only",
-    "anthropic-skills:import-memory": "name-only",
-    "anthropic-skills:computer-use": "name-only",
-    "anthropic-skills:chrome-browser": "name-only",
-    "anthropic-skills:built-in-browser": "name-only",
-    "plugin-authoring": "name-only",
-    "keybindings-help": "name-only",
-    "dataviz": "name-only"
+    "anthropic-skills:skill-creator": "off"
   },
-  "skipWorkflowUsageWarning": true,
   "pluginConfigs": {
     "cc-plugin-agents-md@builtin": {
       "options": { "instructionFiles": "claude-md-and-agents-md" }
     }
-  },
-  "remoteControlAtStartup": true,
-  "crossSessionInbound": "accept",
-  "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true
+  }
 }

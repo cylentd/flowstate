@@ -10,7 +10,8 @@
    accept those Claude models only with `Fallback:` (case-insensitive). Design routing separately
    refuses Sol. These rules take effect immediately after the nested-dispatch check.
 4. Rule 3 and routing.json bind registered sessions. A thread the ledger proves unregistered may delegate to
-   any named provider, model and role, except Fable, which keeps every rule (Owner, 2026-12-22).
+   any named provider, model and role, except Fable, which keeps every rule (Owner, 2026-12-22). Without the
+   house rules it may delegate to any model.
 
 Rollout for rules 1 and 2 (Owner, 2026-11-29: warn 7 days): before ENFORCE_FROM a match is allowed with a warning,
 from it the call is denied. `decide` takes the clock, so tests cover both sides. The date is a
@@ -24,6 +25,7 @@ import sys
 from datetime import date, datetime, timezone
 from functools import cache
 
+import house_rules
 from warn_log import append_event
 from worker_role import is_native_subagent, may_not_delegate
 from worker_routing_hook import (
@@ -232,8 +234,10 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
         if tool == ROUTED_TOOL:
             target = tool_input.get("target") if isinstance(tool_input, dict) else None
             model = target.get("model") if isinstance(target, dict) else None
-            free = not is_fable(model) and is_unregistered(payload, thread, data_fn, read_first)
-            if free and isinstance(model, str) and model.strip():
+            chosen = house_rules.on()
+            free = not (chosen and is_fable(model)) and is_unregistered(payload, thread, data_fn, read_first,
+                                                                        house_rules=chosen)
+            if free and (not chosen or isinstance(model, str) and model.strip()):
                 return "", ""
             if not free:
                 try:

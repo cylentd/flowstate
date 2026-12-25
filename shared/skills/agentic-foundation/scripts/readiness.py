@@ -151,7 +151,7 @@ def check_root(root: Path) -> tuple:
     folder = []
     has_stub = any((root / n).is_file() for n in ROOT_INSTRUCTIONS)
     folder.append(Finding("root-instructions", has_stub, "" if has_stub else "no AGENTS.md or CLAUDE.md",
-                          "" if has_stub else "install.py writes the stubs; add the root there"))
+                          "" if has_stub else "install.py writes the stubs with the house rules; add the root there"))
     repos = []
     for child in sorted(p for p in root.iterdir() if p.is_dir() and not _is_link(p)):
         if child.name.endswith(WORKTREE_SUFFIX):
