@@ -13,7 +13,9 @@ from .model_fallback import (
     CREDIT_NOTE, CREDITS_PLAN, PROVIDER_INSTANCES, is_credit_error, logical_stage, normalize_provider,
     switch_cause,
 )
-from .plan_usage import LOW, NEVER, OK, OUT, PERCENT, READERS, RETRY_AFTER, STATES, active_mark, mark, parse_time
+from .plan_usage import (
+    CREDITS_RETRY_AFTER, LOW, OK, OUT, PERCENT, READERS, RETRY_AFTER, STATES, active_mark, mark, parse_time,
+)
 
 BUILD, REVIEW = 'build', 'review'
 # T3 roles and receipt kinds, to the job whose routes they use. Anything else routes like a build.
@@ -60,7 +62,7 @@ def status(policy, name, home, now):
     saved = active_mark(home, name, now)
     until = f'until {local(parse_time(saved["until"]))}' if saved else ''
     if saved.get('state') == OUT:
-        return Plan(OUT, 'until reset by hand' if parse_time(saved['until']) == NEVER else until)
+        return Plan(OUT, until)
     reading = READERS[settings['usage']](home, now) if settings.get('usage') else None
     left = reading.left if reading else saved.get('left')
     if reading:
@@ -158,8 +160,8 @@ def mark_limit(policy, home, plan, now):
 
 
 def mark_no_credits(home, now):
-    """Mark the credits plan out until a person resets it, because no error or log names the renewal date."""
-    mark(home, CREDITS_PLAN, OUT, until=NEVER, now=now, check=lambda reopening: not reopening)
+    """Mark the credits plan out for a day, then try it again: no error or log names the renewal date."""
+    mark(home, CREDITS_PLAN, OUT, until=now + CREDITS_RETRY_AFTER, now=now, check=lambda reopening: not reopening)
 
 
 def fallback(policy, home, rows, attempt, error, builder=None, now=None):
