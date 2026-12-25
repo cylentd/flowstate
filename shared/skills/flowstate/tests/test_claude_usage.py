@@ -84,8 +84,9 @@ def test_a_hand_set_ok_is_stronger_than_a_low_reading(tmp_path):
 
 
 def route_build(home, age):
-    """`route build` under the shipped policy, with a cache this old."""
+    """`route build` under the shipped policy with Gemini out, so Claude and Codex show, and a cache this old."""
     now = datetime.now(timezone.utc)
+    plan_routing.mark(home, "gemini", "out", until=now + timedelta(days=1))
     claude_cache(home, at=now - age, reset=now + timedelta(days=4))
     done = run([FLOWSTATE / "scripts" / "flowstate.py", "route", "build"], sandbox_env(home), home)
     assert done.returncode == 0 and ACCOUNT not in done.stdout + done.stderr

@@ -244,6 +244,23 @@ def test_hand_set_ok_overrides_the_taper_but_not_an_empty_plan(tmp_path):
     assert states(tmp_path)["codex"] == "out"
 
 
+def tracked(home, job, **kw):
+    """The pick for `job` under the tracked routing.json."""
+    policy = json.loads((FLOWSTATE.parents[1] / "routing.json").read_text(encoding="utf-8"))["modes"]["plans"]
+    return plan_routing.pick(policy, plan_routing.statuses(policy, home, NOW), job, **kw)
+
+
+@pytest.mark.parametrize("job, first, rest", [
+    ("build", [NEON], [SONNET, SOL]),
+    ("lookup", ["antigravity/gemini-4-carbon"], ["claudeAgent/claude-haiku-5-5", "codex/gpt-6-luna"]),
+    ("review", [NEON], [OPUS, ASTRA]),
+])
+def test_tracked_ranks_put_gemini_first_and_claude_with_codex_after_it(tmp_path, job, first, rest):
+    healthy = tracked(tmp_path, job)
+    plan_routing.mark(tmp_path, "gemini", "out", until=RESET)
+    assert (healthy, tracked(tmp_path, job)) == (first, rest)
+
+
 @pytest.fixture
 def cli(tmp_path):
     """Run flowstate.py for a sandbox user. `store` points the call at a private ledger folder."""

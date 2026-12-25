@@ -19,6 +19,7 @@ NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 LEDGER = {"conductors": {"app": {"session": "t3:lead", "seen": NOW.isoformat()}}}
 SOL, ASTRA = ("codex", "gpt-6.2-sol"), ("codex", "gpt-6.3-astra")
 SONNET, OPUS = ("claudeAgent", "claude-sonnet-5-6"), ("claudeAgent", "claude-opus-5-6")
+NEON = ("antigravity", "gemini-4-neon")
 
 
 @pytest.fixture(autouse=True)
@@ -49,19 +50,30 @@ def delegate(role, route, thread="lead", *, task="Do it", effort=None, effort_ke
 
 
 @pytest.mark.parametrize("role, route", [
-    ("implementation", SOL), ("implementation", SONNET), ("design", ASTRA), ("design", OPUS), ("review", ASTRA),
+    ("implementation", NEON), ("design", ASTRA), ("design", OPUS), ("review", NEON), ("review", ASTRA),
 ])
 def test_healthy_plans_allow_the_best_routes(role, route):
     assert delegate(role, route) == ("allow", "")
 
 
+@pytest.mark.parametrize("route", [SOL, SONNET])
+def test_the_second_build_rank_is_best_once_gemini_is_out(plans, route):
+    kind, text = delegate("implementation", route)
+    assert (kind, "gemini-4-neon" in text) == ("warn", True)
+    plans(gemini="out")
+    assert delegate("implementation", route) == ("allow", "")
+
+
 def test_off_list_route_on_a_healthy_plan_warns_and_names_the_preferred_one():
     kind, text = delegate("implementation", OPUS)
-    assert kind == "warn" and "claude-sonnet-5-6" in text and "denied from" not in text
+    assert kind == "warn" and "gemini-4-neon" in text and "denied from" not in text
 
 
 def test_low_plan_keeps_reviews_and_hands_off_builds(plans):
     plans(codex="low")
+    kind, text = delegate("implementation", SOL)
+    assert (kind, "gemini-4-neon" in text) == ("deny", True)
+    plans(codex="low", gemini="out")
     kind, text = delegate("implementation", SOL)
     assert (kind, "claude-sonnet-5-6" in text) == ("deny", True)
     assert delegate("review", ASTRA) == ("allow", "")
