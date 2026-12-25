@@ -352,7 +352,8 @@ def _cmd_worker_hosts(args, load) -> int:
         print("no worker environments configured")
         return 0
     for row in rows:
-        state = "ready" if row["eligible"] else ",".join(row["reasons"])
+        free = "ready" if row["cpu_measured"] else "no-reading"  # eligible without a CPU reading is not known ready
+        state = free if row["eligible"] else ",".join(row["reasons"])
         print(f"{row['id']} ({row['label']}) slots={row['active']}/{row['cap']} os={row['os'] or '?'} {state}")
     return 0
 
