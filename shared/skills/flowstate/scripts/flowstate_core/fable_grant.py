@@ -69,6 +69,10 @@ def bind_start(data, row, attempt, item):
                 raise Fail('A Fable grant requires --item or a numeric task ID.', 2) from err
             return
     grant = lookup(data, item, attempt)
+    if not grant and row.get('owner_named') and (row['provider'], row['model']) == (PROVIDER, FABLE_MODEL):
+        # The Owner named Fable, so the grant is recorded without asking; `by` is where they said it.
+        grant = dict(provider=PROVIDER, model=FABLE_MODEL, by=row['owner_named'], granted=row['started'])
+        data.setdefault('fable_grants', {}).setdefault(str(item), {})[attempt] = grant
     if not grant and not fable:
         return
     if not matches(grant, row['provider'], row['model']) or 'started' in grant:

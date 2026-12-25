@@ -15,15 +15,21 @@ A session outside Flowstate skips refusals 2 and 3 and the worker routing policy
 on a generic agent. Fable keeps every rule (Owner, 2026-12-22).
 
 Typed agents (builder, reviewer, designer...) carry their model in frontmatter and pass. `fork` ignores
-model and passes. In `plans` mode a worker may not start agents. An error allows the call, except for Fable.
+model and passes. An `Owner named model:` first line in the prompt lifts the model rules (#2141); on a review it
+needs another vendor's builder attempt. In `plans` mode a worker may not start agents. An error allows the call,
+except for Fable.
 Claude adapter: claude/hooks/agent-gate.py.
 """
 import re
 
 from worker_routing_hook import (
-    fable_grant, mode_problem, native_fable_problem, native_plan_problem, native_problem, plans_active,
+    fable_grant, load_ledger, mode_problem, native_fable_problem, native_plan_problem, native_problem, owner_named,
+    owner_problem, plans_active,
 )
 
+# The typed agents, and the generic-agent descriptions, whose work is a review of someone's build.
+REVIEW_AGENTS = {'reviewer', 'test-validator', 'taste-reviewer'}
+REVIEW_WORD = re.compile(r'\b(review|validat|verif|audit)', re.I)  # anywhere: wording must not skip independence
 ROUTINE_PREFIX = '[routine]'
 ROUTINE_MODELS = {'haiku', 'sonnet'}
 ROUTINE_DENY = 'Routine dispatch requires explicit haiku or sonnet and a non-fork agent. If unavailable, keep it queued.'
@@ -64,14 +70,23 @@ def decide(tool_input, *, unregistered=False, nested=False):
     prompt = tool_input.get("prompt") or ""
     if unregistered and not fable_grant.is_fable(raw_model):
         return MODEL_UNSET if kind in GENERIC and not model else None
+    named = kind != FORK and bool(owner_named.line_for(prompt, 'claude', model))  # a fork ignores its model
+    review = kind in REVIEW_AGENTS or kind in GENERIC and bool(REVIEW_WORD.search(desc))
+    # A marker lifts model rules for the parent only, so nesting is checked before any mode branch.
+    if named and (problem := NESTED if nested else owner_problem(prompt, 'claude', model, load_ledger, review=review)):
+        return problem
     if plans_active():
-        return ((NESTED if nested else '') or native_plan_problem(kind) or normal_problem(kind, model, desc, prompt)
+        return ((NESTED if nested else '') or native_plan_problem(kind, named=named)
+                or normal_problem(kind, model, desc, prompt, named=named)
                 or native_fable_problem(raw_model, prompt) or None)
     mode = mode_problem()
     if mode is not None:
+        if named:
+            return mode or native_fable_problem(raw_model, prompt) or None
         routine_denial = ROUTINE_DENY if desc.lower().startswith(ROUTINE_PREFIX) else ''
         return mode or native_problem(kind, model, prompt, routine_denial=routine_denial, raw_model=raw_model) or None
-    return normal_problem(kind, model, desc, prompt) or native_fable_problem(raw_model, prompt) or None
+    return (normal_problem(kind, model, desc, prompt, named=named)
+            or native_fable_problem(raw_model, prompt) or None)
 
 
 def unverified(payload):
@@ -80,16 +95,16 @@ def unverified(payload):
     return FABLE_UNVERIFIED if isinstance(call, dict) and fable_grant.is_fable(call.get("model")) else None
 
 
-def normal_problem(kind, model, desc, prompt):
+def normal_problem(kind, model, desc, prompt, *, named=False):
     if desc.lower().startswith(ROUTINE_PREFIX):
-        if kind == FORK or model not in ROUTINE_MODELS:
+        if kind == FORK or model not in ROUTINE_MODELS and not named:
             return ROUTINE_DENY
         desc = desc[len(ROUTINE_PREFIX):].lstrip()
     if kind == FORK or kind not in GENERIC:
         return None
     if not model:
         return MODEL_UNSET
-    if model in FRONTIER:
+    if model in FRONTIER and not named:
         return None if JUDGMENT.search(desc) else OPUS_BUILD
     if LOOKUP.search(desc) and not WRITES.search(prompt):
         return LOOKUP_TYPE

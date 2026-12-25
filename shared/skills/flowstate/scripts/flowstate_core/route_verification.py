@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from . import fable_grant, worker_routing
+from . import fable_grant, owner_named, worker_routing
 from .conductor_registry import Fail
 from .model_fallback import instance_of
 
@@ -12,7 +12,7 @@ FALLBACK = re.compile(r'^Fallback:[ \t]+(\S+)[ \t]*\r?$', re.IGNORECASE | re.MUL
 FALLBACK_LINE = re.compile(r'^[ \t]*Fallback:', re.IGNORECASE | re.MULTILINE)
 EFFORT_KEYS = ('reasoningEffort', 'effort', 'thoughtLevel', 'thought_level')
 EFFORT_LEVELS = ('minimal', 'low', 'medium', 'high', 'xhigh', 'max')
-ROUTE_FIELDS = ('provider', 'model', 'reasoning_effort', 'host', 'role', 'fallback_from')
+ROUTE_FIELDS = ('provider', 'model', 'reasoning_effort', 'host', 'role', 'fallback_from', owner_named.FIELD)
 RECEIPT_FIELDS = ('provider', 'model', 'reasoning_effort', 'host')
 
 
@@ -66,6 +66,8 @@ def request_route(request):
         raise refusal('malformed-request', 'expected at most one well-formed Fallback line')
     if fallbacks:
         route['fallback_from'] = fallbacks[0]
+    if named := owner_named.for_target(task, target):
+        route[owner_named.FIELD] = named
     return route
 
 
@@ -90,10 +92,13 @@ def policy_check(route, mode, policy=None):
         raise refusal('invalid-policy', 'allow must be an object or wildcard')
     provider = route['provider']
     rule = allow.get(provider)
+    named = owner_named.FIELD in route  # lifts the model and role limits; host and effort stay
+    if named and not isinstance(rule, dict):
+        rule = {}
     if not isinstance(rule, dict):
         raise refusal('unsupported.provider', f'{provider!r} is unavailable in {mode} routing')
     for field, key in (('model', 'models'), ('role', 'roles'), ('host', 'hosts')):
-        allowed = rule.get(key, '*' if field == 'host' else [])
+        allowed = '*' if named and field != 'host' else rule.get(key, '*' if field == 'host' else [])
         if allowed != '*':
             if not isinstance(allowed, list) or not all(token(value) for value in allowed):
                 raise refusal('invalid-policy', f'{key} must contain names or be a wildcard')
