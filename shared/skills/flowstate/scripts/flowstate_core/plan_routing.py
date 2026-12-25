@@ -4,6 +4,7 @@ A healthy plan gets the best route for the job. A plan at or below `taper_percen
 whatever its size. A plan that is out is skipped until its reset. Policy: `modes.plans` in routing.json. A route is
 "<T3 provider instance>/<model>"; routes in one rank are equally good and the Lead picks by task.
 """
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,11 @@ UNNAMED = 'plans: name the provider and model on this dispatch. Run `flowstate.p
 WAIT = 'no plan can take this job now, so wait for a reset'
 REVIEWER = 'A review never uses the vendor that built the work: `flowstate.py route review --builder <provider>`.'
 CLOCK ='%b %d %H:%M'
+# A second opinion is a read-only question to another model. Its own job lets a low plan answer it.
+OPINION = 'opinion'
+OPINION_ROLES = {'research', 'general'}
+OPINION_EFFORT = 'medium'  # Owner, 2026-12-24
+OPINION_LINE = re.compile(r'^Advisory opinion:[ \t]*\S', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,26 @@ class Plan:
 
 def job_for(name):
     return JOBS.get((name or '').lower(), BUILD)
+
+
+def effort_of(target):
+    options = target.get('options') or {}
+    if isinstance(options, list):
+        options = {option.get('id'): option.get('value') for option in options}
+    # Codex names it reasoningEffort, Claude names it effort.
+    return options.get('reasoningEffort') or options.get('effort')
+
+
+def dispatch_job(policy, request):
+    """The job of one T3 delegation. It is an opinion only when the task is marked and the role, route and
+    effort all fit; anything else routes by its role."""
+    role, target = str(request.get('role') or '').lower(), request.get('target') or {}
+    route = f"{target.get('providerInstanceId')}/{target.get('model')}"
+    listed = any(route in rank for rank in policy['jobs'].get(OPINION, []))
+    marked = OPINION_LINE.search(str(request.get('task') or ''))
+    if listed and marked and role in OPINION_ROLES and effort_of(target) == OPINION_EFFORT:
+        return OPINION
+    return job_for(role)
 
 
 def check_policy(policy):

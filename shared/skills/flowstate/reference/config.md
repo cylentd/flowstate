@@ -108,7 +108,7 @@ Before a reserve dispatch, create the receipt with `attempt-start` and put `Work
 | Plan state | When | Effect |
 |---|---|---|
 | ok | Above `taper_percent`, or no reading | Takes its best jobs |
-| low | At or below `taper_percent`, on any plan size | Keeps `taper_jobs` only; takes others when no healthy plan can |
+| low | At or below `taper_percent`, on any plan size | Keeps `taper_jobs` only (`review`, `opinion`); takes others when no healthy plan can |
 | out | Nothing left, or a usage-limit error | Skipped until its reset |
 
 ```powershell
@@ -119,6 +119,10 @@ python $flow plan-set claude ok --left 40 --until 2026-12-27T16:00
 ```
 
 `route` prints the routes to use now, then each plan. Codex reports its quota in its session logs. Set Claude and Gemini with `plan-set`; a mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when Codex still reports quota above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
+
+**Reviews.** For ordinary reviews of Claude-built work, alternate Gemini Neon (Medium) and Codex. Risky reviews go to Codex: security, saved data, release, or a unit that already failed review. A corrective review stays with the reviewer that raised the findings, if available. Skip the builder's own plan. Do not hold Codex back for risky reviews only. If Codex is nearly used up, use Neon for ordinary reviews until it resets. Codex builds stay off while it is marked low.
+
+**Second opinion.** When Claude is stuck or unsure (a fix failed twice, an unclear root cause, a design with real tradeoffs), it may ask for one Codex opinion. It is advisory and never a required step: the owning Lead decides, and that thread is not the independent reviewer of the same work. Mark the delegation with a task line starting `Advisory opinion:` followed by the question, say in the task that it is read only, and use role `research` or `general` with `codex/gpt-6.3-astra` at `reasoningEffort` `medium`. That is the `opinion` job, which a low Codex plan still takes; `route opinion` names the route, with Claude Opus as the fallback. A `~/.flowstate/routing.json` needs `opinion` in both `modes.plans.jobs` and `taper_jobs`.
 
 **Claude credits.** A second provider instance, `claudeCredits`, can have its own plan, `claude-credits`, in `~/.flowstate/routing.json`. It is the same builder as `claude`, so neither reviews the other's work. On `Credit balance is too low`, first check that the provider sets `CLAUDE_CODE_ENTRYPOINT=sdk-ts` and `CLAUDE_AGENT_SDK_CLIENT_APP=t3-code`: without either it returns that text. `attempt-fallback` marks only `claude-credits` out for one day, then the plan is tried again, because nothing names the renewal date. A repeat error marks it out for another day. Run `plan-set claude-credits ok` to reopen it sooner.
 
