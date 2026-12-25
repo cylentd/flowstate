@@ -289,6 +289,7 @@
       renderLinks(cardLinks),   // above the choices: Owner plays the build before he picks (2026-11-21)
       item.lead_points?.length ? pointList(item.lead_points, links, "lead") : null,
       renderShots(item),
+      item.approve_hint ? el("p", { class: "approve-hint" }, item.approve_hint) : null,
       renderOptions(item, links, cardPreview),
       Notices.lines(item),
       renderDraftLine(item),
