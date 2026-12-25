@@ -133,6 +133,17 @@ def check_ask(title, options, capture_labels):
             raise Fail(f"option {label} needs an absolute https:// URL in play", 2)
 
 
+def record_ask(item, stamp, asked, **optional):
+    """Put a new open ask on the item. An optional field that is empty drops the one a previous ask left."""
+    for name, value in optional.items():
+        if value:
+            item[name] = value
+        else:
+            item.pop(name, None)
+    item.update(asked, state="needs-david", answer="", answered_via="", answered_at="",
+                asked_at=stamp, updated=stamp)
+
+
 def full_path(path):
     return os.path.abspath(os.path.expanduser(path))
 

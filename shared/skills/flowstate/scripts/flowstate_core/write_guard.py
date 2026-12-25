@@ -18,7 +18,7 @@ EXIT_REFUSED = 5  # Distinct from 2 (invalid item), 3 (already answered) and 4 (
 WORKER_ALLOWED_COMMANDS = frozenset({
     "list", "who", "brief", "questions", "answers", "tree", "greet", "aged-questions", "store-path",
     "chain", "orchestrator-for", "orchestrator-reports", "coordinator-for", "coordinator-reports", "lead-for",
-    "digest", "routing-status", "route", "worker-hosts", "select-worker-host",
+    "digest", "routing-status", "routing-export", "routing-diff", "route", "worker-hosts", "select-worker-host",
     "incident-export",
     "idle-check",  # read-only: lists idle live Leads (#1498)
     "attempt-check", "attempt-deliver", "attempt-report", "attempt-split", "attempt-verify",
@@ -35,7 +35,7 @@ PRIVILEGED_COMMANDS = frozenset({
     "landing-authority", "portfolio-add", "relay-owner", "replace-orchestrator", "taste-correct", "taste-migrate",
 })
 
-ROUTING_WRITES = ("routing-set", "plan-set")  # per user, so a private ledger store does not isolate them
+ROUTING_WRITES = ("routing-set", "plan-set", "routing-copy")  # per user, so a private ledger store does not isolate them
 
 
 def command_name(args):

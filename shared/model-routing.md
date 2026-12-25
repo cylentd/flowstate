@@ -6,6 +6,10 @@ Choose the vendor first, then the model for the task. This is a dispatch policy,
 
 Use [orchestration budgets](orchestration-budget.md) alongside this routing table. A suitable model does not authorize another call: estimate calls, batch corrections, track attempts and follow the corrective-review progress and escalation rules; stop on provider quota failure. Do not downgrade independent judgment to a mechanical tier to fit the budget.
 
+## One routing setting on every machine
+
+The primary machine's routing setting applies to every configured worker host (Owner, #2126). An agent may [copy it to a host](skills/flowstate/reference/config.md#copy-the-routing-setting-to-a-worker-host) without an Owner ask; changing the setting itself stays the Owner's decision.
+
 ## Hybrid routing for T3 Leads and Orchestrators
 
 Use this split for Flowstate Lead- or Orchestrator-managed work in T3 (Owner, 2026-11-25, ledger #744 (4a)). Outside that scope, keep the parent vendor by default. More specific project rules and explicit per-task choices still win.

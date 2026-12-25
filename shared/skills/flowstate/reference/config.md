@@ -49,6 +49,17 @@ The switch saves `worker_routing_mode` in `~/.flowstate/config.json` and preserv
 
 The mode is the user's decision. From their own terminal, run the command as shown. A T3 thread the user talks to also passes `--owner-quote "their exact words" --message <host message id>`. Launched Leads, and Orchestrators that report to an Executive Assistant, may not change it.
 
+#### Copy the routing setting to a worker host
+
+The setting is `worker_routing_mode` and the local `~/.flowstate/routing.json`. On the primary machine, save the output of `flowstate.py routing-export` to a file and give the host that file. On the host:
+
+```
+python flowstate.py routing-diff export.json
+python flowstate.py routing-copy export.json
+```
+
+`routing-diff` exits 1 and names what differs. `routing-copy` makes the host match and keeps each replaced file as `routing.json.previous.N`, the highest N being the newest. Both refuse an export more than an hour old, so export again. The copy is exact and does not check the policy, so a policy that fails on the host also fails on the primary. A delegated worker may compare but not copy. `shared/routing.json` comes with the checkout, so update the checkout when that differs.
+
 For verified T3 worker dispatch, save the proposed delegation tool input as JSON and pass it to `attempt-start --dispatch-request FILE`. Put `Worker attempt: ID` on its own line in the task. Set the provider instance, model, effort and `target.environmentId` explicitly. On the start receipt, pass the model and provider, `--reasoning-effort` (or Gemini's `--thought-level`), and `--worker-host` (or `--remote-environment` for a remote assignment). The dispatch hook compares the actual request with the start receipt and reads the effective `routing.json` again before allowing the call.
 
 Set `require_receipt` to `true` in a routing mode to require a dispatch request at `attempt-start` and a verified receipt at dispatch. A provider rule with `hosts` or `reasoningEffort` also requires verified receipts for the mode. Set the exact `target.options.reasoningEffort` option when the provider rule specifies it. The local `~/.flowstate/routing.json` takes precedence over the shared file.

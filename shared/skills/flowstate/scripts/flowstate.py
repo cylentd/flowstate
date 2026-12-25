@@ -12,7 +12,7 @@ import ledger_commands
 import preflight
 import ticket
 from flowstate_core import aged_questions, answer_notify, batch, challenges, ea_events, executive, greet, holds, idle_check, incidents, ledger_brief, ledger_compact, ledger_io, ledger_levels, ledger_move, play_gate, wake_binding, worker_fleet, write_guard
-from flowstate_core import coordinator_rotation, coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, orchestrator_replace, owner_relay, portfolio, post_command, registration_args, taste_migration, taste_receipt, worker_routing
+from flowstate_core import ask_dedupe, routing_sync, coordinator_rotation,coordinator_seen, fable_grant, landing_authority, lead_rotation, looks_links, orchestrator_launch, orchestrator_replace, owner_relay, portfolio, post_command, registration_args, taste_migration, taste_receipt, worker_routing
 from flowstate_core.aliases import canon, register as register_rekey, reject_path_key
 from flowstate_core.authority import authorize_hello, identify, require_scope_control
 from flowstate_core.attempt_delivery import register as register_delivery
@@ -30,7 +30,7 @@ from flowstate_core.remote_attempt_worker import register as register_remote_wor
 from flowstate_core.ledger_brief import CLOSED, is_open_question, open_questions, question_lines
 from flowstate_core.stuck_queue import flag_lines
 from flowstate_core.ledger_decision import (
-    add_decision_args, add_rank_args, check_ask, given, read_captures, read_options, read_status_summary,
+    add_decision_args, add_rank_args, check_ask, given, read_captures, read_options, read_status_summary, record_ask,
 )
 from flowstate_core.ledger_io import reap_stale
 from flowstate_core.resume import print_status
@@ -151,24 +151,11 @@ def cmd_ask(args):
         options = owner_relay.ask_options(decision, options)
         check_ask(item["title"], options, labels.values())
         stamp = now()
+        ask_dedupe.apply(data, item, args.question, decision, options, captures,
+                         getattr(args, "replaces", None) or [], stamp)
         park_pending(item)
-        item.pop("decision", None)
-        if decision:
-            item["decision"] = decision
-        if taste:
-            item["taste"] = taste
-        else:
-            item.pop("taste", None)
-        item.update({
-            "state": "needs-david", "question": args.question, "options": options,
-            "captures": captures, "capture_labels": labels,
-            "answer": "", "answered_via": "", "answered_at": "",
-            "asked_at": stamp, "updated": stamp,
-        })
-        if summary:
-            item["status_summary"] = summary
-        else:
-            item.pop("status_summary", None)
+        record_ask(item, stamp, dict(question=args.question, options=options, captures=captures, capture_labels=labels),
+                   decision=decision, taste=taste, status_summary=summary)
         save(data)
 
 
@@ -373,6 +360,7 @@ def register_items(sub):
     ask.add_argument("--capture", action="append", help="absolute path of a capture file or folder; repeatable")
     add_decision_args(ask)
     owner_relay.add_ask_args(ask)
+    ask_dedupe.add_args(ask)
     ask.add_argument("--taste-exempt", metavar="REASON",
                      help="skip the taste receipt for non-visual captures; the reason is stored on the item")
     ask.set_defaults(func=cmd_ask)
@@ -411,6 +399,7 @@ def build_parser(batch_state=None):
     lead_rotation.register(sub, locked, load, save)
     coordinator_rotation.register(sub, locked, load, save)
     worker_routing.register(sub, locked, load, save)
+    routing_sync.register(sub)
     worker_fleet.register(sub, load)
     fable_grant.register(sub, locked, load, save, now, find_item)
     register_receipts(sub, locked, load, save)
