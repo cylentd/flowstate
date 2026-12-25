@@ -22,11 +22,12 @@ KINDS = ("input", "cache_read", "cache_write", "output")
 CODEX_FIELDS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
 CLAUDE_FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
 ANTIGRAVITY_FIELDS = ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
-PROVIDERS = {"codex": "codex", "claudeAgent": "claude", "claude": "claude", "antigravity": "antigravity"}
+PROVIDERS = {"codex": "codex", "claudeAgent": "claude", "claudeCredits": "claude", "claude": "claude",
+             "antigravity": "antigravity"}
 NATIVE_THREADS = """
     SELECT provider, thread_id, json_extract(payload_json, '$.nativeThreadRef.nativeId')
     FROM orchestration_v2_projection_provider_threads
-    WHERE provider IN ('codex', 'claudeAgent', 'antigravity')
+    WHERE provider IN ('codex', 'claudeAgent', 'claudeCredits', 'antigravity')
       AND json_extract(payload_json, '$.nativeThreadRef.strength') = 'strong'
 """
 _read_lock = Lock()

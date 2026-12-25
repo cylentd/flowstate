@@ -12,7 +12,11 @@ TIER_ALIASES = {
     'mid': ('sonnet', 'sol', 'terra'),
     'judgment': ('opus', 'fable', 'astra'),
 }
-PROVIDER_ALIASES = {'claudeagent': 'claude', 'anthropic': 'claude', 'openai': 'codex'}
+CREDITS_INSTANCE, CREDITS_PLAN = 'claudeCredits', 'claude-credits'
+# Further T3 instances of one vendor: their own quota, but the same builder for review independence (#2237).
+EXTRA_INSTANCES = {'claudelead': 'claude', CREDITS_INSTANCE.lower(): 'claude'}
+PROVIDER_ALIASES = {'claudeagent': 'claude', 'anthropic': 'claude', 'openai': 'codex', CREDITS_PLAN: 'claude',
+                    **EXTRA_INSTANCES}
 
 # verified against T3 orchestrator_capabilities 2026-11-25; Astra follows the newest catalog entry
 PROVIDER_INSTANCES = {'codex': 'codex', 'claude': 'claudeAgent'}
@@ -32,6 +36,11 @@ OPUS_BUILD_EVIDENCE = ("For an Opus implementation, add two lines to the brief. 
 FABLE_MODEL = 'claude-fable-5-2'
 RESERVE_JUDGMENT_KINDS = ('design', *REVIEW_KINDS)
 SOL_DESIGN_DENIAL = 'Sol is unavailable for visual work. Select a design model in shared/model-routing.md.'
+# #2237: a provider without CLAUDE_CODE_ENTRYPOINT or CLAUDE_AGENT_SDK_CLIENT_APP returns the same text.
+CREDIT_ERROR = re.compile(r'credit balance is too low', re.IGNORECASE)
+CREDIT_NOTE = ('Credit balance is too low. First check that the claudeCredits provider sets '
+               'CLAUDE_CODE_ENTRYPOINT=sdk-ts and CLAUDE_AGENT_SDK_CLIENT_APP=t3-code. When the setup is fixed or '
+               'the credits renew, run `flowstate.py plan-set claude-credits ok`.')
 LIMIT_ERROR = re.compile(
     r'usage[ _-]?limit|rate[ _-]?limit|quota|too many requests|hit your limit|limit reached'
     # #1036: "429 tokens" is a count, at any spacing; JSON '"status": 429' is a status (#1038).
@@ -52,13 +61,27 @@ def tier_of(model):
     return next((tier for tier, aliases in TIER_ALIASES.items() if any(alias in model for alias in aliases)), None)
 
 
-def is_limit_error(text):
-    return bool(LIMIT_ERROR.search(text or ''))
+def is_credit_error(provider, text):
+    """The low-credit text means this only from a Claude provider."""
+    return normalize_provider(provider) == 'claude' and bool(CREDIT_ERROR.search(text or ''))
+
+
+def is_limit_error(text, provider=None):
+    return bool(LIMIT_ERROR.search(text or '')) or is_credit_error(provider, text)
 
 
 def normalize_provider(provider):
     provider = (provider or '').lower()
     return PROVIDER_ALIASES.get(provider, provider)
+
+
+def instance_of(provider):
+    """The T3 instance a receipt's provider name dispatches to; an extra instance keeps its own name."""
+    if (provider or '').lower() == CREDITS_PLAN:
+        return CREDITS_INSTANCE
+    if (provider or '').lower() in EXTRA_INSTANCES:
+        return provider
+    return PROVIDER_INSTANCES.get(normalize_provider(provider), provider)
 
 
 def hard_slice_evidence(brief):
@@ -117,7 +140,7 @@ def logical_stage(row):
 
 
 def switch_cause(provider, error):
-    if is_limit_error(error):
+    if is_limit_error(error, provider):
         return 'limit'
     if normalize_provider(provider) == 'codex' and BAD_REQUEST_ERROR.search(error or ''):
         return 'http-400'

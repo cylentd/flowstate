@@ -243,6 +243,12 @@ def test_claude_model_prefix_alone_is_denied():
     assert kind == "deny"
 
 
+@pytest.mark.parametrize("model", [None, "sonnet-5-5"])
+def test_another_claude_instance_is_denied_without_a_claude_model_prefix(model):
+    kind, text = delegate("test", {"providerInstanceId": "claudeCredits", "model": model})
+    assert kind == "deny" and "Fallback:" in text
+
+
 @pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5"])
 def test_implementation_allows_haiku_and_sonnet_without_fallback(model):
     assert delegate("implementation", dict(CLAUDE_TARGET, model=model)) == ("allow", "")
