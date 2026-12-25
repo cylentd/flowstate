@@ -2,7 +2,7 @@
 
 This file lives in `<FLOWSTATE_HOME>/claude/CLAUDE.md`; `~/.claude/CLAUDE.md` is a stub that imports it. Shared, vendor-neutral rules are imported below from `shared/instructions.md` in the same repo, so there is one source of truth. Edit that file for anything every tool should obey; add Claude-only rules here.
 
-@<FLOWSTATE_HOME>/shared/instructions.md
+@../shared/instructions.md
 
 ## Claude-specific additions
 

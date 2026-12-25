@@ -27,6 +27,14 @@ def test_role_only_rules_are_linked_at_their_step(name, section, next_section, r
     assert rule in reference.read_text(encoding="utf-8")
 
 
+def test_global_instructions_import_the_shared_rules():
+    imports = [line[1:].strip() for line in GLOBAL.read_text(encoding="utf-8").splitlines() if line.startswith("@")]
+    shared = ROOT / "shared/instructions.md"
+
+    assert [(GLOBAL.parent / target).resolve() for target in imports] == [shared]
+    assert shared.is_file()
+
+
 def test_continuous_playbook_read_is_tied_to_board_work():
     lead_text = LEAD.read_text(encoding="utf-8")
     host_intro = lead_text.split("## Host adapters", 1)[1].split("## 0.", 1)[0]
