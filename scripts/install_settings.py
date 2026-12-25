@@ -2,11 +2,10 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import shlex
-import sys
 
+from install_python import stable_python
 from install_transaction import json_bytes, read_file
 
 SETTINGS = "claude/settings.json"
@@ -46,8 +45,9 @@ def shell_quote(value):
 
 def command_map(template, claude):
     commands = (hook["command"] for hook in command_entries(template))
+    python = shell_quote(stable_python().as_posix())
     return {
-        command: f"{shell_quote(Path(sys.executable).as_posix())} "
+        command: f"{python} "
         f"{shell_quote((claude / command.removeprefix(f'{PYTHON_TOKEN} {CLAUDE_TOKEN}/')).as_posix())}"
         for command in commands if command.startswith(f"{PYTHON_TOKEN} {CLAUDE_TOKEN}/")
     }
