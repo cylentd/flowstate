@@ -1,5 +1,6 @@
 """Run the pre-review checks."""
 import argparse
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -33,6 +34,19 @@ def land_gate(repo, base):
     return [f'{name}: {" ".join(detail.split())}' for name, detail in failures] or [output or 'gate failed']
 
 
+def glob_match(parts, pattern):
+    """Match path segments to glob segments, where `**` spans any number of them. PurePosixPath.full_match
+    does this, but only from Python 3.13."""
+    if not pattern:
+        return not parts
+    head, rest = pattern[0], pattern[1:]
+    if head == '**':
+        if not rest:  # `src/**` covers what is under src, not a file named src
+            return bool(parts)
+        return any(glob_match(parts[start:], rest) for start in range(len(parts) + 1))
+    return bool(parts) and fnmatchcase(parts[0], head) and glob_match(parts[1:], rest)
+
+
 def outside_scope(repo, base, scopes):
     if not base or base.startswith('-') or not all(scopes):
         raise ValueError('expected a base ref and nonempty scope glob')
@@ -43,7 +57,7 @@ def outside_scope(repo, base, scopes):
     paths = proc.stdout.decode('utf-8', 'surrogateescape').split('\0')
     directories = {PurePosixPath(scope) for scope in scopes if not any(char in scope for char in '*?[')}
     return [ascii(path) for path in paths if path and not any(
-        PurePosixPath(path).full_match(scope, case_sensitive=True) for scope in scopes)
+        glob_match(PurePosixPath(path).parts, PurePosixPath(scope).parts) for scope in scopes)
         and directories.isdisjoint(PurePosixPath(path).parents)]
 
 
