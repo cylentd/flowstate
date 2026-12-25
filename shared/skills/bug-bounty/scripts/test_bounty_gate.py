@@ -5,6 +5,7 @@ import pytest
 
 import bounty_constants as K
 from bounty_finding import blocks, fingerprint
+from bounty_fixtures import make_finding  # noqa: F401
 from bounty_gate import gate
 from bounty_triage import triage
 from testkit import open_issue, replay_record

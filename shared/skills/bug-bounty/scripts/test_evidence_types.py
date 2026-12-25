@@ -5,6 +5,7 @@ import pytest
 
 import bounty_constants as K
 from bounty_finding import evidence_errors
+from bounty_fixtures import make_finding  # noqa: F401
 from bounty_triage import triage
 
 TEXT = 'must be a non-empty string'

@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import bounty_constants as K
+from bounty_fixtures import repo  # noqa: F401
 from history import head_sha, run_history
 
 VERDICTS = {'aaa': K.REPRODUCED, 'bbb': K.NOT_REPRODUCED}
