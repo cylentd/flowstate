@@ -1,10 +1,13 @@
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
-from platform_check import invoke
+import platform_check
+from platform_check import invoke, isolated_env
 from platform_ci import evidence, smoke
 
 
@@ -216,3 +219,54 @@ def test_checkout_does_not_persist_credentials_and_fetches_history(job_name):
     checkout, = (step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
     assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_a_bare_python_in_the_isolated_lane_is_the_job_interpreter(tmp_path, monkeypatch):
+    """git's directory holds a system python without the test packages; it must not come first."""
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "windows"))
+    suffix = ".exe" if os.name == "nt" else ""
+    system, venv = tmp_path / "system", tmp_path / "venv"
+    for path in (system / f"git{suffix}", system / f"python{suffix}", venv / f"python{suffix}"):
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("", encoding="utf-8")
+        path.chmod(0o755)
+    paths = {"git": str(system / f"git{suffix}"), "bash": str(system / f"git{suffix}"),
+             "python": str(venv / f"python{suffix}")}
+
+    _, env = isolated_env(tmp_path / "lane", paths, tmp_path / "browsers")
+
+    assert Path(shutil.which("python", path=env["PATH"])).parent == venv
+
+
+@pytest.mark.parametrize("name", ["test_a_server_that_dies_after_the_first_answer_is_not_trusted",
+                                  "test_stopping_a_group_the_os_refuses_to_signal_does_not_raise"])
+@pytest.mark.parametrize("platform,expected", [("win32", True), ("linux", False), ("darwin", False)])
+def test_a_posix_process_group_skip_is_native_only_on_windows(name, platform, expected):
+    row = {"suite": "shared/skills/bug-bounty/scripts/test_history_server.py", "name": name,
+           "outcome": "skipped", "reason": "needs POSIX process groups"}
+    assert evidence.expected_skip(row, platform) is expected
+    assert evidence.expected_skip({**row, "name": "test_another"}, platform) is False
+    assert evidence.expected_skip({**row, "reason": "fixture absent"}, platform) is False
+
+
+@pytest.fixture
+def lane_leaving_a_held_file(tmp_path, monkeypatch):
+    """Stubbed lanes each leave a file that cannot be removed, as a Windows straggler does."""
+    unlink = os.unlink
+
+    def held(path, *args, **kwargs):
+        if os.path.basename(path) == "held-by-a-straggler":
+            raise PermissionError(32, "used by another process", str(path))
+        unlink(path, *args, **kwargs)
+
+    stubs = {"tools": dict, "browser_cache": lambda: tmp_path / "browsers",
+             "run_lane": lambda root, *_: (root.mkdir(), (root / "held-by-a-straggler").touch())}
+    for name, stub in stubs.items():
+        monkeypatch.setattr(platform_check, name, stub)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(os, "unlink", held)
+
+
+def test_a_scratch_file_still_held_at_exit_does_not_fail_the_lanes(tmp_path, lane_leaving_a_held_file):
+    """Removing the scratch tree must not replace the lane results."""
+    assert platform_check.main([str(tmp_path / "reports")]) == 0
