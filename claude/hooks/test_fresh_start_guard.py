@@ -1,5 +1,5 @@
-"""Tests for fresh-start-guard.py, the UserPromptSubmit hook that holds a prompt sent
-into a large, idle session once so Owner can /clear first."""
+"""Tests for fresh-start-guard.py, the UserPromptSubmit hook that adds Lead notes to a turn
+and never holds a prompt."""
 import datetime as dt
 import importlib.util
 import json
@@ -18,8 +18,9 @@ SMALL = guard.CONTEXT_LIMIT - 50_000
 # Over the clean-ledger line, under the running-work line.
 MID = guard.CONTEXT_LIMIT + 20_000
 assert MID < guard.CONDUCTOR_HARD_LIMIT
-IDLE = guard.IDLE_MINUTES + 30
-FRESH = guard.IDLE_MINUTES - 50
+# Minutes since the last reply: a long-idle session and a recent one.
+IDLE = 90
+FRESH = 10
 
 
 def stamp(minutes_ago):
@@ -56,59 +57,11 @@ def run_hook(tmp_path, transcript, session="s1", env_extra=None, stdin=None):
                           text=True, encoding="utf-8", env=env, timeout=30)
 
 
-def held(r):
-    return r.stdout.strip() and json.loads(r.stdout).get("decision") == "block"
-
-
-def test_big_idle_session_is_held_with_clear_advice(tmp_path):
+def test_big_idle_unregistered_session_passes_with_no_output(tmp_path):
     t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
     r = run_hook(tmp_path, t)
     assert r.returncode == 0
-    assert held(r)
-    reason = json.loads(r.stdout)["reason"]
-    assert f"{BIG // 1000}k" in reason
-    assert "/clear" in reason
-
-
-def test_big_but_recent_session_passes(tmp_path):
-    t = write_transcript(tmp_path, [assistant(BIG, FRESH)])
-    r = run_hook(tmp_path, t)
-    assert r.returncode == 0
-    assert r.stdout.strip() == ""
-
-
-def test_small_idle_session_passes(tmp_path):
-    t = write_transcript(tmp_path, [assistant(SMALL, IDLE)])
-    r = run_hook(tmp_path, t)
-    assert r.returncode == 0
-    assert r.stdout.strip() == ""
-
-
-def test_resend_after_a_hold_passes(tmp_path):
-    t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
-    first = run_hook(tmp_path, t)
-    second = run_hook(tmp_path, t)
-    assert held(first)
-    assert second.returncode == 0
-    assert second.stdout.strip() == ""
-
-
-def test_resend_passes_however_long_after_the_hold(tmp_path, monkeypatch):
-    monkeypatch.setenv("FRESH_START_STATE_DIR", str(tmp_path / "state"))
-    t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
-    payload = {"session_id": "s1", "transcript_path": str(t)}
-    now = dt.datetime.now(dt.timezone.utc)
-    first = guard.decide(payload, now)
-    later = guard.decide(payload, now + dt.timedelta(hours=3))
-    assert first
-    assert later is None
-
-
-def test_hold_in_one_session_does_not_free_another(tmp_path):
-    t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
-    run_hook(tmp_path, t, session="a")
-    r = run_hook(tmp_path, t, session="b")
-    assert held(r)
+    assert r.stdout == ""
 
 
 def write_ledger(tmp_path, conductors, items=()):
@@ -186,7 +139,7 @@ def test_running_item_of_another_repo_or_stale_does_not_count(tmp_path):
     assert "Next task: /clear first." in note(run_hook(tmp_path, t, env_extra=CONDUCTOR))
 
 
-def test_t3_thread_registered_as_conductor_gets_the_note_not_a_block(tmp_path):
+def test_t3_thread_registered_as_conductor_gets_the_note(tmp_path):
     write_ledger(tmp_path, {"worker-app": {"session": "worker-app-5b t3:abc", "seen": stamp(IDLE)}})
     t = write_transcript(tmp_path, [assistant(BIG, FRESH)])
     r = run_hook(tmp_path, t, env_extra={"T3CODE_THREAD_ID": "abc"})
@@ -201,52 +154,52 @@ def test_t3_conductor_running_items_are_found_by_its_repo(tmp_path):
     assert "1 running" in note(r)
 
 
-def test_t3_thread_not_registered_is_held(tmp_path):
+def test_t3_thread_not_registered_gets_no_output(tmp_path):
     write_ledger(tmp_path, {"worker-app": {"session": "t3:other", "seen": stamp(IDLE)}})
     t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
     r = run_hook(tmp_path, t, env_extra={"T3CODE_THREAD_ID": "abc"})
-    assert held(r)
+    assert r.stdout == ""
 
 
 def test_t3_thread_id_matches_whole_word_only(tmp_path):
     write_ledger(tmp_path, {"worker-app": {"session": "worker-app-5b t3:abcd", "seen": stamp(IDLE)}})
     t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
     r = run_hook(tmp_path, t, env_extra={"T3CODE_THREAD_ID": "abc"})
-    assert held(r)
+    assert r.stdout == ""
 
 
-def test_ledger_entry_without_t3_env_is_held(tmp_path):
+def test_ledger_entry_without_t3_env_gets_no_output(tmp_path):
     write_ledger(tmp_path, {"worker-app": {"session": "worker-app-5b t3:abc", "seen": stamp(IDLE)}})
     t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
     r = run_hook(tmp_path, t)
-    assert held(r)
+    assert r.stdout == ""
 
 
-def test_t3_worker_thread_is_held_even_if_listed(tmp_path):
+def test_t3_worker_thread_gets_no_note_even_if_listed(tmp_path):
     thread = "thread:delegated-task:xyz"
     write_ledger(tmp_path, {"worker-app": {"session": f"w t3:{thread}", "seen": stamp(IDLE)}})
     t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
     r = run_hook(tmp_path, t, env_extra={"T3CODE_THREAD_ID": thread})
-    assert held(r)
+    assert r.stdout == ""
 
 
-def test_t3_thread_with_no_ledger_is_held(tmp_path):
+def test_t3_thread_with_no_ledger_gets_no_output(tmp_path):
     t = write_transcript(tmp_path, [assistant(BIG, IDLE)])
     r = run_hook(tmp_path, t, env_extra={"T3CODE_THREAD_ID": "abc"})
-    assert held(r)
+    assert r.stdout == ""
 
 
-def test_compact_after_last_reply_passes(tmp_path):
+def test_compact_after_last_reply_gives_no_note(tmp_path):
     t = write_transcript(tmp_path, [assistant(BIG, IDLE + 5), compact_boundary(IDLE)])
-    r = run_hook(tmp_path, t)
+    r = run_hook(tmp_path, t, env_extra=CONDUCTOR)
     assert r.returncode == 0
-    assert r.stdout.strip() == ""
+    assert r.stdout == ""
 
 
 def test_subagent_entries_do_not_set_the_context_size(tmp_path):
     t = write_transcript(tmp_path, [assistant(SMALL, IDLE + 5), assistant(BIG, IDLE, sidechain=True)])
-    r = run_hook(tmp_path, t)
-    assert r.stdout.strip() == ""
+    r = run_hook(tmp_path, t, env_extra=CONDUCTOR)
+    assert note(r).startswith("Checkpoint at 100k")
 
 
 def test_missing_transcript_passes(tmp_path):

@@ -202,10 +202,3 @@ def test_lead_outside_the_trial_rotates_without_compacting(tmp_path):
                                                       "FLOWSTATE_COMPACT_FIRST": "other"})
     assert "t3_thread_launch" in text
     assert "/compact" not in text
-
-
-def test_non_conductor_session_is_still_held_with_clear_advice(tmp_path):
-    t = write_transcript(tmp_path, [assistant(BIG, guard.IDLE_MINUTES + 30)])
-    r = run_hook(tmp_path, t)
-    assert json.loads(r.stdout)["decision"] == "block"
-    assert "/clear" in json.loads(r.stdout)["reason"]

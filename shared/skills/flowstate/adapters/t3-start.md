@@ -19,5 +19,3 @@ The thread's checkout picks the repo. R is the folder holding `git rev-parse --p
 4. **Wake trigger.** Only when the user config sets `looks_url`: follow [t3-wake.md](t3-wake.md).
 5. On registration or rotation, retire legacy timers: list this project's scheduled tasks and delete only legacy interval tasks titled exactly `heartbeat: K` for the scope being registered or transferred, and the same for each alias of K (`aliases` in the ledger), so a renamed key leaves no old-key timer behind. Keep webhooks and unrelated schedules; never create a replacement timer.
 6. Run `brief --repo K`, read the shared vision and K's vision (a scope key: the scope's `vision` file; else R's `VISION.md`), then greet (Lead section 0). A launched Lead sends its greeting to the Orchestrator, not the user.
-
-The idle hold in `fresh-start-guard.py` skips a registered thread.
