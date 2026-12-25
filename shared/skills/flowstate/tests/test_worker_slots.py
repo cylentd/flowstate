@@ -111,7 +111,50 @@ def test_this_machine_can_win_although_the_links_never_list_it(pool):
 def test_a_pool_without_room_queues_the_job(pool):
     hosts = pool(reads_payload=[reading(MAC, cpu=100), reading(PC)], attempts={"a": attempt(), "b": attempt()})
     assert select_best_host(list(hosts.values())) == {
-        "target": "queue", "selected": None, "label": "queue", "reason": "no-room"}
+        "target": "queue", "selected": None, "label": "queue", "reason": "no-room",
+        "reasons": {MAC: ["cpu-busy"], PC: ["at-cap"]}}
+
+
+def ranked(*machines):
+    """The ID select_best_host picks among eligible hosts given as (id, held, cap, cpu, fields)."""
+    hosts = [{"id": name, "label": name, "local": False, "eligible": True, "active": held, "cap": cap,
+              "utilization": round(held / cap, 4), "cpu_used_percent": cpu, "memory_available_gb": 16,
+              "priority": 0, "order": order, **fields}
+             for order, (name, held, cap, cpu, fields) in enumerate(machines)]
+    return select_best_host(hosts)["selected"]
+
+
+def test_a_busy_machine_without_workers_loses_to_a_calmer_one_with_a_worker():
+    assert ranked(("busy", 0, 4, 87, {}), ("calm", 1, 4, 37, {})) == "calm"
+
+
+def test_the_slot_cap_counts_when_it_is_the_nearer_limit():
+    assert ranked(("slots", 3, 4, 10, {}), ("cpu", 0, 4, 45, {})) == "cpu"
+
+
+def test_priority_still_ranks_before_load():
+    assert ranked(("later", 0, 4, 10, {"priority": 1}), ("first", 3, 4, 80, {})) == "first"
+
+
+@pytest.mark.parametrize("held", [0, 2], ids=["cpu-is-the-nearer-limit", "slots-are-the-nearer-limit"])
+def test_rounding_noise_in_a_cpu_reading_is_a_tie(held):
+    """The last bits of a reading must not outrank available memory."""
+    assert ranked(("less-memory", held, 4, 25.0, {"memory_available_gb": 8}),
+                  ("more-memory", held, 4, 25.000000000000004, {})) == "more-memory"
+
+
+def test_equal_load_and_memory_go_to_the_earlier_entry():
+    assert ranked(("first", 1, 4, 25.000000000000004, {}), ("second", 1, 4, 25.0, {})) == "first"
+
+
+def test_at_equal_load_the_lower_cpu_wins():
+    assert ranked(("higher", 2, 4, 40, {}), ("lower", 2, 4, 30, {})) == "lower"
+
+
+def test_a_queue_answer_keeps_every_machines_reasons_when_labels_match(tmp_path):
+    write_config(tmp_path, {"worker_environments": [{**entry, "label": "worker"} for entry in POOL]})
+    hosts = evaluate_fleet(tmp_path, reads_payload=[reading(MAC, cpu=100), reading(PC, memory=1)], now=NOW)
+    assert select_best_host(hosts)["reasons"] == {MAC: ["cpu-busy"], PC: ["low-memory"]}
 
 
 @pytest.mark.parametrize(("machines", "printed"), [
