@@ -63,7 +63,7 @@ With C6 enabled, every mutation run fails below the configured floor. Only `git 
 
 Shrink-only backlog: a new check lands with the repo's current violations in `.testing-backlog.json` (`{"<check>": [entries]}`, no line numbers in an entry), so it blocks new ones from day one. Seed it once: `honest_tests.py tests --write-backlog`, `pytest -p pytest_limits --limits-write-backlog`.
 
-A PASS matches the origin URL and the normalized `-U3` diff. A clean rebase that preserves those bytes can reuse an unbound PASS. For a base-bound PASS, a new merge base requires another review even when those bytes are unchanged. If set, `verdict.bind_base` must be a JSON boolean.
+A PASS matches the origin URL and the normalized `-U3` diff. On the reviewed merge base, HEAD must also have the reviewed tree. A clean rebase that preserves those bytes can reuse an unbound PASS. For a base-bound PASS, a new merge base requires another review even when those bytes are unchanged. If set, `verdict.bind_base` must be a JSON boolean.
 
 `tests/.frozen.json` is written by `freeze.py --update` at land time only, after the gate passed, and folded into the landed commit. A branch never carries it, so a test new on the branch stays free to change until it lands.
 
