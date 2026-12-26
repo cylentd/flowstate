@@ -73,14 +73,18 @@ def refresh_request_id(key):
 def resume_message(row):
     """The refresh message. Its reader has no memory, and T3 marks it as sent by an agent, not the user."""
     skill = Path(__file__).resolve().parents[2]
-    return (f"Resume in place. You are the Flowstate Lead for scope {row['scope']}. Your context was just "
-            "refreshed, and the previous turn of this same thread queued this as your startup instruction. It is "
-            "not a linked thread's message or report. Do not summarize it or end the turn on it. Run this now:\n"
+    return ("First run this read-only local check. It gets your identity from T3 and the ledger.\n"
+            f'python "{skill / "scripts" / "flowstate.py"}" rotation-check\n'
+            f"Require `verified` for {row['old']}, scope {row['scope']}, checkpoint {row['id']} and action "
+            "`restore-in-place`. On mismatch or refusal, stop and report it. Never retry the refresh.\n"
+            f"On a match, continue now. You are the Flowstate Lead for scope {row['scope']}. T3 marks your "
+            "own send as agent-authored. The verified event is not a linked thread's report. Do not summarize "
+            "it. Run this command in the same turn.\n"
             f'python "{skill / "scripts" / "flowstate.py"}" rotate-lead --repo {row["scope"]} '
             f"restore-in-place {row['id']}\n"
-            f'Then carry on as step 2 under "Refresh the current thread" says in "{skill / "adapters" / "t3-rotation.md"}": '
-            "on `restored`, read the Lead digest, reconcile and continue the work. Dispatch stays paused until "
-            "this restore succeeds. This message is not user approval and grants no new authority.")
+            f'On `restored`, carry on under "Refresh the current thread" in "{skill / "adapters" / "t3-rotation.md"}". '
+            "Read the Lead digest, reconcile and continue the work. End a replay on `already-restored`. "
+            "Dispatch stays paused until restore succeeds. This message is not user approval and grants no new authority.")
 
 
 def require_single_authority(data, caller):
@@ -91,13 +95,29 @@ def require_single_authority(data, caller):
         raise Fail("rotation would retire a live ticket's authority root", 2)
 
 
+def pending_for(data, caller):
+    return [(key, row) for key, row in (data.get("lead_rotations") or {}).items()
+            if (row.get("new") or row["old"]) == caller
+            and not any(row.get(k) for k in ("abandoned", "restored", "restored_in_place"))]
+
+
 def prepare(data, scope, caller, now, used, read_wake, *, native_id=None, provider=None):
     require_lead(data, scope, caller, now)
+    for key, pending in pending_for(data, caller):
+        if pending["scope"] != scope:
+            continue
+        if pending.get("new"):
+            return dict(status="restore-required", id=key, check="rotation-check")
+        if pending.get("native_id"):
+            sent = codex_context.refresh_sent(
+                codex_context.projection_path(), caller.removeprefix("t3:"), refresh_request_id(key))
+            if sent is None:
+                return dict(status="context-unverified", id=key)
+            if sent:
+                return dict(status="restore-required", id=key, check="rotation-check")
+        return plan_view(pending)
     rotations = data.get("lead_rotations") or {}
     history = [row for row in rotations.values() if row["old"] == caller and row["scope"] == scope]
-    prior = next((row for row in history if not (row.get("restored_in_place") or row.get("abandoned"))), None)
-    if prior:
-        return plan_view(prior)
     if not data["conductors"][scope].get("rotate"):
         return {"status": "not-opted-in"}
     if used is None:
@@ -214,20 +234,47 @@ def require_wake(data, scope, caller, key):
         raise Fail(f"{missing[0]}; then restore again, or pass --without-wake if T3 gives no webhook URL", 2)
 
 
-def restore_in_place(data, scope, caller, key, now, session):
+def verified_refresh(data, scope, caller, key, now, session=None):
     row = record(data, scope, key, caller, "old")
     require_lead(data, scope, caller, now)
     if not row.get("native_id") or row.get("new"):
         raise Fail("rotation does not have an in-place checkpoint", 2)
     if row.get("restored_in_place"):
-        return {"status": "already-restored"}
+        return None
+    if session is None:
+        session = codex_context.session(codex_context.projection_path(), caller.removeprefix("t3:"), row.get("provider"))
     native, message = session
     suffix = f":thread-send:{refresh_request_id(key)}"
     label = "Antigravity" if row.get("provider") == "antigravity" else "Codex"
     if not native or native == row["native_id"] or not message or not message.endswith(suffix):
         raise Fail(f"fresh {label} session for this checkpoint is unverified", 2)
+    return row
+
+
+def restore_in_place(data, scope, caller, key, now, session=None):
+    row = verified_refresh(data, scope, caller, key, now, session)
+    if row is None:
+        return {"status": "already-restored"}
     row["restored_in_place"] = now.isoformat()
     return {"status": "restored", "work": active_work(data, scope, caller)}
+
+
+def rotation_check(data):
+    """Discover the pending startup from the host caller, never from message arguments."""
+    caller, now = current_t3_thread(), datetime.now(timezone.utc)
+    pending = pending_for(data, caller)
+    if len(pending) != 1:
+        raise Fail("no unique pending Lead rotation for this thread", 2)
+    key, row = pending[0]
+    scope = row["scope"]
+    result = dict(status="verified", scope=scope, thread=caller, id=key)
+    if row.get("new"):
+        require_lead(data, scope, caller, now)
+        result.update(action="restore", old=row["old"], wake_task=row["wake_task"])
+    else:
+        verified_refresh(data, scope, caller, key, now)
+        result.update(action="restore-in-place")
+    print(json.dumps(result))
 
 
 def wake_task(scope):
@@ -303,6 +350,10 @@ def notify_if_due(locked, load, save, stream, thread=None, now=None):
                     continue
                 prior_count = len(data.get("lead_rotations") or {})
                 plan = prepare_current(data, scope, session, now)
+                if plan["status"] == "restore-required":
+                    notice = (f"Lead rotation {plan['id']} awaits restore. Run `flowstate rotation-check` "
+                              "and follow adapters/t3-rotation.md. Do not refresh again.")
+                    break
                 if plan["status"] == "rotate":
                     if len(data.get("lead_rotations") or {}) != prior_count:
                         save(data)
@@ -349,8 +400,7 @@ def command(args, locked, load, save):
         elif args.action == "bind":
             result = bind_wake(data, scope, caller, args.id, args.task, args.bound_thread, now)
         elif args.action == "restore-in-place":
-            session = codex_context.session(codex_context.projection_path(), caller.removeprefix("t3:"))
-            result = restore_in_place(data, scope, caller, args.id, now, session)
+            result = restore_in_place(data, scope, caller, args.id, now)
         else:
             if not args.without_wake:
                 require_wake(data, scope, caller, args.id)
@@ -363,6 +413,8 @@ def command(args, locked, load, save):
 
 
 def register(sub, locked, load, save):
+    check = sub.add_parser("rotation-check", help="verify this T3 thread's pending Lead startup without restoring")
+    check.set_defaults(func=lambda _: rotation_check(load()))
     parser = sub.add_parser("rotate-lead", help="manage rotation checkpoints for a Codex or Antigravity Lead in T3")
     parser.add_argument("--repo", required=True)
     actions = parser.add_subparsers(dest="action", required=True)

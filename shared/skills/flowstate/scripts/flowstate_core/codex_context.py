@@ -27,10 +27,18 @@ SNAPSHOT_QUERY = """
 SELECT p.provider, p.payload_json, turn.payload_json, turn.started_at,
        json_extract(p.payload_json,'$.nativeThreadRef.nativeId')
 """ + ACTIVE_RUN
-SESSION_QUERY = """
+# The MCP caller in a message ID is not a thread identity. Match the originating
+# message on the run and both ends of the send (T3 projection checked 2026-12-26).
+SELF_SEND = """
+EXISTS (SELECT 1 FROM orchestration_v2_projection_messages m
+        WHERE m.thread_id=r.thread_id AND m.run_id=r.run_id
+          AND m.message_id=json_extract(r.payload_json,'$.userMessageId')
+          AND json_extract(m.payload_json,'$.senderThreadId')=r.thread_id)
+"""
+SESSION_QUERY = f"""
 SELECT json_extract(p.payload_json,'$.nativeThreadRef.nativeId'),
        json_extract(r.payload_json,'$.userMessageId'),
-       json_type(r.payload_json,'$.freshContext')
+       json_type(r.payload_json,'$.freshContext')='true' AND {SELF_SEND}, p.provider
 """ + ACTIVE_RUN
 PROVIDER_QUERY = "SELECT p.provider " + ACTIVE_RUN
 
@@ -120,10 +128,10 @@ def projection_path():
     return (Path(home) if home else Path.home() / ".t3") / "userdata" / "statev2.sqlite"
 
 
-def current_row(db, thread, query):
+def current_row(db, thread, query, *parameters):
     try:
         with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as conn:
-            rows = conn.execute(query, (thread,)).fetchall()
+            rows = conn.execute(query, (thread, *parameters)).fetchall()
         return rows[0] if len(rows) == 1 else None
     except (OSError, sqlite3.Error):
         return None
@@ -159,9 +167,27 @@ def sample(db, thread, now):
     return None, None
 
 
-def session(db, thread):
-    """Return the active native session and the originating fresh-context message, if any."""
-    native, message, fresh = current_row(db, thread, SESSION_QUERY) or (None, None, None)
-    if not isinstance(native, str) or not native:
+def session(db, thread, provider=None):
+    """Return the active native session and its verified fresh-context self-send, if any."""
+    snapshot = current_row(db, thread, SESSION_QUERY)
+    if not snapshot:
         return None, None
-    return native, message if fresh == "true" and isinstance(message, str) else None
+    native, message, fresh, host = snapshot
+    if not isinstance(native, str) or not native or (provider and host != provider):
+        return None, None
+    return native, message if fresh and isinstance(message, str) else None
+
+
+def refresh_sent(db, thread, request_id, *, ended_only=False):
+    """Return whether the checkpoint's self-send exists, or None if the projection is unreadable."""
+    suffix = f":thread-send:{request_id}"
+    ended = "AND r.status IN ('completed','failed','interrupted','cancelled','rolled_back')" if ended_only else ""
+    query = f"""
+    SELECT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
+     WHERE r.thread_id=? {ended}
+       AND json_type(r.payload_json,'$.freshContext')='true'
+       AND substr(json_extract(r.payload_json,'$.userMessageId'),-length(?))=?
+       AND {SELF_SEND})
+    """
+    row = current_row(db, thread, query, suffix, suffix)
+    return bool(row[0]) if row is not None else None

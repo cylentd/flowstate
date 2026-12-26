@@ -32,7 +32,14 @@ CREATE TABLE orchestration_v2_projection_provider_turns(thread_id, provider_thre
                                                        status, started_at, payload_json);
 CREATE TABLE orchestration_v2_projection_run_attempts(attempt_id, run_id, thread_id, provider_thread_id);
 CREATE TABLE orchestration_v2_projection_runs(run_id, thread_id, provider_thread_id, status, payload_json);
+CREATE TABLE orchestration_v2_projection_messages(message_id, thread_id, run_id, payload_json);
 """
+
+
+def insert_projection(conn, table, *values):
+    fields = ",".join("?" for _ in values)
+    row = tuple(json.dumps(v) if isinstance(v, dict) else v for v in values)
+    conn.execute(f"INSERT INTO orchestration_v2_projection_{table} VALUES ({fields})", row)
 
 
 def write_projection(path, *, thread="lead-ag", provider="antigravity", native_id=NATIVE_OLD, strength="strong",
@@ -42,16 +49,16 @@ def write_projection(path, *, thread="lead-ag", provider="antigravity", native_i
     path.unlink(missing_ok=True)
     ref = {"driver": provider, "strength": strength, **({"nativeId": native_id} if native_id is not None else {})}
     usage = {"contextUsage": DEFAULT_USAGE if context_usage is None else context_usage} if include_context_usage else {}
-    prov = json.dumps({"nativeThreadRef": ref, "updatedAt": updated_at, **usage})
-    turn = json.dumps({"status": "running", "startedAt": started_at})
-    run = json.dumps({"userMessageId": user_message_id, "freshContext": fresh_context})
     with sqlite3.connect(path) as conn:
         conn.executescript(SCHEMA)
-        conn.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'pt-1')", (thread,))
-        conn.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pt-1', ?, ?, 'active', ?)", (thread, provider, prov))
-        conn.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, 'pt-1', 'att-1', 'running', ?, ?)", (thread, started_at, turn))
-        conn.execute("INSERT INTO orchestration_v2_projection_run_attempts VALUES ('att-1', 'run-1', ?, 'pt-1')", (thread,))
-        conn.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('run-1', ?, 'pt-1', 'running', ?)", (thread, run))
+        insert_projection(conn, "threads", thread, "pt-1")
+        insert_projection(conn, "provider_threads", "pt-1", thread, provider, "active", dict(nativeThreadRef=ref, updatedAt=updated_at, **usage))
+        turn = {"status": "running", "startedAt": started_at}
+        insert_projection(conn, "provider_turns", thread, "pt-1", "att-1", "running", started_at, turn)
+        insert_projection(conn, "run_attempts", "att-1", "run-1", thread, "pt-1")
+        run = {"userMessageId": user_message_id, "freshContext": fresh_context}
+        insert_projection(conn, "runs", "run-1", thread, "pt-1", "running", run)
+        insert_projection(conn, "messages", user_message_id, thread, "run-1", {"senderThreadId": thread})
     return path
 
 

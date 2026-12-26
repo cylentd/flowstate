@@ -277,7 +277,16 @@ def test_below_threshold_allows_legacy_wake_without_task_id(ledger, monkeypatch,
     assert saved == []
 
 
-def test_threshold_at_attempt_start_persists_replayable_checkpoint(ledger, monkeypatch, tmp_path):
+@pytest.fixture
+def unsent_refresh(projection, monkeypatch):
+    with sqlite3.connect(projection) as conn:
+        conn.execute("ALTER TABLE orchestration_v2_projection_runs ADD COLUMN payload_json")
+        conn.execute("CREATE TABLE orchestration_v2_projection_messages(message_id, thread_id, run_id, payload_json)")
+    conn.close()
+    monkeypatch.setattr(codex_context, "projection_path", lambda: projection)
+
+
+def test_threshold_at_attempt_start_persists_replayable_checkpoint(ledger, monkeypatch, tmp_path, unsent_refresh):
     monkeypatch.setenv("FLOWSTATE_DIR", str(tmp_path))
     monkeypatch.setattr(codex_context, "sample", lambda *_: (195_000, "old-native"))
     saved = []
@@ -355,7 +364,7 @@ def in_place_plan(ledger):
     return lead_rotation.prepare(ledger, SCOPE, OLD, NOW, 195_000, lambda _: "wake-1", native_id="old-native")
 
 
-def test_in_place_plan_reuses_request_and_blocks_dispatch(ledger, in_place_plan):
+def test_in_place_plan_reuses_request_and_blocks_dispatch(ledger, in_place_plan, unsent_refresh):
     replay = lead_rotation.prepare(ledger, SCOPE, OLD, NOW, None, lambda _: None)
     assert replay == in_place_plan
     assert in_place_plan["send_request_id"] == f"rotation-refresh-{in_place_plan['id']}"
@@ -444,6 +453,9 @@ def test_eleventh_rotation_uses_existing_new_thread_flow(ledger):
 @pytest.mark.parametrize(("fresh", "message"), [(True, "message-1"), (False, None)])
 def test_projection_links_native_id_to_the_active_fresh_request(projection, fresh, message):
     with sqlite3.connect(projection) as conn:
+        conn.execute("CREATE TABLE orchestration_v2_projection_messages(message_id, thread_id, run_id, payload_json)")
+        conn.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('message-1','old','run',?)",
+                     (json.dumps({"senderThreadId": "old"}),))
         conn.execute("ALTER TABLE orchestration_v2_projection_runs ADD COLUMN payload_json")
         conn.execute("UPDATE orchestration_v2_projection_runs SET payload_json = ?",
                      (json.dumps(dict(userMessageId="message-1", freshContext=fresh)),))
@@ -489,7 +501,7 @@ def test_retired_wake_queues_first_late_completion_without_taking_lease(prepared
     assert [event["task"] for event in item["inbox"]] == ["late-child"]
 
 
-def test_resume_message_stands_alone_for_a_session_with_no_memory(cli, tmp_path, monkeypatch):
+def test_resume_message_stands_alone_for_a_session_with_no_memory(cli, tmp_path, monkeypatch, unsent_refresh):
     message = cli("old", "prepare")["message"]
     command, = [line for line in message.splitlines() if " restore-in-place " in line]
     program, script, *args = shlex.split(command)

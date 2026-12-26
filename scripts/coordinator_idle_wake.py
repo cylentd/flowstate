@@ -16,9 +16,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 LEDGER_SCRIPTS = Path("skills/flowstate/scripts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shared" / LEDGER_SCRIPTS))
-from coordinator_idle_wake_plan import (ARRIVED, RESEND, UNREADABLE, WOKEN_SUFFIX, keep_woken,  # noqa: E402
-                                        load_woken, pending_claim, plan_wakes, recheck, send_hold,
-                                        wake_lock, wake_message)
+from coordinator_idle_wake_plan import (ARRIVED, MAX_SENDS, RESEND, UNREADABLE, WOKEN_SUFFIX,  # noqa: E402
+                                        checkpoint_id, keep_woken, load_woken, pending_claim, plan_wakes,
+                                        recheck, send_count, send_hold, wake_lock, wake_message)
 from flowstate_core.constants import EXIT_IDLE_WITH_WORK  # noqa: E402
 from flowstate_core.coordinator_handoffs import read_thread, send_handoff  # noqa: E402
 from flowstate_core.idle_check import actionable_rows  # noqa: E402
@@ -38,6 +38,8 @@ ROW_FIELDS = {
     "delivered": {"attempt": (str,), "id": (str, int), "stage": (str,), "minutes": (int,)},
     "unsettled": {"successor": (str,), "minutes": (int,), "call": (str,)},
     "rotation": {"id": (str,), "minutes": (int,)},
+    "rotation-progress": {"id": (str,), "minutes": (int,), "phase": (str,)},
+    "orchestrator-rotation": {"id": (str,), "minutes": (int,)},
     "stuck": {"thread": (str,), "minutes": (int,), "source": (str,), "ask": (str,)},
 }
 ITEM_FIELDS = {"id": (int,), "priority": (int,), "title": (str,)}
@@ -230,7 +232,7 @@ def send_wake(thread_id, text):
     try:
         return send_handoff(thread_id, text)
     except Fail as error:  # Raised while looking up the T3 CLI, so nothing was sent.
-        return "pending", str(error)
+        return "unavailable", str(error)
 
 
 def ledger_snapshot(now):
@@ -260,7 +262,11 @@ def settle_claims(woken, role, recipient, group, stamp):
     due, notes, failed = {}, [], 0
     for key, items in group.items():
         outcome = recheck(woken[key], key, recipient, read_recipient) if key in woken else RESEND
-        if outcome == RESEND:
+        if outcome == RESEND and send_count(woken.get(key), recipient) >= MAX_SENDS:
+            failed = 1
+            checkpoint = checkpoint_id(items) or key
+            notes.append(f"{stamp} wake-exhausted: {role} {recipient}: {checkpoint}")
+        elif outcome == RESEND:
             due[key] = items
         elif outcome == ARRIVED:
             woken[key] = stamp
@@ -271,8 +277,9 @@ def settle_claims(woken, role, recipient, group, stamp):
 
 
 def send_claimed(state, woken, role, recipient, due, stamp):
-    """Save a pending claim, send, then confirm it. Drop it only when nothing was sent."""
-    woken.update(dict.fromkeys(due, pending_claim(recipient, stamp)))
+    """Persist the attempt before sending. A CLI lookup failure uses no send budget."""
+    previous = {key: woken.get(key) for key in due}
+    woken.update({key: pending_claim(recipient, stamp, previous[key], items) for key, items in due.items()})
     save_woken(state, woken)
     status, detail = send_wake(recipient.removeprefix("t3:"), wake_message(role, due))
     if status == "sent":
@@ -280,11 +287,14 @@ def send_claimed(state, woken, role, recipient, due, stamp):
         save_woken(state, woken)
         rows = sum(len(items) for items in due.values())
         return status, f"{stamp} {WAKE_LABEL}: {role} {recipient} rows={rows}"
-    if status == "pending":
+    if status in {"pending", "unavailable"}:
         for key in due:
-            del woken[key]
+            if status == "unavailable" and previous[key]:
+                woken[key] = previous[key]
+            elif status == "unavailable" or "sends" not in woken[key]:
+                del woken[key]
         save_woken(state, woken)
-    label = "wake-failed" if status == "pending" else "wake-uncertain"
+    label = "wake-uncertain" if status == "uncertain" else "wake-failed"
     return status, f"{stamp} {label}: {role} {recipient}: {detail}"
 
 
