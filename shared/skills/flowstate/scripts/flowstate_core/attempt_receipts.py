@@ -93,6 +93,25 @@ def snapshot(checkout, scope):
                 tree=git_metadata.canonical(git('--show-toplevel')), revision=git('HEAD'), scope=scope)
 
 
+def refuse_stale_parent(checkout, revision, base_ref=None):
+    """An isolated worker starts at its parent's commit, so a parent behind the dispatch base gets no receipt
+    (t3-workers.md step 1). The base is the one preflight resolves, including a pinned --base-ref. A checkout with
+    commits of its own stays with the dispatch preflight."""
+    import preflight  # scripts/ is on the path in the CLI, which is the only caller of start()
+
+    check, base, sha = preflight.resolve_dispatch_base(Path(checkout), base_ref=base_ref)
+    if base_ref and sha is None:
+        raise Fail(check.detail, 2)
+    if sha is None or sha == revision:
+        return
+    behind = subprocess.run(['git', '-C', checkout, 'merge-base', '--is-ancestor', revision, sha],
+                            capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if behind.returncode == 0:
+        raise Fail(f'stale parent checkout: HEAD {revision[:12]} is behind {base} ({sha[:12]}), and the worker '
+                   f'would start there. Run `git merge --ff-only {base}` in that checkout, dispatch from one '
+                   f'already at {base}, or pass --base-ref to pin an older commit on purpose.', 2)
+
+
 def public(row):
     """A receipt as commands print it. The stored row keeps the checkout baseline."""
     return {key: value for key, value in row.items() if key != BASELINE_FIELD}
@@ -160,6 +179,8 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
             raise Fail(f'logical attempt already open: {attempt}; verify and close before retry', 2)
     from . import worker_fleet  # worker_fleet imports this module
     worker_fleet.require_slot(rows, remote_env)
+    if row['isolated']:
+        refuse_stale_parent(args.checkout, row['expected']['revision'], args.base_ref)
     brief = brief_lint.require(args.brief, args.attempt, rows, kind, row['expected']['revision'],
                                date.fromisoformat(row['started'][:len('YYYY-MM-DD')]))
     named = owner_named.record(rows, row, args.builder_attempt, brief, route)
@@ -461,6 +482,7 @@ def register(sub, locked, load, save):
                 parser.add_argument('--' + field, required=True)
             parser.add_argument('--kind', choices=KINDS)
             parser.add_argument('--isolated', action='store_true')
+            parser.add_argument('--base-ref', help='dispatch base for an isolated start, as given to preflight')
             parser.add_argument('--remote-environment', help='issue a remote assignment in the same atomic write')
             parser.add_argument('--brief')
             parser.add_argument('--builder-attempt', help='verified work author attempt for a reserve review or validation')
