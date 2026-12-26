@@ -1,0 +1,169 @@
+/* The Timetable (#2333): a train graph. Time runs across, bands run down, the words sit at the right.
+   This sheet and timetable-phone.css are on only while the Timetable shows; the Questions sheets are off then. */
+:root {
+  color-scheme: dark;
+  --ground: #2a1c35; --band: #34243f; --panel: #3b2948; --line: #5b4769; --ink: #f6eefa; --soft: #c5b3d0;
+  --owner: #ffd84d; --on-owner: #2a1c35; --stuck: #ff8f5c; --moving: #86f2d6; --focus: #ffffff; --scrim: rgb(20 10 28 / 55%);
+  --sans: Bahnschrift, "DIN Alternate", "Avenir Next", "Segoe UI", sans-serif;
+  --title: 600 clamp(24px, 2.5vw, 36px)/1.08 var(--sans);
+  --small: 13px; --body: 15px; --strong: 16px;
+  --gap: 16px; --edge: clamp(16px, 2.6vw, 40px); --round: 10px; --corner: 6px; --hit: 44px;
+  --names: 136px; --ends: 460px; --axis: 24px; --row: var(--hit); /* timetable-chart.js reads --names and --ends, so both stay px */
+  --ease: cubic-bezier(.22, .8, .24, 1); --hot: 3s; /* --hot matches HOT in timetable-handoff.js */
+}
+/* One colour per state, shared by lines, marks, rows and the key. */
+.owner { --c: var(--owner) }
+.stuck { --c: var(--stuck) }
+.queued { --c: var(--soft) }
+.progress, .worker, .landed, .moving { --c: var(--moving) }
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html { background: var(--ground) }
+body {
+  margin: 0; background: var(--ground); color: var(--ink); font: 400 var(--body)/1.4 var(--sans);
+  font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%;
+}
+body > :not(#timetable) { display: none }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation }
+h1, h2, p, ul { margin: 0; padding: 0 }
+ul { list-style: none }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
+
+.head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px var(--gap);
+  padding: 12px var(--edge) 8px;
+}
+.mark { display: flex; align-items: center; gap: 22px; font-weight: 650; font-size: 18px }
+.mark i {
+  width: 5px; height: 12px; margin-top: 8px; border-radius: 4px; background: currentColor;
+  transform: skew(-16deg); box-shadow: 6px -4px currentColor, 12px -8px currentColor;
+}
+.head nav { display: flex; gap: 3px; padding: 3px; border-radius: 30px; background: var(--band) }
+.head nav button { min-height: var(--hit); padding: 0 18px; border: 0; border-radius: 26px; background: none; color: var(--soft) }
+.head nav button:hover { color: var(--ink) }
+.head nav [aria-current] { background: var(--line); color: var(--ink); font-weight: 600 }
+.tools { display: flex; gap: 8px; justify-self: end }
+.tools button, .sheet footer button {
+  min-height: var(--hit); padding: 0 14px; border: 1px solid var(--line); border-radius: var(--round); background: var(--panel);
+}
+.tools button:hover, .sheet footer button:hover { border-color: currentColor }
+.status { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--gap) }
+.status h1 { font: var(--title); letter-spacing: -.01em; text-wrap: balance }
+.status h1 span { color: var(--c) }
+.facts { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 4px; font-size: var(--small); color: var(--soft) }
+.alert { color: var(--stuck); font-weight: 600 }
+.decisions { display: flex; gap: 10px }
+.decision {
+  display: block; width: 236px; min-height: 56px; padding: 7px 14px; border: 2px solid var(--owner);
+  border-radius: var(--round); background: var(--panel); color: inherit; text-decoration: none;
+}
+.decision:hover { background: var(--owner); color: var(--on-owner) }
+.decision b { display: block; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.decision small { font-size: var(--small) }
+.said {
+  position: absolute; z-index: 5; top: 66px; right: var(--edge); max-width: 420px; padding: 10px 14px;
+  border-radius: var(--round); background: var(--ink); color: var(--ground);
+}
+.said:empty { display: none }
+
+.key { display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 0 var(--edge) 6px; font-size: var(--small); color: var(--soft) }
+.key li { display: flex; align-items: center; gap: 8px }
+.key svg { flex: none; overflow: visible }
+/* Named only while a handoff falls or its row is lit. It keeps its space, so the board does not shift under the drop. */
+#timetable:not(:has(.drop, .row.hot)) .key .handoff { visibility: hidden }
+.note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 4px var(--edge) 20px; font-size: var(--small); color: var(--soft) }
+.note button { min-height: var(--hit); padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px }
+.note button:hover { color: var(--ink) }
+
+.board { position: relative; margin: 0 var(--edge); padding-top: var(--axis) }
+#chart { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.band { position: relative; min-height: 46px; margin-bottom: 4px; padding: 6px 0; border-radius: var(--corner); background: var(--band) }
+.band-name { position: absolute; left: 12px; top: 18px; font: 600 var(--strong)/1.2 var(--sans) }
+.band-name small { display: block; font-weight: 400; font-size: var(--small); color: var(--soft) }
+.band.folded { display: grid; align-content: center }
+.folded .lanes { margin-top: calc(-1 * var(--row)) }
+.rows { display: grid; justify-items: end; padding-right: 8px }
+.row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 48px; gap: 0 12px; align-items: center;
+  width: calc(var(--ends) - 24px); height: var(--row); padding: 0 8px; border: 0; border-radius: 5px; background: none; text-align: left;
+}
+.row:is(:hover, :focus-visible):not(:disabled, .hot) { background: var(--line) }
+.row b, .row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.row b { font-weight: 600 }
+.row small { max-width: 180px; font-size: var(--small); color: var(--soft) }
+.row time { text-align: right; font-size: var(--small) }
+.row:is(.owner, .stuck):not(.count, .hot) { color: var(--c) }
+.row:is(.owner, .stuck):not(.count) time { font-weight: 700; font-size: var(--body) }
+.row.more { color: var(--c) }
+.row.more b { text-decoration: underline; text-underline-offset: 3px }
+.row.count:not(.more) b { font-weight: 400 }
+.row.none { color: var(--soft); cursor: default }
+.row.hot, .row.hot small { background: var(--c); color: var(--ground) }
+
+.hour { stroke: var(--line); stroke-dasharray: 1 5 }
+.hour-text { fill: var(--soft); font: 12px var(--sans); text-anchor: middle }
+.hour-text.now { fill: var(--ink); font-weight: 600 }
+.playhead { stroke: var(--soft) }
+.run { stroke: var(--moving); stroke-width: 3; opacity: .42 }
+.run.live { opacity: 1 }
+.hold { fill: none; stroke: var(--c); stroke-width: 2 }
+.hold.owner { stroke-width: 6; stroke-linecap: round }
+.hold.stuck { stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1 10 }
+.end { fill: var(--c) }
+.dot { fill: var(--c); opacity: .6 }
+.trail { display: none; fill: none; stroke: var(--c); stroke-width: 2.5 }
+.trail.lit { display: inline }
+.trail circle { fill: var(--band) }
+.ping { fill: none; stroke: var(--c); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center }
+
+/* A handoff: a drop with a tail, on the now line only. */
+.drop { position: absolute; z-index: 2; top: -6px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--c) }
+.drop::before {
+  content: ""; position: absolute; left: 4px; bottom: 6px; width: 4px; height: 64px;
+  background: linear-gradient(transparent, var(--c));
+}
+.drop.up::before { bottom: auto; top: 6px; transform: scaleY(-1) }
+
+.sheet {
+  width: min(420px, 100vw); height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0;
+  background: var(--panel); color: var(--ink);
+}
+.sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
+.sheet::backdrop { background: var(--scrim) }
+.sheet header { padding: 26px 26px 14px }
+.sheet h2 { font: 650 24px/1.2 var(--sans); text-wrap: balance; overflow-wrap: anywhere }
+.sheet header p { color: var(--soft) }
+.sheet .sheet-state { color: var(--c); font-weight: 650 }
+.scroll { overflow: auto; overscroll-behavior: contain; margin: 0 26px; border-top: 1px solid var(--line) }
+.scroll.more { mask-image: linear-gradient(#000 calc(100% - 56px), transparent) }
+.sheet footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 26px 22px; border-top: 1px solid var(--line) }
+.sheet footer p { flex: 1 0 100%; font-size: var(--small) }
+.sheet footer p:empty { display: none }
+.sheet footer .primary { border-color: var(--owner); background: var(--owner); color: var(--on-owner); font-weight: 600 }
+.sheet li { border-bottom: 1px solid var(--line) }
+.times li { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; gap: 10px; padding: 9px 0 }
+.sheet li b { font-weight: 600 }
+.times span { color: var(--soft) }
+.sheet time { text-align: right }
+.inside button {
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 0 10px; align-items: center; width: 100%; min-height: 54px;
+  padding: 6px; border: 0; background: none; text-align: left;
+}
+.inside button:hover { background: var(--line) }
+.inside small { grid-row: 2; font-size: var(--small); color: var(--soft) }
+.inside time { grid-area: 1 / 2 / 3 }
+
+@media (max-width: 1240px) {
+  :root { --ends: 420px }
+  .decision { width: 190px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .row { transition: background-color .4s, color .4s }
+  .opening #chart { animation: draw 1.3s var(--ease) }
+  .ping { animation: ping 2.2s infinite }
+  .sheet[open] { animation: slide .28s var(--ease) }
+  @keyframes draw { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0) } }
+  @keyframes ping { from { transform: scale(1); opacity: 1 } to { transform: scale(3); opacity: 0 } }
+  @keyframes slide { from { transform: translate(var(--from-x, 40px), var(--from-y, 0)); opacity: 0 } }
+}

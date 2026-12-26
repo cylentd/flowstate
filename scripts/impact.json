@@ -135,6 +135,7 @@
                              "scripts/devserver.ps1", "scripts/devserver.py", "scripts/devserver.seed.json",
                              "scripts/looks_browser_fixture.py", "scripts/looks_dashboard.py",
                              "scripts/looks_status.py", "scripts/looks_text.py",
+                             "scripts/test_looks_timetable_feeds.py", "scripts/test_looks_timetable.py",
                              "scripts/test_devserver.py", "scripts/test_looks_browser_containment.py",
                              "scripts/test_looks_dashboard.py", "scripts/test_looks_decision.py",
                              "scripts/test_looks_labels.py", "scripts/test_looks_points.py",

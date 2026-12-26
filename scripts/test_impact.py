@@ -740,7 +740,7 @@ def test_other_full_suite_fallbacks_record_reason_and_paths(paths, cfg, expected
 
 @pytest.mark.parametrize("path", [
     "scripts/flowstate_page/index.html",
-    "scripts/flowstate_page/looks-dash.js",
+    "scripts/flowstate_page/timetable.js",
     "scripts/looks_dashboard.py",
     "scripts/looks_status.py",
     "scripts/looks_text.py",
