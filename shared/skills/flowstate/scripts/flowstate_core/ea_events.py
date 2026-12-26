@@ -13,7 +13,7 @@ from .authority import (
 from .challenges import OPEN, one_line
 from .conductor_registry import Fail
 from .constants import EA_INBOX_ROWS, EXIT_INVALID_ITEM
-from .coordinator_handoffs import ID_CHARS, claim, send_handoff
+from .coordinator_handoffs import ID_CHARS, claim, send_automated as send_handoff
 from .executive import live_ea
 from .ledger_brief import one_line as normalize_text
 from .ledger_brief import open_questions

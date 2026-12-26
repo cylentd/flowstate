@@ -21,8 +21,15 @@ WAKE_PREFIX = "https://relay.t3.codes/"
 LOOKS_HEADERS = {"X-Looks": "1", "Content-Type": "application/json"}
 
 
+@pytest.fixture
+def clear_recipient(home, monkeypatch):
+    looks_api.ledger()
+    from flowstate_core import coordinator_handoffs
+    monkeypatch.setattr(coordinator_handoffs, "read_thread", lambda thread, count: (False, False, []))
+
+
 @pytest.fixture()
-def wakes(home, monkeypatch):
+def wakes(home, monkeypatch, clear_recipient):
     """Records every wake POST instead of sending it; set wakes.status or wakes.error to vary it."""
     class Wakes(list):
         status, error = 200, None

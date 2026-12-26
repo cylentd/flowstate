@@ -6,7 +6,7 @@ import sys
 from .aliases import canon
 from .conductor_registry import (
     Fail, coordinator_for, is_coordinator, launch_coordinator, lead_for, one_thread_token, with_fix)
-from .coordinator_handoffs import claim, message, remember, send_handoff
+from .coordinator_handoffs import DELIVERY_HOLDS, UNREADABLE, claim, message, remember, send_automated as send_handoff
 
 UNDELIVERED = ("pending", "uncertain")  # statuses where the Coordinator has not confirmed receipt
 REPORT_CHARS = 1000  # a short checkpoint, with longer evidence linked from the item
@@ -20,6 +20,11 @@ def note_fallback(row, launcher):
 
 
 def fallback_line(item, handoff, row):
+    if row.get("detail") in DELIVERY_HOLDS:
+        guidance = ("Check that the T3 CLI runs and can read the recipient with thread show."
+                    if row["detail"] == UNREADABLE else "Wait for the user to respond.")
+        return (f"DELIVERY PENDING for #{item} [{handoff}]: recipient {row['detail']}. {guidance} "
+                "Retry the same handoff ID only after confirming the thread is clear.")
     thread = row.get("fallback_thread")
     if not thread:
         return (f"DELIVERY PENDING for #{item} [{handoff}]: no launch Orchestrator thread is recorded for this "

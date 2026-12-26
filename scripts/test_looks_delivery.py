@@ -11,6 +11,7 @@ import pytest
 
 from test_looks_wake import WAKE_PREFIX, batch, home, looks_api, put_with_live_leads, wake_file, wakes  # noqa: F401
 from test_looks_api import item, put
+from test_looks_wake import clear_recipient  # noqa: F401
 import looks_delivery
 
 ORC = "t3:orc"
@@ -18,12 +19,31 @@ ORC_KEY = "orchestrator-orc"
 
 
 @pytest.fixture(autouse=True)
-def no_cli(monkeypatch, tmp_path):
+def no_cli(monkeypatch, tmp_path, clear_recipient):
     """A server process outside T3: no CLI variable, and no real launcher or config to discover."""
     monkeypatch.delenv("T3CODE_CLI_PATH", raising=False)
     monkeypatch.delenv("T3CODE_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+
+@pytest.mark.parametrize("view", [None, (True, True, [])])
+@pytest.mark.parametrize("relay", [True, False])
+def test_held_leg_waits_for_clear_retry(home, monkeypatch, view, relay):
+    from flowstate_core import coordinator_handoffs
+
+    put_with_live_leads(home, [item(1)])
+    sent = launcher(home)
+    posts = []
+    if relay:
+        wake_file(home, "demo-app", WAKE_PREFIX + "tok")
+    monkeypatch.setattr(looks_api, "wake_post", lambda url, payload: posts.append(url) or 200)
+    monkeypatch.setattr(coordinator_handoffs, "read_thread", lambda thread, count: view)
+    assert batch((1, "yes"))["woken"] == []
+    assert problems() and not posts and not sent.exists()
+    view = (False, False, [])
+    assert looks_delivery.retry(later()) == ["demo-app"]
+    assert problems() == []
 
 
 def launcher(home, exit_code=0):

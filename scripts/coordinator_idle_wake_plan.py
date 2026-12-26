@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from flowstate_core import codex_context
+from flowstate_core.coordinator_handoffs import UNREADABLE, send_hold as thread_hold
 from flowstate_core.conductor_registry import bound_coordinator, is_stale, lead_number, t3_tokens
 from flowstate_core.idle_check import format_row
 from flowstate_core.lead_rotation import refresh_request_id
@@ -21,8 +22,7 @@ WOKEN_SUFFIX = ".woken.json"
 # `thread send` takes no request id, so the message carries one and a retry looks for it first.
 DELIVERY_PREFIX = "flowstate-wake-"
 DELIVERY_ID_CHARS = 16  # 64 bits of the claim key, far past any collision among one ledger's stalls.
-ARRIVED, BUSY, UNREADABLE, RESEND = "arrived", "mid-run", "unreadable", "resend"
-WAITING = "waiting for user input"
+ARRIVED, BUSY, RESEND = "arrived", "mid-run", "resend"
 
 
 def delivery_id(key):
@@ -125,11 +125,7 @@ def recheck(claim, key, recipient, read):
 
 
 def send_hold(recipient, read):
-    """Why nothing may be sent to `recipient` now, or None. A send to a waiting thread answers its question."""
-    view = read(recipient.removeprefix("t3:"))
-    if view is None:
-        return UNREADABLE
-    return WAITING if view[1] else None
+    return thread_hold(recipient.removeprefix("t3:"), read)
 
 
 def lead_rotation_key(data, scope):
