@@ -18,7 +18,7 @@ from platform_ci import evidence, smoke
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND_TIMEOUT = 60
-FULL_TIMEOUT = 2400  # Hosted Windows and macOS runs still had suites left at 1200 s (2026-12-25).
+FULL_TIMEOUT = 5400  # Hosted Windows had suites left at 2400 s (2026-12-25).
 OS_ENV = (
     "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMFILES(X86)",
     "PROGRAMW6432", "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "USER", "USERNAME",
