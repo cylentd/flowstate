@@ -12,12 +12,18 @@
     for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
     return n;
   }
+  // The one rounding rule for an age, shared with the Timetable so one question reads alike in both: null under an
+  // hour, then the nearest hour, then from a day the nearest day. The tenth is AGE_DIGITS in looks_api.py, taken
+  // with toFixed because Math.round(1.45 * 10) goes up where the server's round(1.45, 1) goes down.
+  function ageParts(hours) {
+    const h = Number((Number(hours) || 0).toFixed(1));
+    if (h < 1) return null;
+    return h < 24 ? [Math.round(h), "h"] : [Math.round(h / 24), "d"];
+  }
+  const UNITS = { h: "hour", d: "day" };
   function age(hours) {
-    const h = Number(hours) || 0;
-    if (h < 1) return "just now";
-    if (h < 24) return Math.round(h) + (Math.round(h) === 1 ? " hour" : " hours");
-    const d = Math.round(h / 24);
-    return d + (d === 1 ? " day" : " days");
+    const whole = ageParts(hours);
+    return whole ? whole[0] + " " + UNITS[whole[1]] + (whole[0] === 1 ? "" : "s") : "just now";
   }
   function clock(iso) {
     const d = new Date(iso);
@@ -125,6 +131,6 @@
       el("span", { class: "point-text" }, shortText(p.text, links)))));
   }
 
-  window.Looks = { el, age, clock, safeUrl, linksOf, shortLabel, shortText, parseHash, buildHash, idTag, sentRows, optBody, staleFlag,
+  window.Looks = { el, age, ageParts, clock, safeUrl, linksOf, shortLabel, shortText, parseHash, buildHash, idTag, sentRows, optBody, staleFlag,
     playUrl, playLink, pointList };
 })();

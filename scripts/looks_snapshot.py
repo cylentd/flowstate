@@ -1,6 +1,7 @@
-"""GET /__looks/snapshot and /__looks/live: the dashboard's read-only view of the ledger.
+"""GET /__looks/snapshot and /__looks/live: the Timetable's read-only view of the ledger.
 
-No free-text ledger field leaves (#1721): item numbers, known statuses, known repo names, numbers and dates.
+One free-text ledger field leaves, an item's title, in the snapshot only (Owner, 2026-12-26, #2357), and not when it
+may hold a secret. The rest is item numbers, known statuses, known repo names, numbers and dates (#1721).
 
 looks_api.py imports this on first use. devserver.ps1 copies it next to devserver.py.
 """
@@ -11,18 +12,20 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import looks_api
 import looks_public
 from looks_dashboard import build_dashboard, verified_landing_times
-from looks_status import _t3_thread_map, build_status
+from looks_status import _t3_thread_map, build_status, po_observe
 
 RECENT_FILES = 20            # Codex rollout files read for a quota reading; missing ones stay unknown
 TAIL_BYTES = 512 * 1024      # read only the recent tail of each rollout
 PERCENT = 100
 T3_DB = (".t3", "userdata", "statev2.sqlite")
+DAY_HOURS = 24               # the Timetable's width: finished worker runs older than this are not sent
+QUIET = {"unowned_running": "no-owner", "stale_running": "silent"}  # the observer's alarm for running work, as the page's word
 REVIEW_COUNTS = ("count", "sample_count", "unknown_count")
 
 
@@ -70,8 +73,31 @@ def pending_handoff(item):
     return any(h.get("status") in ("pending", "uncertain") for h in handoffs.values())
 
 
-def project(item, dates, name_of):
-    row = {"id": item["id"], "scope": name_of(item.get("repo")), "state": item["state"], "at": when(item, dates)}
+def title(item):
+    """The title as one line. "" when it is not text or may hold a secret; the page then shows the item number."""
+    value = item.get("title")
+    line = " ".join(value.split()) if isinstance(value, str) else ""
+    return "" if looks_public.holds_secret(line) else line
+
+
+def quiet(item, now, busy):
+    """Why running work counts as stuck, by the observer's own rule, or None. Goals and epics run without updates.
+    `busy`: items whose worker started or reported lately. They are not silent, whatever the item's own row says."""
+    if item["state"] != "running" or item.get("kind") in ("epic", "goal"):
+        return None
+    if item.get("owner") and timestamp(item.get("updated")) is None:
+        return None  # the rule needs a readable update time
+    found = po_observe().running_alarm("", item, False, now.timestamp())
+    word = QUIET.get(found["kind"]) if found else None
+    return None if word == "silent" and item["id"] in busy else word
+
+
+def project(item, dates, name_of, now, busy=frozenset()):
+    row = {"id": item["id"], "title": title(item), "scope": name_of(item.get("repo")), "state": item["state"],
+           "at": when(item, dates), "filed": timestamp(item.get("started"))}
+    reason = quiet(item, now, busy)
+    if reason:
+        row["quiet"] = reason
     if item["state"] == "needs-david" and not item.get("answer"):
         row.update(updated=timestamp(item.get("updated")), asked=timestamp(item.get("asked_at")))
     if item.get("kind") in ("epic", "goal"):
@@ -87,12 +113,26 @@ def project(item, dates, name_of):
 
 
 def worker(attempt, name_of):
-    """An open attempt. `local` only when its tree is a Windows folder that exists on this machine."""
+    """One worker's run. It ends at its report, else when it was closed; None while it works.
+    `local` only when its tree is a Windows folder that exists on this machine."""
     observed = attempt.get("observed") or {}
     scope = observed.get("scope") or (attempt.get("expected") or {}).get("scope") or ""
-    return {"id": attempt["item"], "started": timestamp(attempt.get("started")),
-            "scope": name_of(scope) if scope else None, "local": looks_public.local_checkout(attempt),
-            "delivered": timestamp(attempt.get("delivered"))}
+    delivered = timestamp(attempt.get("delivered"))
+    kind = attempt.get("kind")
+    return {"id": attempt["item"], "stage": kind if kind in looks_public.CANONICAL_STAGES else "",
+            "started": timestamp(attempt.get("started")), "scope": name_of(scope) if scope else None,
+            "local": looks_public.local_checkout(attempt), "delivered": delivered,
+            "ended": delivered or timestamp(attempt.get("closed"))}
+
+
+def shown_run(attempt, since):
+    """Every open attempt on an item, and each closed one with known times that ended inside the drawn day."""
+    if type(attempt.get("item")) is not int:
+        return False
+    if attempt.get("outcome") == "open":
+        return True
+    ended = timestamp(attempt.get("delivered")) or timestamp(attempt.get("closed"))
+    return bool(ended and ended >= since and timestamp(attempt.get("started")))
 
 
 def machines(threads, db, system, name_of):
@@ -162,10 +202,12 @@ def build_snapshot(now=None):
     listed = [i for i in data.get("items") or () if i.get("state") in looks_public.STATES and type(i.get("id")) is int]
     dates = verified_landing_times(listed, timestamp, store_dir=store)
     name_of = looks_public.repo_namer(data)
-    workers = [worker(a, name_of) for a in (data.get("attempts") or {}).values()
-               if a.get("outcome") == "open" and type(a.get("item")) is int]
+    since = (now - timedelta(hours=DAY_HOURS)).timestamp()
+    workers = [worker(a, name_of) for a in (data.get("attempts") or {}).values() if shown_run(a, since)]
+    lately = (now - timedelta(hours=po_observe().STALE_HOURS)).timestamp()
+    busy = {w["id"] for w in workers if max(w["started"] or 0, w["ended"] or 0) >= lately}
     leads = machines(_t3_thread_map(data.get("conductors")), home.joinpath(*T3_DB), platform.system(), name_of)
-    return {"at": int(now.timestamp()), "items": [project(i, dates, name_of) for i in listed],
+    return {"at": int(now.timestamp()), "hours": DAY_HOURS, "items": [project(i, dates, name_of, now, busy) for i in listed],
             "workers": workers, "machines": leads, "quota": quota(home)}
 
 

@@ -1,4 +1,5 @@
-"""No free text from the ledger reaches a dashboard data file (#1721, Owner 2026-12-16).
+"""No free text from the ledger reaches a dashboard data file, except an item's title in the snapshot
+(#1721, Owner 2026-12-16; titles allowed by #2357, Owner 2026-12-26).
 
 Run: python -m pytest scripts/test_looks_no_text.py
 """
@@ -90,19 +91,32 @@ def redirected(home):
 
 
 @pytest.fixture(scope="module")
-def published(redirected):
-    """Every dashboard data file for one poisoned ledger, as one string."""
+def bodies(redirected):
+    """Every dashboard data file for one poisoned ledger, in ROUTES order."""
     sent = []
-    redirected.setattr(looks_api, "send_json", lambda handler, status, body: sent.append(body))
+    redirected.setattr(looks_api, "send_json", lambda handler, status, body: sent.append(json.loads(json.dumps(body))))
     for route in ROUTES:
         looks_api.handle(SimpleNamespace(path=route, headers={"Host": "localhost"}), "GET")
     redirected.undo()
-    return json.dumps(sent).casefold()
+    return sent
+
+
+@pytest.fixture(scope="module")
+def published(bodies):
+    """The data files as one string, without the one field that may hold text: a snapshot item's title."""
+    snapshot, live = bodies
+    untitled = [{field: value for field, value in row.items() if field != "title"} for row in snapshot["items"]]
+    return json.dumps([{**snapshot, "items": untitled}, live]).casefold()
 
 
 @pytest.mark.parametrize("marker", MARKERS)
 def test_no_free_text_field_reaches_a_dashboard_data_file(published, marker):
     assert marker.casefold() not in published
+
+
+def test_a_snapshot_item_carries_its_own_title(bodies, ledger_payload):
+    assert {row["id"]: row["title"] for row in bodies[0]["items"]} == {
+        row["id"]: row["title"] for row in ledger_payload["items"]}
 
 
 def test_a_scope_key_is_published_as_its_repo_folder_name(published):

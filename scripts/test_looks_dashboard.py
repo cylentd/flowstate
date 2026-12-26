@@ -1,4 +1,4 @@
-"""Offline tests for #1308: Project Dashboard, Quota & Burn, and 3-tab Flowstate integration.
+"""Offline tests for #1308: project metrics, Quota & Burn, and a Questions draft across views.
 
 Run: python -m pytest scripts/test_looks_dashboard.py
 """
@@ -239,13 +239,11 @@ def test_AC_1308_2_draft_survives_tab_switch_and_hidden_shortcut_cannot_send(app
     choice = page.get_by_role("button", name="a Monday")
     choice.click()
     expect(choice).to_have_attribute("aria-pressed", "true")
-    page.get_by_role("button", name="Project Dashboard").click()
+    page.get_by_role("button", name="Timetable").click()
     expect(page.locator("#cart")).to_be_hidden()
     page.keyboard.press("Control+Enter")
-    page.get_by_role("link", name="Lead Status").click()
-    page.keyboard.press("Control+Enter")
     assert posted == []
-    page.get_by_role("link", name="Questions").click()
+    page.get_by_role("button", name="Questions").click()
     expect(choice).to_have_attribute("aria-pressed", "true")
 
 

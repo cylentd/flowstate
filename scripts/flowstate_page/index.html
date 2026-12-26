@@ -5,36 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Flowstate</title>
-<link rel="stylesheet" href="looks.css" data-questions>
-<link rel="stylesheet" href="looks-dash.css" media="not all" data-dash>
-<link rel="stylesheet" href="looks-dash-phone.css" media="not all" data-dash>
-<link rel="stylesheet" href="looks-dash-live.css" media="not all" data-dash>
-<link rel="stylesheet" href="looks-shell.css">
-<link rel="stylesheet" href="looks-ribbon.css">
+<link rel="stylesheet" href="looks.css" data-view="questions">
+<link rel="stylesheet" href="looks-shell.css" data-view="questions">
+<link rel="stylesheet" href="timetable.css" media="not all" data-view="timetable">
+<link rel="stylesheet" href="timetable-phone.css" media="not all" data-view="timetable">
 </head>
 <body data-view="questions">
 <svg aria-hidden="true" width="0" height="0" class="symbols" xmlns="http://www.w3.org/2000/svg">
   <symbol id="glyph-questions" viewBox="0 0 24 24"><path d="M7 18l-4 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7ZM9.5 8a2.5 2.5 0 1 1 4 2L12 11v.5M12 14.5h.01"/></symbol>
-  <symbol id="glyph-dashboard" viewBox="0 0 24 24"><path d="M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z"/></symbol>
-  <symbol id="glyph-status" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
-  <symbol id="glyph-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.4 6M20 4v6h-6"/></symbol>
-  <symbol id="glyph-nudge" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4v-3ZM10 20q2 2 4 0"/></symbol>
-  <symbol id="glyph-goal" viewBox="0 0 24 24"><path d="M5 21V4q3-2 7 0t8 0v10q-4 2-8 0t-7 0"/></symbol>
-  <symbol id="glyph-issues" viewBox="0 0 24 24"><path d="M3 4h18l-7 9v6l-4 2v-8L3 4Z"/></symbol>
-  <symbol id="glyph-quota" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 15l5-6M6 13h1m5-6v1"/></symbol>
-  <symbol id="glyph-landed" viewBox="0 0 24 24"><path d="M4 16v4h16v-4M7 9l5 5 5-5M12 14V3"/></symbol>
-  <symbol id="glyph-info" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5M12 7.5h.01"/></symbol>
-  <symbol id="glyph-warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20ZM12 9v5M12 17h.01"/></symbol>
-  <symbol id="glyph-no-owner" viewBox="0 0 24 24"><path d="M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM3 21v-2a7 6 0 0 1 11-5M16 15l6 6m0-6-6 6"/></symbol>
-  <symbol id="glyph-clock" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2"/></symbol>
-  <symbol id="glyph-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
-  <symbol id="glyph-answer" viewBox="0 0 24 24"><path d="M9 5l-6 6 6 6M3 11h11q7 0 7 8"/></symbol>
-  <symbol id="glyph-list" viewBox="0 0 24 24"><path d="M4 6h.01M4 12h.01M4 18h.01M9 6h11M9 12h11M9 18h11"/></symbol>
-  <symbol id="glyph-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
-  <symbol id="glyph-running" viewBox="0 0 24 24"><path d="M6 4v16l14-8Z"/></symbol>
-  <symbol id="glyph-needs-owner" viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 6 0 0 1 11-5M19 6v8m0 4v1"/></symbol>
-  <symbol id="glyph-queued" viewBox="0 0 24 24"><path d="M3 6h18M3 12h14M3 18h10"/></symbol>
-  <symbol id="glyph-blocked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></symbol>
+  <symbol id="glyph-timetable" viewBox="0 0 24 24"><path d="M3 5h6l6 7h6M3 12h4l6 7h8M14 5h7"/></symbol>
 </svg>
 <svg aria-hidden="true" class="currents" viewBox="0 0 1440 960" preserveAspectRatio="none">
   <defs>
@@ -48,8 +27,7 @@
   <div class="mast"><strong><i></i>Flowstate</strong>
   <nav class="views" aria-label="View">
     <button class="chip" id="view-questions" type="button" data-view="questions" aria-pressed="true"><svg class="glyph" aria-hidden="true"><use href="#glyph-questions"/></svg>Questions</button>
-    <button class="chip" id="view-dashboard" type="button" data-view="dashboard" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#glyph-dashboard"/></svg>Project Dashboard</button>
-    <button class="chip" id="view-status" type="button" data-view="status" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#glyph-status"/></svg>Lead Status</button>
+    <button class="chip" id="view-timetable" type="button" data-view="timetable" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#glyph-timetable"/></svg>Timetable</button>
   </nav></div>
   <div class="page"><h1>Questions</h1></div>
   <nav class="tabs" id="tabs" aria-label="Projects" hidden></nav>
@@ -75,10 +53,35 @@
   </aside>
 </main>
 
-<div id="dash" hidden>
-  <div id="app"></div>
-  <dialog id="goal-modal" aria-labelledby="group-title"></dialog>
-  <dialog aria-labelledby="preview"></dialog>
+<div id="timetable" hidden>
+  <header class="head">
+    <p class="mark"><i></i>Flowstate</p>
+    <nav aria-label="View">
+      <button id="nav-questions" type="button">Questions</button>
+      <button id="nav-timetable" type="button" aria-current="page">Timetable</button>
+    </nav>
+    <div class="tools">
+      <button id="ask-ea" type="button">Copy a question for the EA</button>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+    <div class="status">
+      <div>
+        <h1 id="headline">Timetable</h1>
+        <p class="facts"><span class="alert" id="alert" role="alert" hidden></span><span id="updated"></span><span class="quota" id="quota"></span></p>
+      </div>
+      <ul class="decisions" id="decisions" aria-label="Questions that wait on you"></ul>
+    </div>
+  </header>
+  <ul class="key" aria-label="Key">
+    <li><svg width="44" height="14" aria-hidden="true"><path class="hold owner" d="M4,7H36"/><circle class="end owner" cx="36" cy="7" r="6"/></svg>waits on you</li>
+    <li><svg width="44" height="14" aria-hidden="true"><path class="hold stuck" d="M4,7H36"/><rect class="end stuck" x="31" y="1.5" width="11" height="11"/></svg>stuck</li>
+    <li class="wide"><svg width="26" height="14" aria-hidden="true"><path class="run" d="M0,7H26"/></svg>a worker's run</li>
+    <li class="handoff"><svg width="14" height="18" aria-hidden="true"><path class="end moving" opacity=".6" d="M6,0H8L11,12H3Z"/><circle class="end moving" cx="7" cy="12" r="5"/></svg>a handoff</li>
+  </ul>
+  <main class="board" id="board"><div id="bands"></div><svg id="chart" aria-hidden="true"></svg></main>
+  <div class="note"><p>A line starts at your question, or at the item's last update.<span class="wide"> Point at an item for a thin line from its filing (the ring) through its workers.</span></p><button id="aside" type="button" data-key="aside" hidden></button></div>
+  <p class="said" id="said" role="status"></p>
+  <dialog class="sheet" id="sheet" aria-labelledby="sheet-title"></dialog>
 </div>
 
 <div class="cart" id="cart" hidden>
@@ -107,10 +110,14 @@
 <script src="looks-cart.js"></script>
 <script src="looks-viewer.js"></script>
 <script src="looks-notices.js"></script>
-<script src="looks-dash-model.js"></script>
-<script src="looks-dash-views.js"></script>
-<script src="looks-ribbon.js"></script>
-<script src="looks-dash.js"></script>
+<script src="timetable-words.js"></script>
+<script src="timetable-model.js"></script>
+<script src="timetable-rows.js"></script>
+<script src="timetable-chart.js"></script>
+<script src="timetable-handoff.js"></script>
+<script src="timetable-sheet.js"></script>
+<script src="timetable.js"></script>
+<script src="looks-views.js"></script>
 <script src="looks.js"></script>
 </body>
 </html>

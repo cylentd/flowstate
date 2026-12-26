@@ -228,44 +228,10 @@ def test_a_finished_rotation_blocks_nothing(home, rotation):
     assert lead_block(home, rotation) == {"state": "live"}
 
 
-@pytest.fixture()
-def local_tree(tmp_path, monkeypatch):
-    """A Windows-shaped folder that exists, which is what counts as a checkout on this PC."""
-    monkeypatch.chdir(tmp_path)
-    tree = str(tmp_path) if tmp_path.drive else "C:/wt"
-    Path(tree).mkdir(parents=True, exist_ok=True)
-    return tree
-
-
-@pytest.fixture()
-def status_page(page):
-    """Opens Lead Status over the two feeds the server builds from the temp ledger."""
-    page.route(FIXTURE_ORIGIN + "/__looks/snapshot", lambda r: r.fulfill(json=looks_snapshot.build_snapshot(NOW)))
-    page.route(FIXTURE_ORIGIN + "/__looks/live", lambda r: r.fulfill(json=looks_snapshot.build_live(NOW, verdicts=[])))
-    page.clock.set_fixed_time(NOW)
-    return lambda: page.goto(FIXTURE_ORIGIN + "/flowstate/index.html?view=status")
-
-
-@pytest.mark.parametrize("own,number", [({"item": 7}, 7), ({"kind": "review"}, 6)])
-def test_a_delivered_worker_row_borrows_no_other_rows_machine_or_item(home, local_tree, status_page, page,
-                                                                      own, number):
-    from playwright.sync_api import expect
-    twin = {**_OPEN_ATTEMPT, "task": "6", "started": stamp(1)}
-    here = {**twin, "item": 6, "observed": {"scope": "brawl", "tree": local_tree}}
-    put_ledger(home, items=[item(6, "brawl", "running"), item(7, "brawl", "running")],
-               attempts={"here": here, "other": {**twin, "delivered": stamp(0), **own}})
-    status_page()
-    row = page.locator(".worker", has_text="Report delivered")
-    expect(row.locator(".machine-name")).to_have_text("Machine unknown")
-    expect(row.locator("strong")).to_contain_text(f"Item #{number} ")
-    expect(page.locator(".worker", has_text="PC \u00b7 checkout").locator("strong")).to_contain_text("Item #6 ")
-
-
 @pytest.fixture
 def new_status_decision(page, home):  # shape: allow the original Questions load and delayed ledger update
     from playwright.sync_api import expect
     page.route(FIXTURE_ORIGIN + "/__looks/snapshot", lambda r: r.fulfill(json=looks_snapshot.build_snapshot(NOW)))
-    page.route(FIXTURE_ORIGIN + "/__looks/live", lambda r: r.fulfill(json=looks_snapshot.build_live(NOW, verdicts=[])))
     original = item(7, "game", "needs-david", title="Original ask", question="Start now?")
     put(home, [original])
     page.route(FIXTURE_ORIGIN + "/__looks/api", lambda r: r.fulfill(json=looks_api.build_payload(NOW)))
@@ -274,8 +240,8 @@ def new_status_decision(page, home):  # shape: allow the original Questions load
     expect(page.get_by_role("heading", name="Original ask")).to_be_visible()
     put(home, [original, item(48, "game", "needs-david", title="Preview release", question="Ship the preview?",
                               status_summary=dict(question="Ship the preview?"))])
-    page.get_by_role("button", name="Lead Status").click()
-    link = page.locator('[id^="answer-48-"]').first
+    page.get_by_role("button", name="Timetable").click()
+    link = page.get_by_role("link", name="Preview release")
     expect(link).to_be_visible()
     return original, link
 

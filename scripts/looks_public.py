@@ -1,7 +1,8 @@
-"""What a dashboard data file may hold: numbers, dates, known statuses and known repo names (#1721).
+"""What a dashboard data file may hold: item titles, numbers, dates, known statuses and known repo names.
 
-The dashboard shows no free-text ledger field (Owner, 2026-12-16). A ledger value is never copied out:
-it is matched against a set built here, or parsed into a number.
+An item's title is the one free-text ledger field the page shows (Owner, 2026-12-26, #2357; #1721 kept all of
+them out), and a title that may hold a secret is withheld (holds_secret). Any other ledger value is never copied
+out: it is matched against a set built here, or parsed into a number.
 """
 import hashlib
 import json
@@ -25,11 +26,54 @@ CONFIG_FILE = (".flowstate", "config.json")
 MACHINE_KEY = "machine_labels"
 MACHINE_WORDS = ("PC", "Mac", "Linux")
 UNKNOWN_MACHINE = "unknown"
+# Text that may hold a secret. A wrong match costs one title, shown as its item number; a miss publishes the secret.
+PASS_WORD = r"(?:pass(?:phrase|code|word|wd)|pwd|otp)"
+# A word after a password word that shows the title is about passwords: "password reset", not "password swordfish".
+PASS_TOPIC = r"(?:reset|field|manager|page|form|policy|screen|input|prompt|hashing)"
+SECRET_TEXT = re.compile("|".join((
+    # Words whose value can be plain words, so the word alone is enough.
+    rf"\b{PASS_WORD}s?\b(?!\s+{PASS_TOPIC}\b)",
+    # An authorization or cookie header, and a bearer token on its own.
+    r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token|digest|apikey)\s+\S|(?=\S*\d)\S{8})",
+    r"\bbearer\s+(?=[\w.~+/=-]*\d)[\w.~+/=-]{8}",
+    r"\bbearer\s+[\w.~+/=-]{16}",  # without a digit, only a run longer than "authentication" counts
+    r"\b[srp]k_(?:live|test)_\w{8}",
+    r"\bcookie\s*:\s*[\w.-]+=",
+    # Credentials in a URL of any scheme, or written as "user:word@host" without one.
+    r"://(?:[^\s/]*@|[^\s/:]*:\S*@)",
+    r"(?<![\w./-])[\w.-]+:[^\s/:@]+@\w",
+    r"\b(?:seed|recovery|backup) phrase\b",
+    r"\b(?:recovery|backup|door|gate|access|entry|alarm|security|login|verification) codes?\b",
+    r"\bwi-?fi (?:key|code|pin)\b",
+    # Keys by their own shape.
+    r"\bAKIA[0-9A-Z]{12,}", r"\bxox[a-z]-", r"\bsk-\w{4,}", r"\bgh[a-z]_\w{4,}", r"\bgithub_pat_", r"\beyJ[\w-]{8,}",
+    r"-----BEGIN ", r"\b(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{20,}\b",
+    # Places: local paths, agent threads and links, which can carry a token.
+    r"\b[a-z]:[\\/]", r"\\\\\w", r"/(?:users|home)/", r"\bthread:", r"\bhttps?://",
+)), re.IGNORECASE)
+# These words are ordinary in a title ("Token usage by day"), so they count only beside something like a value.
+SECRET_NAME = re.compile(rf"(?:\b|_)(?:pin|token|key|secret|credential|{PASS_WORD})s?(?![^\W_])", re.IGNORECASE)
+SECRET_VALUE = re.compile(r"(?<![#\w])(?=\w*\d)[\w-]{4,}")  # four or more characters with a digit; "#2333" is an item
+# A labelled value. A long name counts even glued to a prefix (PGPASSWORD, apiKey); a short one sits inside too many
+# words ("monkey"), so it has to start one.
+LABEL = rf"(?:(?:{PASS_WORD}|secret|token|credential|(?:api|access|private)[_-]?key)|(?:\b|_)(?:pin|key))s?"
+NAMED_VALUE = re.compile("|".join((
+    # "api_key: x", "DB_PASS: x", '"secretKey": "x"', "MY_TOKEN_PROD is x"; a camelCase tail, so not "Tokenizer:"
+    rf"(?:{LABEL}|_pass)(?:_\w*|(?-i:[A-Z])\w*)?[\"']?\s*(?::|is\b)\s*\S",
+    rf"(?:{LABEL}|_pass)[\w-]*[\"']?\s*=\s*\S",    # an assignment, however the name goes on: "secretKey=x", "DB_PASS=x"
+)), re.IGNORECASE)
 
 
 def fold(name):
     """A folder name as compared everywhere: Unicode NFC, then casefolded, so spelling forms and case never differ."""
     return unicodedata.normalize("NFC", name).casefold()
+
+
+def holds_secret(text):
+    """Whether free text may hold a secret and so must not be published. It goes by known words and shapes: a secret
+    written with neither, such as a bare name, is not recognised."""
+    named = SECRET_NAME.search(text) and SECRET_VALUE.search(text)
+    return bool(SECRET_TEXT.search(text) or NAMED_VALUE.search(text) or named)
 
 
 def identity_hash(folded):
