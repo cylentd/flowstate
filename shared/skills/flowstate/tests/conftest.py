@@ -1,10 +1,22 @@
 """Provide a temporary home, a clean git repo, and a ledger guard for tests and their Python children."""
+import importlib
 import subprocess
 import sys
 
 import pytest
 from _fresh_helpers import FLOWSTATE, REAL_LEDGER, run, sandbox_env
 from _ledger_write_guard import LedgerWriteGuard
+
+
+# Hook tests may already hold the namespace and its submodules. Reload in
+# place so those references survive when the CLI supplies flowstate.main.
+# test_ledger_guard copies this file to a temp folder that has no CLI.
+if (FLOWSTATE / "scripts" / "flowstate.py").is_file():
+    sys.path.insert(0, str(FLOWSTATE / "scripts"))
+    flowstate = importlib.import_module("flowstate")
+    if flowstate.__file__ is None:
+        importlib.reload(flowstate)
+    flowstate.__path__ = [str(FLOWSTATE)]
 
 
 class LedgerViolationReporter:

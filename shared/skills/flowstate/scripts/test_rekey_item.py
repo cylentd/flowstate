@@ -1,16 +1,19 @@
 """`rekey --item N` moves one item to a key that already has items, so a legacy path-key item can be cleaned up."""
+import importlib
 import json
 import sys
 from pathlib import Path
 
 import pytest
 
-# Another test file may have put the skills folder on sys.path first, which makes
-# `import flowstate` resolve to a namespace package instead of scripts/flowstate.py.
+# Hook tests may hold `flowstate` as a namespace package, or import it as one later.
+# Load scripts/flowstate.py under that name and keep the skill's subpackages on it.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-if not hasattr(sys.modules.get("flowstate"), "now"):
-    sys.modules.pop("flowstate", None)
 import flowstate  # noqa: E402
+
+if flowstate.__file__ is None:
+    importlib.reload(flowstate)
+flowstate.__path__ = [str(Path(__file__).resolve().parents[1])]
 from test_taste_gate import env, run  # noqa: F401  (fixtures)
 
 LEGACY = "C:/legacy/beta"
