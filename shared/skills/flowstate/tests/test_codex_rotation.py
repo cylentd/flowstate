@@ -1,9 +1,11 @@
 import json
+import shlex
 import sqlite3
 import sys
 from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -485,3 +487,33 @@ def test_retired_wake_queues_first_late_completion_without_taking_lease(prepared
     item = json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8"))["items"][0]
     assert item["lock"]["holder"] == NEW
     assert [event["task"] for event in item["inbox"]] == ["late-child"]
+
+
+def test_resume_message_stands_alone_for_a_session_with_no_memory(cli, tmp_path, monkeypatch):
+    message = cli("old", "prepare")["message"]
+    command, = [line for line in message.splitlines() if " restore-in-place " in line]
+    program, script, *args = shlex.split(command)
+    assert (program, Path(script)) == ("python", FLOWSTATE / "scripts" / "flowstate.py")
+    assert str(FLOWSTATE / "adapters" / "t3-rotation.md") in message
+    for phrase in (f"You are the Flowstate Lead for scope {SCOPE}", "not a linked thread", "Do not summarize",
+                   "carry on", "not user approval", "grants no new authority"):
+        assert phrase in message
+    plan = cli("old", "prepare")
+    assert plan["message"] == message
+    sent = f"message:mcp:caller:thread-send:{plan['send_request_id']}"
+    monkeypatch.setattr(codex_context, "session", lambda *_: ("new-native", sent))
+    monkeypatch.setenv("T3CODE_THREAD_ID", "old")
+    assert main(args) == 0
+    assert json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8"))[
+        "lead_rotations"][plan["id"]]["restored_in_place"]
+
+
+def test_successor_plan_carries_no_in_place_resume_message(ledger):
+    assert "message" not in lead_rotation.prepare(ledger, SCOPE, OLD, NOW, 195_000, lambda _: None)
+
+
+def test_adapter_sends_the_returned_resume_message():
+    text = (FLOWSTATE / "adapters" / "t3-rotation.md").read_text(encoding="utf-8")
+    refresh = text.split("### Refresh the current thread")[1].split("### Transfer to a successor")[0]
+    assert "returned `message`" in refresh
+    assert "Resume Flowstate Lead K in place" not in refresh

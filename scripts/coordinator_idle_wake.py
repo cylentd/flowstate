@@ -32,6 +32,7 @@ ROW_FIELDS = {
     "answer": {"id": (int,), "title": (str,), "answered_via": (str,), "minutes": (int,)},
     "delivered": {"attempt": (str,), "id": (str, int), "stage": (str,), "minutes": (int,)},
     "unsettled": {"successor": (str,), "minutes": (int,), "call": (str,)},
+    "rotation": {"id": (str,), "minutes": (int,)},
     "stuck": {"thread": (str,), "minutes": (int,), "source": (str,), "ask": (str,)},
 }
 ITEM_FIELDS = {"id": (int,), "priority": (int,), "title": (str,)}

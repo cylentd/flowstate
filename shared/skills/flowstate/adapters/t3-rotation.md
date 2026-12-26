@@ -18,12 +18,12 @@ The live Orchestrator explicitly bound to K can run `rotate-lead --repo K cancel
 
 ### Refresh the current thread
 
-1. When prepare returns `send_request_id`, call `t3_thread_send` with your current raw T3 `threadId`, `mode: "queue"`, `freshContext: true` and the returned `send_request_id` as `clientRequestId`. Use the message below and end the current turn after T3 accepts it. If the send receipt is lost, reconcile or retry with the same request ID.
-
-   > Resume Flowstate Lead K in place from rotation ID. Read adapters/t3-rotation.md.
+1. When prepare returns `send_request_id`, call `t3_thread_send` with your current raw T3 `threadId`, `mode: "queue"`, `freshContext: true` and the returned `send_request_id` as `clientRequestId`. Send the returned `message` unchanged: it tells a session with no memory its role and the restore command. End the current turn after T3 accepts it. If the send receipt is lost, reconcile or retry with the same request ID.
 
 2. On that startup message, run `rotate-lead --repo K restore-in-place ID`. Restore requires a strong new Codex or Antigravity session linked to this checkpoint's queued `freshContext: true` message. On `restored`, read the Lead digest and reconcile returned items, open attempts and next actions before dispatch. On `already-restored`, end the replay turn. On refusal, report the checkpoint and T3 delivery evidence to the live Orchestrator.
 3. Keep the registration, work and wake task on the current thread. The wake keeps its enabled or paused state. After 10 completed refreshes on this thread, the next checkpoint selects a successor.
+
+`idle-check` lists a `rotation` row when a checkpoint is still unrestored after 5 minutes, whether refreshed or transferred. The live Orchestrator checks the thread that must restore it. If that cannot happen and the checkpoint has not transferred, it runs `cancel ID`.
 
 ### Transfer to a successor
 

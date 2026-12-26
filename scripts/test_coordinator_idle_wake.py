@@ -78,6 +78,16 @@ def test_a_malformed_stuck_row_rejects_the_whole_batch(boundaries, changes):
     boundaries.open.assert_not_called()
 
 
+ROTATION = {**COMMON, "kind": "rotation", "id": "rot-1", "minutes": 7}
+
+
+def test_a_rotation_row_is_posted_with_the_other_rows(boundaries):
+    boundaries.result.stdout = json.dumps([*ROWS, ROTATION]).encode()
+    code, _ = wake.run_check(boundaries.home)
+    assert code == 0
+    assert boundaries.open.call_args.args[0].data == boundaries.result.stdout
+
+
 def test_uses_the_user_installed_cli_in_utf8_mode(boundaries):
     wake.run_check(boundaries.home)
     boundaries.run.assert_called_once()

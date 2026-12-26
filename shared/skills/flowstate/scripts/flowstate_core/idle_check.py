@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 
 from .aliases import canon
 from .conductor_registry import Fail, session_tokens, settle_call, t3_tokens, with_fix
-from .constants import EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, UNSETTLED_GRACE_MINUTES, UNSETTLED_WINDOW_HOURS
+from .constants import (
+    EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, ROTATION_GRACE_MINUTES, UNSETTLED_GRACE_MINUTES,
+    UNSETTLED_WINDOW_HOURS)
 from .self_pull import (
     _minutes_since, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer,
     scope_has_live_work, scope_is_held, sweep_session, unacted_answers)
@@ -90,10 +92,31 @@ def unsettled_leads(data, now):
     return rows
 
 
+def unrestored_rotations(data, now):
+    """One row per Lead rotation prepared over ROTATION_GRACE_MINUTES ago and neither restored nor
+    cancelled: dispatch stays paused until then. Skipped once the thread that must restore it (the
+    successor after a transfer) no longer holds the scope. Holds, running work and staleness do not hide it."""
+    rows = []
+    for key, rotation in sorted((data.get("lead_rotations") or {}).items()):
+        if any(rotation.get(field) for field in ("restored", "restored_in_place", "abandoned")):
+            continue
+        scope, session = rotation["scope"], rotation.get("new") or rotation["old"]
+        if session not in session_tokens((data.get("conductors") or {}).get(scope) or {}):
+            continue
+        waited = _minutes_since(rotation.get("created"), now)
+        if waited is not None and waited >= ROTATION_GRACE_MINUTES:
+            rows.append({"kind": "rotation", "scope": scope, "session": session, "id": key,
+                         "minutes": int(waited)})
+    return rows
+
+
 def format_row(row):
     if row["kind"] == "unsettled":
         return [f"{row['scope']}  {row['session']}  retired Lead thread unsettled {row['minutes']} min: "
                 f"run settle call, then thread-settled {row['session']}", f"  {row['call']}"]
+    if row["kind"] == "rotation":
+        return [f"{row['scope']}  {row['session']}  rotation {row['id']} not restored {row['minutes']} min, "
+                "dispatch is paused: check that thread (adapters/t3-rotation.md)"]
     if row["kind"] == "stuck":
         return [f"{row['scope']}  {row['session']}  stuck {row['minutes']} min {SOURCE_PHRASES[row['source']]}: {row['ask']}"]
     if row["kind"] == "answer":
@@ -134,7 +157,7 @@ def register(sub, load):
             data = load()
             now = datetime.now(timezone.utc)
             rows = idle_leads(data, now) + waiting_answers(data, now) + waiting_delivered(data, now)
-            rows += unsettled_leads(data, now) + stuck_leads(data, now)
+            rows += unsettled_leads(data, now) + unrestored_rotations(data, now) + stuck_leads(data, now)
             hints = rotation_hints(data, now)  # a hint informs; it never fails the sweep
         except (Fail, AttributeError, TypeError, ValueError) as err:
             raise with_fix(f"idle-check cannot read the ledger ({err})", UNREADABLE_FIX, 1)
