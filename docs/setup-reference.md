@@ -348,3 +348,15 @@ temporary home with a local Git remote. Each runner uploads its own logs, suite 
   should both be under Memory files.
 - `~/.claude/CLAUDE.md` is a stub with an import, not a link, because Claude Code skips a linked one in Cowork
   desktop sessions.
+
+## Move a branch to the Mac
+
+From the repository root on the PC, review all outgoing commits for secrets, including deleted files.
+Run `python scripts/mac_branch.py send BRANCH`. It bundles commits beyond `origin/main` and
+checks the private HTTPS host from `link_url` in `~/.flowstate/config.json` against the shared
+`mac-branches` mount. The bundle stays available at its URL after receipt. The next successful
+send for that branch replaces it. Each successful send also removes bundles over a day old.
+
+On the Mac, run the printed `python3 scripts/mac_branch.py receive URL BRANCH SHA` from the
+repository root with the base commits available. It verifies the bundle and full commit ID,
+then creates or fast-forwards the branch. Switch away from the destination branch before updating it.
