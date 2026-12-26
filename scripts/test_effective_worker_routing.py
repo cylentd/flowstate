@@ -100,10 +100,9 @@ def test_hook_rereads_local_policy_after_start(route, budget_env):
 def test_plans_mode_accepts_a_verified_receipt_without_an_allow_table(route, budget_env):
     budget_env[2].set_mode(budget_env[2].PLANS)
     route[0].unlink()
-    # Gemini leads the tracked build rank; with it out, the Codex route under test is a best one.
-    out = {'gemini': {'state': 'out', 'until': '2999-01-01T00:00:00+00:00'}}
-    route[0].with_name('plans.json').write_text(json.dumps(out), encoding='utf-8')
-    result = reserve(route)
+    # The tracked build rank holds Astra, so the Codex route under test is a best one.
+    route[1]['target']['model'] = 'gpt-6.3-astra'
+    result = reserve(route, '--model', 'gpt-6.3-astra')
     assert result.returncode == 0, result.stderr
     assert decide(budget_env, route) == ('allow', '')
 
