@@ -92,13 +92,19 @@ Never start an http server (`python -m http.server`, `npx serve`, a dev server f
 
 ## Deployment environments
 
-Use three environments across projects. Map them to the project's existing targets by audience and data access. Check what a push or merge deploys before publishing.
+Check what a push or merge deploys before publishing. For projects that deploy through Vercel, set `git.deploymentEnabled` so only `main` deploys automatically.
 
-- **Local** is the default for development, automated checks and rapid iteration. For phone testing, prefer a private connection to the local build.
-- **Preview** is for human review and playtesting. Batch meaningful changes into a tested build. Reuse a verified preview for unchanged inputs. Keep preview credentials, data and integrations isolated from production.
-- **Production** serves live users. Under Flowstate, release only after Owner approves a typed `prod-release` ask for the exact full candidate SHA and the approval check matches it. Apply the same gate to a push or merge that triggers production. Promote that verified build when possible and verify any required rebuild before switching traffic.
+- **Development** happens on each feature's own branch. Commit at logical checkpoints, at least daily while working. Update the branch from the latest `main`.
+- **Local** is the default for development and automated checks. Share test links to the local build over Tailscale.
+- **Hosted previews** are only for testers outside Tailscale. Share one tested preview per batch. Reuse it while the inputs are unchanged. Keep preview credentials, data and integrations isolated from production.
+- **Staging** collects finished work. Once final testing starts, accept fixes for that release and save new ideas for the next one.
+- **Production** serves live users. When Owner wants a release, merge staging into `main` once and ship the batch as one release build. There is no daily release cap.
 
-Verify each deployed URL against the intended version and a key user journey. Report the environment and URL. On a deployment limit, keep the current release live, continue locally and respect the provider's retry window. Recheck that the candidate is still current before retrying.
+Under Flowstate, release only after Owner approves a typed `prod-release` ask for the exact full candidate SHA and the approval check matches it. Apply the same gate to a push or merge that triggers production. Promote the verified build when possible and verify any required rebuild before switching traffic.
+
+Verify each deployed URL against the intended version and a key user journey. Report the environment and URL.
+
+On a deployment limit, stop uploading. Never retry in a loop. Keep the current release live and continue locally. Wait out the provider's retry window and confirm the candidate is still current before retrying.
 
 ## Live APIs and websites: one request at a time
 
@@ -106,7 +112,7 @@ Every request to a third-party site or API leaves this home IP, and limits are p
 
 ## Git hygiene
 
-Start each feature in its own worktree from the remote default branch. Commit at each logical checkpoint. Respect draft, review-only, local-only and no-push requests. Under Flowstate, the authorized Lead advances approved scope to staging after independent review of the exact candidate, required CI and applicable QA and taste review pass, and the target is verified isolated from automatic production. A safe review or CI ref must also be verified isolated before publishing. Follow [landing authority](skills/lead/reference/adapters/landing-authority.md) for exact-SHA Owner approval on production paths. Verify the remote result, preserve hooks and signing, and get separate authorization for force-push.
+Start each feature in its own worktree from the remote default branch. Respect draft, review-only, local-only and no-push requests. Under Flowstate, the authorized Lead advances approved scope to staging after independent review of the exact candidate, required CI and applicable QA and taste review pass, and the target is verified isolated from automatic production. A safe review or CI ref must also be verified isolated before publishing. Follow [landing authority](skills/lead/reference/adapters/landing-authority.md) for exact-SHA Owner approval on production paths. Verify the remote result, preserve hooks and signing, and get separate authorization for force-push.
 
 When landing or revising a landing pipeline, follow <FLOWSTATE_HOME>/shared/landing.md. It covers scope, risk-based suite selection, preflight, the bounded runner, five-minute checkpoints, and Git recovery. A global rule does not configure repo CI. Review the whole diff; use the repo's land script, otherwise git land. Remove the finished worktree. Landing does not authorize unrelated cleanup or production changes.
 
