@@ -450,9 +450,13 @@ def test_only_the_view_on_screen_reads_its_feed(opened):
     assert (page.asked.count("snapshot"), page.asked.count("api")) == (0, 2)
 
 
-def test_quota_is_one_line_with_what_is_left(opened, now):
-    page = opened(snapshot=feed(now, quota={"at": now, "windows": [[62, now + 2 * HOUR, 300]]}))
-    expect(page.locator(".quota")).to_have_text(re.compile(r"^Codex 62% left, resets \d\d:\d\d$"))
+@pytest.mark.parametrize("seen_at, reset", [("2031-06-10T12:00", "14:00"), ("2031-06-10T23:00", "Wed 01:00")],
+                         ids=["later-today", "tomorrow"])
+def test_quota_is_one_line_with_what_is_left(opened, seen_at, reset):
+    at = int(datetime.fromisoformat(seen_at + "+00:00").timestamp())
+    page = opened(snapshot=feed(at, quota={"at": at, "windows": [[62, at + 2 * HOUR, 300]]}), timezone_id="UTC")
+    reopened(page, datetime.fromtimestamp(at))
+    expect(page.locator(".quota")).to_have_text(f"Codex 62% left, resets {reset}")
 
 
 @pytest.mark.parametrize("seen, resets, shown", [(0, -MINUTE, "Codex quota unavailable"),
