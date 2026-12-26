@@ -24,6 +24,7 @@ DELIVERED_GRACE_MINUTES = 10  # #1503: how long a Lead gets to close a delivered
 UNSETTLED_GRACE_MINUTES = 10  # #1508: how long a retiring Lead's thread gets to be settled before `idle-check` reports it.
 UNSETTLED_WINDOW_HOURS = 48  # #1508: older unsettled retirements are debris, not a live miss.
 ANSWER_GRACE_MINUTES = 10  # #1505: how long a Lead gets to act on a fresh answer before `idle-check` reports it.
+ROTATION_GRACE_MINUTES = 5  # How long a prepared Lead rotation may stay unrestored before `idle-check` reports it.
 OPERATIONAL_HOLD_HOURS = 24  # A hold with no --until ends in a day, so a forgotten one never stops work for good.
 ROTATE_CONTEXT_TOKENS = 150_000  # The approved EA plan: checkpoint an Orchestrator here, without stopping its work.
 ROTATE_HOST_RUNS = 100  # ...or at this many runs, counted by the host.

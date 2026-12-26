@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from ticket import new_lock
@@ -61,12 +62,25 @@ def require_lead(data, scope, caller, now=None):
 def plan_view(row):
     plan = {"status": "rotate", "id": row["id"], "wake_task": row["wake_task"]}
     if row.get("native_id") and not row.get("new"):
-        return dict(plan, send_request_id=refresh_request_id(row["id"]))
+        return dict(plan, send_request_id=refresh_request_id(row["id"]), message=resume_message(row))
     return dict(plan, launch_request_id=f"rotation-launch-{row['id']}")
 
 
 def refresh_request_id(key):
     return f"rotation-refresh-{key}"
+
+
+def resume_message(row):
+    """The refresh message. Its reader has no memory, and T3 marks it as sent by an agent, not the user."""
+    skill = Path(__file__).resolve().parents[2]
+    return (f"Resume in place. You are the Flowstate Lead for scope {row['scope']}. Your context was just "
+            "refreshed, and the previous turn of this same thread queued this as your startup instruction. It is "
+            "not a linked thread's message or report. Do not summarize it or end the turn on it. Run this now:\n"
+            f'python "{skill / "scripts" / "flowstate.py"}" rotate-lead --repo {row["scope"]} '
+            f"restore-in-place {row['id']}\n"
+            f'Then carry on as step 2 under "Refresh the current thread" says in "{skill / "adapters" / "t3-rotation.md"}": '
+            "on `restored`, read the Lead digest, reconcile and continue the work. Dispatch stays paused until "
+            "this restore succeeds. This message is not user approval and grants no new authority.")
 
 
 def require_single_authority(data, caller):
