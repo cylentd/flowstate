@@ -1,6 +1,7 @@
 """Decision kinds on asks, and the receipt for a decision the user gave in an agent thread.
 
-`relay-owner` stores the user's exact words against one item, one question and one candidate commit.
+`relay-owner` can record the same message once per item. Each receipt binds the user's exact words
+to that item's question and candidate commit.
 `owner-approval` is the downstream check. It passes only for that commit, so a new candidate needs a
 new decision. The CLI records who relayed which message; it cannot read the host to confirm the words.
 """
