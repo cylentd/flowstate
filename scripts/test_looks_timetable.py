@@ -456,7 +456,7 @@ def test_quota_is_one_line_with_what_is_left(opened, seen_at, reset):
     at = int(datetime.fromisoformat(seen_at + "+00:00").timestamp())
     page = opened(snapshot=feed(at, quota={"at": at, "windows": [[62, at + 2 * HOUR, 300]]}), timezone_id="UTC")
     reopened(page, datetime.fromtimestamp(at))
-    expect(page.locator(".quota")).to_have_text(f"Codex 62% left, resets {reset}")
+    expect(page.locator(".quota")).to_have_text(re.compile(f"^Codex 62% left, resets {reset}$"))
 
 
 @pytest.mark.parametrize("seen, resets, shown", [(0, -MINUTE, "Codex quota unavailable"),
