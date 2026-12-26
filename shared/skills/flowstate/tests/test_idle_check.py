@@ -8,7 +8,8 @@ from _fresh_helpers import FLOWSTATE
 
 sys.path.insert(0, str(FLOWSTATE / "scripts"))
 from flowstate import main  # noqa: E402
-from flowstate_core.constants import ATTEMPT_EXPIRY_HOURS, EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS  # noqa: E402
+from flowstate_core.constants import (  # noqa: E402
+    ATTEMPT_EXPIRY_HOURS, EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, ROTATION_GRACE_MINUTES)
 
 EXPIRY_MINUTES = ATTEMPT_EXPIRY_HOURS * 60
 COORDINATOR = "t3:coord-1"
@@ -515,3 +516,43 @@ def test_child_started_after_answer_remains_eligible_when_queued(invoke):
     row, = idle_rows(out)
     assert code == EXIT_IDLE_WITH_WORK and answer_rows(out) == []
     assert row["queued"] == 1 and [i["id"] for i in row["items"]] == [1725]
+
+
+def rotating(minutes=ROTATION_GRACE_MINUTES + 1, session="t3:lead-1", **fields):
+    created = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    row = dict({"id": "rot-1", "scope": "plush", "old": "t3:lead-1", "created": created}, **fields)
+    return dict(ledger_data([], session=session), lead_rotations={"rot-1": row})
+
+
+@pytest.mark.parametrize(("data", "session"), [
+    (rotating(native_id="native"), "t3:lead-1"),
+    (rotating(), "t3:lead-1"),
+    (rotating(new="t3:lead-2", session="t3:lead-2"), "t3:lead-2"),
+    (rotating(minutes=ATTEMPT_EXPIRY_HOURS * 60 * 3), "t3:lead-1"),
+], ids=["in-place", "not-transferred", "successor-not-restored", "days-old"])
+def test_unrestored_rotation_is_listed_for_the_thread_that_must_restore(invoke, data, session):
+    code, out, _ = invoke(data, "--json")
+
+    row, = json.loads(out)
+    assert code == EXIT_IDLE_WITH_WORK
+    assert row == {"kind": "rotation", "scope": "plush", "session": session, "id": "rot-1", "minutes": row["minutes"]}
+    assert row["minutes"] >= ROTATION_GRACE_MINUTES
+
+
+def test_unrestored_rotation_text_names_the_checkpoint(invoke):
+    _, out, _ = invoke(rotating(native_id="native"))
+
+    assert "rotation rot-1 not restored" in out and "dispatch is paused" in out
+
+
+@pytest.mark.parametrize("fields", [
+    {"minutes": ROTATION_GRACE_MINUTES - 1},
+    {"restored_in_place": SEEN},
+    {"restored": SEEN, "new": "t3:lead-2", "session": "t3:lead-2"},
+    {"abandoned": {"by": COORDINATOR, "at": SEEN}},
+    {"session": "t3:lead-9"},
+], ids=["within-grace", "restored-in-place", "restored", "cancelled", "thread-no-longer-registered"])
+def test_settled_or_fresh_rotation_is_omitted(invoke, fields):
+    code, out, _ = invoke(rotating(**fields), "--json")  # built here, so a long run cannot age it past the grace
+
+    assert (code, json.loads(out)) == (0, [])
