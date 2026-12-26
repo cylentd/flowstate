@@ -3,9 +3,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 import venv
 from contextlib import suppress
 from pathlib import Path
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -102,7 +104,7 @@ if os.name == 'nt':
     process_tree_windows.assign_job = lambda *_: False
 def hold(path, pid):
     path.with_suffix('.child.tmp').write_text(json.dumps({{'pid': pid}}))
-    print(pid, flush=True)
+    print(os.getpid(), pid, flush=True)
     sys.stdin.read()
 land.land_recovery.track_child = hold
 with land.land_run.recording(land.Path.cwd(), recovery_log=land.land_run.log_path()) as path:
@@ -115,15 +117,16 @@ with land.land_run.recording(land.Path.cwd(), recovery_log=land.land_run.log_pat
         launcher = None
         try:
             assert runner.stdout.readline().startswith("landing phase: probe:")
-            launcher = psutil.Process(int(runner.stdout.readline()))
-            yield runner, launcher, marker, log
+            owner_pid, launcher_pid = map(int, runner.stdout.readline().split())
+            launcher = psutil.Process(launcher_pid)
+            owner = runner if runner.pid == owner_pid else psutil.Process(owner_pid)
+            yield owner, launcher, marker, log
         finally:
             with suppress(psutil.NoSuchProcess):
                 if launcher is not None and launcher.is_running():
                     launcher.kill()
                     launcher.wait(timeout=10)
-            if runner.poll() is None:
-                runner.kill()
+            runner.stdin.close()
             runner.wait(timeout=10)
 
 
@@ -138,3 +141,15 @@ def test_killed_runner_cannot_release_unpublished_command(unpublished_registrati
     assert not marker.exists()
     assert json.loads(log.read_bytes())["result"] == "killed"
     assert list(log.parent.glob("land-*.child*")) == []
+
+
+@pytest.mark.parametrize("error", [psutil.AccessDenied(), OSError("parent vanished")])
+def test_direct_registration_survives_unreadable_redirector(tmp_path, monkeypatch, error):
+    import land_launch
+    path = tmp_path / "land-direct.run"
+    subject.land_run.write_state(path, {"owner": {"pid": os.getpid(), "recorded_at": time.time()}})
+    subject.land_recovery.track_child(path, os.getpid())
+    monkeypatch.setattr(land_launch, "os", type("Windows", (), {"name": "nt", "getpid": os.getpid}))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(psutil.Process, "parent", Mock(side_effect=error))
+    assert land_launch.wait_for_registration(path)

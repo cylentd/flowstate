@@ -44,10 +44,17 @@ def load(root):
     return json.loads(path.read_text(encoding="utf-8")).get("lanes", {}) if path.is_file() else {}
 
 
+def _resolve_tool(argv):
+    # Windows searches the running interpreter's directory before PATH, bypassing active venvs.
+    if os.name == "nt" and not os.path.dirname(argv[0]):
+        return [shutil.which(argv[0]) or argv[0], *argv[1:]]
+    return argv
+
+
 def _command_identity(argv):
     """A digest of what `argv` prints, or None when that cannot be known."""
     try:
-        done = subprocess.run(argv, capture_output=True, timeout=FINGERPRINT_TIMEOUT_S, check=False,
+        done = subprocess.run(_resolve_tool(argv), capture_output=True, timeout=FINGERPRINT_TIMEOUT_S, check=False,
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -93,7 +100,7 @@ def _missing_prerequisite(lane):
         return f"missing tool: {tool}"
     for argv in lane.get("prerequisites", []):
         try:
-            code = subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, check=False).returncode
+            code = subprocess.run(_resolve_tool(argv), capture_output=True, stdin=subprocess.DEVNULL, check=False).returncode
         except OSError:
             code = None
         if code != 0:
@@ -138,7 +145,7 @@ def _execute(root, name, lane, target, on_record):
     argv = [a.replace("{junit}", str(report)).replace("{target}", target or "") for a in lane["argv"]
             if target or a != "{target}"]
     try:
-        done = deadline.run_bounded(argv, lane.get("timeout_s", LANE_TIMEOUT_S), cwd=root,
+        done = deadline.run_bounded(_resolve_tool(argv), lane.get("timeout_s", LANE_TIMEOUT_S), cwd=root,
                                     grace_s=lane.get("grace_s", deadline.GRACE_S))
     except KeyboardInterrupt:
         on_record(status="incomplete", reason="interrupted", exit=None, seconds=None)

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
+import psutil
 import pytest
 
 import bounded_land as subject
@@ -383,17 +384,22 @@ def test_bounded_land_fails_closed_without_a_recovery_journal(monkeypatch, tmp_p
 @pytest.fixture
 def blocked_runner(landing_checkout):
     scripts = str(Path(subject.__file__).resolve().parent)
-    probe = ("import sys; sys.path.insert(0, sys.argv[1]); import bounded_land as land; "
-             "land.preflight = lambda *_: (print('ready', flush=True), sys.stdin.read()); "
+    probe = ("import os, sys; sys.path.insert(0, sys.argv[1]); import bounded_land as land; "
+             "land.preflight = lambda *_: (print('ready', os.getpid(), flush=True), sys.stdin.read()); "
              "land.land(land.Path.cwd(), 'origin/main', ['unused'])")
     with subprocess.Popen([sys.executable, "-c", probe, scripts], cwd=landing_checkout,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as runner:
+        owner = runner
         try:
-            assert runner.stdout.readline().strip() == "ready"
-            yield runner
+            # A Windows venv Popen can refer to the redirector, not the journal owner.
+            status, pid = runner.stdout.readline().split()
+            assert status == "ready"
+            owner = runner if runner.pid == int(pid) else psutil.Process(int(pid))
+            yield owner
         finally:
-            if runner.poll() is None:
-                runner.kill()
+            with contextlib.suppress(psutil.NoSuchProcess):
+                if runner.poll() is None:
+                    owner.kill()
             runner.wait(timeout=10)
 
 

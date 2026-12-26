@@ -142,6 +142,8 @@ jobs:
         shell: bash
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/platform-chromium
+          # Keep Windows Git fixtures on the checkout drive and below MAX_PATH.
+          TMPDIR: ${{ runner.temp }}
           REPORT_DIR: ${{ runner.temp }}/platform-results
         run: |
           # A cancelled run can leave processes that write this folder back after the runner empties it.

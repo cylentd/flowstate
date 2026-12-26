@@ -277,3 +277,9 @@ def lane_leaving_a_held_file(tmp_path, monkeypatch):
 def test_a_scratch_file_still_held_at_exit_does_not_fail_the_lanes(tmp_path, lane_leaving_a_held_file):
     """Removing the scratch tree must not replace the lane results."""
     assert platform_check.main([str(tmp_path / "reports")]) == 0
+
+
+def test_windows_platform_uses_short_job_scratch_on_checkout_volume():
+    steps = _load_workflow()["jobs"]["platform"]["steps"]
+    step = next(s for s in steps if "scripts/platform_check.py" in s.get("run", ""))
+    assert step["env"]["TMPDIR"] == "${{ runner.temp }}"

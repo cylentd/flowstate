@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import psutil
@@ -22,9 +23,10 @@ def wait_for_registration(path):
     if os.name == "nt" and sys.prefix != sys.base_prefix:
         # Popen registers the venv redirector, which waits for this interpreter.
         # Only accept that parent when the journal owner launched it directly.
-        parent = psutil.Process().parent()
-        if parent and parent.ppid() == owner["pid"] and Path(parent.exe()).samefile(sys.executable):
-            leaders.add(parent.pid)
+        with suppress(psutil.Error, OSError):
+            parent = psutil.Process().parent()
+            if parent and parent.ppid() == owner["pid"] and Path(parent.exe()).samefile(sys.executable):
+                leaders.add(parent.pid)
     registration = land_run.child_path(path)
     while land_recovery.instance_alive(owner) and path.exists():
         if land_recovery.read_if_present(registration).get("pid") in leaders:
