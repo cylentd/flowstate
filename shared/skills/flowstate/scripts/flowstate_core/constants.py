@@ -66,7 +66,8 @@ DEFAULT_WORKER_ENVIRONMENT_CAP = 8  # Default parallel remote worker slots per l
 MAX_HOST_CPU_PERCENT = 90  # 2026-12-24: a host at 92-100% CPU still reported pressure "none", so CPU needs its own limit.
 SLOT_HOLD_HOURS = 4  # 99% of 3,097 finished attempts through 2026-12-24 took under 2.7 hours; an older open one is dead.
 LEDGER_FREE_COMMANDS = (  # Commands that never write ledger.json and skip post-command lease renewal.
-    "store-path", "routing-status", "route", "owner-vision", "routing-set","worker-hosts", "select-worker-host",
+    "store-path", "routing-status", "route", "owner-vision", "routing-set", "worker-hosts", "select-worker-host",
+    "daily-retro",
 )
 INDEX_MIN_LEDGER_BYTES = 65_536  # Below 64 KB ledger.json parses in <0.2 ms; skip extra sidecar file in tiny stores.
 DEFAULT_LEDGER_ARCHIVE_DAYS = 14  # Retain two weeks of closed attempts/settled tombstones in hot ledger.json.

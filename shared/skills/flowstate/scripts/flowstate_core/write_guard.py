@@ -21,6 +21,7 @@ WORKER_ALLOWED_COMMANDS = frozenset({
     "digest", "routing-status", "routing-export", "routing-diff", "route", "worker-hosts", "select-worker-host",
     "incident-export",
     "idle-check",  # read-only: lists idle live Leads (#1498)
+    "daily-retro",  # read-only: deterministic daily retro report (#2334)
     "attempt-check", "attempt-deliver", "attempt-report", "attempt-split", "attempt-verify",
     "attempt-remote-check", "attempt-remote-deliver",  # #1734: never touch a ledger
     "cloud-wait",  # reads the ledger and origin only
