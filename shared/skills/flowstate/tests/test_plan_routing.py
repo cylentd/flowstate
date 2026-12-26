@@ -251,14 +251,42 @@ def tracked(home, job, **kw):
 
 
 @pytest.mark.parametrize("job, first, rest", [
-    ("build", [NEON], [SONNET, SOL]),
+    ("build", [SONNET, ASTRA], [SONNET, ASTRA]),
     ("lookup", ["antigravity/gemini-4-carbon"], ["claudeAgent/claude-haiku-5-5", "codex/gpt-6-luna"]),
-    ("review", [NEON], [OPUS, ASTRA]),
+    ("review", [OPUS, ASTRA, NEON], [OPUS, ASTRA]),
 ])
-def test_tracked_ranks_put_gemini_first_and_claude_with_codex_after_it(tmp_path, job, first, rest):
+def test_tracked_ranks_with_gemini_healthy_and_out(tmp_path, job, first, rest):
     healthy = tracked(tmp_path, job)
     plan_routing.mark(tmp_path, "gemini", "out", until=RESET)
     assert (healthy, tracked(tmp_path, job)) == (first, rest)
+
+
+def test_tracked_build_falls_to_gemini_after_claude_and_codex(tmp_path):
+    for plan in ("claude", "codex"):
+        plan_routing.mark(tmp_path, plan, "out", until=RESET)
+    assert tracked(tmp_path, "build") == [NEON]
+
+
+@pytest.mark.parametrize("out, routes", [
+    ((), [OPUS, ASTRA]), (("claude",), [ASTRA]), (("codex",), [OPUS]), (("claude", "codex"), []),
+], ids=["healthy", "claude-out", "codex-out", "both-out"])
+def test_tracked_hard_work_goes_to_opus_or_astra_only(tmp_path, out, routes):
+    for plan in out:
+        plan_routing.mark(tmp_path, plan, "out", until=RESET)
+    assert tracked(tmp_path, "hard") == routes
+
+
+@pytest.mark.parametrize("builder, routes", [("claude", [ASTRA, NEON]), ("codex", [OPUS, NEON])])
+def test_tracked_review_uses_the_two_other_vendors(tmp_path, builder, routes):
+    assert tracked(tmp_path, "review", builder=builder) == routes
+
+
+@pytest.mark.parametrize("doc", ["model-routing.md", "skills/flowstate/reference/config.md"])
+def test_the_plan_docs_name_the_hard_route_and_the_target_once(doc):
+    text = (FLOWSTATE.parents[1] / doc).read_text(encoding="utf-8")
+    assert "route hard" in text
+    assert text.count("Claude 40, Codex 40, Gemini 20") == 1
+    assert "Claude 60" not in text
 
 
 @pytest.fixture
@@ -352,3 +380,19 @@ def test_cli_marks_a_plan_and_prints_the_new_route(cli):
     done = cli("route", "design")
     assert (done.returncode, done.stdout.splitlines()[0]) == (0, "codex/gpt-6.3-astra")
     assert "claude: out until" in done.stdout
+
+
+def test_cli_prints_the_hard_route(cli):
+    assert cli("routing-set", "plans").returncode == 0
+    done = cli("route", "hard")
+    assert (done.returncode, done.stdout.splitlines()[:2]) == (0, [OPUS, ASTRA])
+
+
+def test_cli_route_hard_survives_an_override_without_that_job(tmp_path, cli):
+    assert cli("routing-set", "plans").returncode == 0
+    routing = json.loads((FLOWSTATE.parents[1] / "routing.json").read_text(encoding="utf-8"))
+    routing["modes"]["plans"]["jobs"].pop("hard", None)
+    (tmp_path / ".flowstate" / "routing.json").write_text(json.dumps(routing), encoding="utf-8")
+    done = cli("route", "hard")
+    build = routing["modes"]["plans"]["jobs"]["build"][0]
+    assert (done.returncode, done.stdout.splitlines()[:len(build)]) == (0, build)

@@ -235,7 +235,7 @@ def lines(policy, plans):
 
 def register(sub, load, load_policy, require_caller):
     route = sub.add_parser('route', help='print the best routes for a job now, then each plan')
-    route.add_argument('job', help='build, design, lookup, review, lead or a T3 role')
+    route.add_argument('job', help='build, hard, design, lookup, review, lead or a T3 role')
     route.add_argument('--builder', help='provider that built the work; a review skips that plan')
 
     def show(args):
