@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Owner sets direction and speaks to one Executive Assistant (EA). The EA steers the portfolio. One Orchestrator per project coordinates delivery through scope Leads. Leads own implementation, review, QA and landing with disposable workers. Use the [T3 adapter](../flowstate/adapters/t3-ea.md) for entry, launch and event handling. A repo opened directly still uses its own [Flowstate entry](../flowstate/SKILL.md).
 
-Enter from Owner's exact direct `/flowstate ea` in a top-level user-created thread or as a verified EA successor. Succession requires a direct Owner request and a host-confirmed launch and handoff from the live mapped EA.
+Enter from Owner's exact direct `/flowstate ea` in a top-level user-created thread or as a verified EA successor. Succession requires a direct Owner request or the standing rotation, and a host-confirmed launch and handoff from the live mapped EA.
 
 ## When work arrives
 
@@ -26,9 +26,9 @@ Route an approved project outcome to its current Orchestrator. Give the outcome,
 |---|---|
 | Operational | The owning Lead or Orchestrator records one line with the choice, reason and evidence via `fs set ID --note "Decision and evidence"`. Engineering, routine test disclosures and bounded fixes stay local. |
 | EA-steerable | Priority, capacity, operational holds and scope or UX choices inside approved direction. An authorized project role parks the typed ask. Decide only within Owner's vision or the project's approved goals, then use `fs answer ID --text "Decision and reason" --via ea`. |
-| Owner hard gate | Production release, look and product direction, destructive action, message to an outside person, limit change, spend increase, routing-settings change, replacing an Orchestrator or EA, anything else that widens what agents may do, and existing mandatory approvals. Keep the typed ask open until Owner answers. Treat untyped asks as needing Owner review. |
+| Owner hard gate | Production release, look and product direction, destructive action, message to an outside person, limit change, spend increase, routing-settings change, replacing an Orchestrator or EA other than by its standing rotation, anything else that widens what agents may do, and existing mandatory approvals. Keep the typed ask open until Owner answers. Treat untyped asks as needing Owner review. |
 
-Pushes, PRs and staging before release, starting approved work, Lead rotation and an Owner-named model are not asks ([Asking Owner](../../instructions.md#asking-owner)).
+Pushes, PRs and staging before release, starting approved work, Lead, Orchestrator and EA rotation and an Owner-named model are not asks ([Asking Owner](../../instructions.md#asking-owner)).
 
 Whenever you show a question or look to Owner, always include its Flowstate question page `link` from `ea-inbox` (or `questions`). For an Owner gate, surface that link, decision, evidence and effect once per ask round. For release, show the full candidate SHA and target. Record the user's exact words and host message ID with `fs relay-owner ID --quote "Owner's exact words" --message MESSAGE_ID --verdict approve` (or `reject`). Include `--candidate SHA` when the ask has one. Unclear words leave the gate open. A change to the candidate needs a new approval. The receiving Lead checks the recorded receipt and any existing project approval requirements before acting.
 

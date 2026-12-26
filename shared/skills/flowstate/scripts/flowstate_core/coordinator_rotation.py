@@ -4,12 +4,12 @@ from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
 from .aliases import canon
-from .authority import EA, bind_message, identify, require_role
+from .authority import EA, bind_message, identify, refuse, require_role
 from .conductor_registry import (
     KEPT_ON_TRANSFER, Fail, bound_coordinator, current_t3_thread, is_coordinator, is_stale, one_thread_token,
     registration,
 )
-from .constants import ROTATE_CONTEXT_TOKENS, ROTATE_HOST_RUNS
+from .constants import ROTATE_HOST_RUNS, STANDING_ROTATION
 from .ea_events import ROTATION, deliver, queue
 from .executive import require_vacant_project
 from .holds import active, legacy_holds
@@ -86,9 +86,10 @@ def prepare(data, project, caller, summary, now):
 def check(data, project, caller, args, now):
     """At a threshold, checkpoint with a fresh summary and queue one event for the EA. Nothing stops:
     the Orchestrator keeps working until its successor takes over."""
-    if args.context_tokens < ROTATE_CONTEXT_TOKENS and args.run_count < ROTATE_HOST_RUNS:
+    if args.run_count < ROTATE_HOST_RUNS and not args.plan_low:
         return {"status": "below-threshold"}, False
     row, created = prepare(data, project, caller, args.summary, now)
+    row["due"] = now.isoformat()  # The standing authorization transfers only a checkpoint that came due.
     if row["status"] == "prepared" and not created and args.summary.strip():
         row.update(summary=args.summary, **snapshot(data, caller, now))
     if data["coordinators"][caller].get("reports_to"):
@@ -124,7 +125,10 @@ def record_launch(data, row, args):
         raise Fail("--authorized-by needs the host id of the user's message asking for this thread", 2)
     if (args.environment_id, args.project_id) != host:
         raise Fail(f"{args.to} does not run in {entry['name']}'s environment and project; do not use that thread", 2)
-    bind_message(data, args.authorized_by, f"rotating {row['old']}", False)
+    if args.authorized_by.strip() == STANDING_ROTATION and not row.get("due"):
+        refuse(f"checkpoint {row['id']} is not due; "
+               "the standing authorization needs `rotate-orchestrator check` to pass")
+    bind_message(data, args.authorized_by, f"rotating {row['old']}", False, rotation=True)
     row.update(authorized_by=args.authorized_by.strip(), environment_id=args.environment_id, project_id=args.project_id)
 
 
@@ -258,9 +262,9 @@ def register(sub, locked, load, save):
                        ("--environment-id", "as the host reports it for the successor"),
                        ("--project-id", "as the host reports it for the successor")):
         move.add_argument(flag, help=f"{what}; the Executive Assistant must pass it")
-    due = actions.add_parser("check", help="checkpoint at the context or run threshold; work continues either way")
-    due.add_argument("--context-tokens", type=int, required=True, help="context in use, as the host reports it")
+    due = actions.add_parser("check", help="checkpoint when rotation is due; work continues either way")
     due.add_argument("--run-count", type=int, required=True, help="runCount from the host's thread read")
+    due.add_argument("--plan-low", action="store_true", help="the thread's plan is running low")
     due.add_argument("--summary", required=True, help="next action, pending decisions and deliveries")
     actions.add_parser("claim")
     actions.add_parser("resume").add_argument("id")

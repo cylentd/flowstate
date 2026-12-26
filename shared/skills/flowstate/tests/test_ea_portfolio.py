@@ -6,7 +6,7 @@ from _ea_helpers import OTHER_SHA, STALE, WORDS, portfolio  # noqa: F401
 from _ea_helpers import HOST, host_ids, launched, mapped, prepare, vacant  # noqa: F401
 
 STEER = ("--decision", "priority")
-BELOW, AT_CONTEXT, AT_RUNS = (149_999, 99), (150_000, 1), (1, 100)
+BELOW, AT_PLAN, AT_RUNS = (199, False), (1, True), (200, False)  # (host runs, plan running low)
 
 
 # ---- portfolio.json ------------------------------------------------------------------------------
@@ -253,8 +253,9 @@ def test_a_brief_repeats_a_decision_until_it_is_marked_delivered(mapped):
 # ---- rotation checkpoints ------------------------------------------------------------------------
 
 def due(at, summary="Resume the release"):
-    tokens, runs = at
-    return ("rotate-orchestrator", "check", "--context-tokens", tokens, "--run-count", runs, "--summary", summary)
+    runs, plan_low = at
+    command = ("rotate-orchestrator", "check", "--run-count", runs, "--summary", summary)
+    return (*command, "--plan-low") if plan_low else command
 
 
 def test_below_both_thresholds_nothing_is_written(mapped):
@@ -263,7 +264,7 @@ def test_below_both_thresholds_nothing_is_written(mapped):
     assert mapped.path.read_bytes() == before
 
 
-@pytest.mark.parametrize("at", [AT_CONTEXT, AT_RUNS])
+@pytest.mark.parametrize("at", [AT_PLAN, AT_RUNS])
 def test_at_a_threshold_one_event_is_queued_and_the_orchestrator_keeps_its_role(mapped, at):
     first = json.loads(mapped.ok(*due(at), thread="orch"))
     later = json.loads(mapped.ok(*due(at, "Newer summary"), thread="orch"))
@@ -283,7 +284,7 @@ def transfer(world, row, message="msg-9"):
             "--authorized-by", message)
 
 
-@pytest.mark.parametrize("command", [due(AT_CONTEXT), ("rotate-orchestrator", "prepare", "--summary", "Next")])
+@pytest.mark.parametrize("command", [due(AT_PLAN), ("rotate-orchestrator", "prepare", "--summary", "Next")])
 @pytest.mark.parametrize("binding", ["missing", "foreign"])
 def test_a_managed_checkpoint_requires_the_callers_own_project(mapped, monkeypatch, command, binding):
     if binding == "missing":
@@ -299,7 +300,7 @@ def test_a_managed_checkpoint_requires_the_callers_own_project(mapped, monkeypat
 
 @pytest.mark.parametrize("action", ["claim", "transfer"])
 def test_a_managed_checkpoint_can_only_move_through_the_ea(mapped, action):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     before = mapped.path.read_bytes()
     if action == "claim":
         done = mapped("rotate-orchestrator", "claim", thread="orch2")
@@ -320,7 +321,7 @@ def test_adoption_also_protects_a_preexisting_checkpoint(mapped, monkeypatch):
 
 
 def test_ea_transfer_checks_the_portfolio_store(mapped, tmp_path):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     mapping = tmp_path / ".flowstate" / "portfolio.json"
     data = json.loads(mapping.read_text(encoding="utf-8"))
     next(entry for entry in data["projects"] if entry["name"] == "app")["store"] = "repo"
@@ -332,7 +333,7 @@ def test_ea_transfer_checks_the_portfolio_store(mapped, tmp_path):
 
 
 def test_a_queued_rotation_cannot_replace_the_projects_new_live_orchestrator(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     mapped.edit(lambda data: data["coordinators"]["t3:orch"].update(seen=STALE))
     mapped.ok("orchestrator", "--session", "App t3:own", "--path", mapped.roots["app"], thread="own")
     before = mapped.path.read_bytes()
@@ -342,7 +343,7 @@ def test_a_queued_rotation_cannot_replace_the_projects_new_live_orchestrator(map
 
 
 def test_a_launched_rotation_successor_can_verify_its_receipt(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     moved = json.loads(mapped.ok(*transfer(mapped, row), *host_ids("app"), thread="ea"))
     receipt = json.loads(mapped.ok("launch-orchestrator", "receipt", thread="orch2"))
     assert receipt == moved
@@ -352,7 +353,7 @@ def test_a_launched_rotation_successor_can_verify_its_receipt(mapped):
 
 
 def test_retrying_an_ea_transfer_returns_the_original_receipt_without_writing(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     command = (*transfer(mapped, row), *host_ids("app"))
     moved = mapped.ok(*command, thread="ea")
     before = mapped.path.read_bytes()
@@ -361,7 +362,7 @@ def test_retrying_an_ea_transfer_returns_the_original_receipt_without_writing(ma
 
 
 def test_a_transfer_retry_checks_that_the_host_mapping_still_matches(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     command = (*transfer(mapped, row), *host_ids("app"))
     mapped.ok(*command, thread="ea")
     mapped.ok("portfolio-add", "--path", mapped.roots["app"], *host_ids("other"), thread="ea")
@@ -372,7 +373,7 @@ def test_a_transfer_retry_checks_that_the_host_mapping_still_matches(mapped):
 
 
 def test_a_fresh_launch_retires_the_old_checkpoints_predecessor(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     mapped.edit(lambda data: data["coordinators"]["t3:orch"].update(seen=STALE))
     launch, register = launched(mapped)
     mapped.ok(*register, *host_ids("app"), thread="ea")
@@ -386,7 +387,7 @@ def test_a_fresh_launch_retires_the_old_checkpoints_predecessor(mapped):
 @pytest.mark.parametrize("action", ["claim", "transfer"])
 def test_repo_local_legacy_rotation_still_works(repo_local, action):
     repo_local.ok("orchestrator", "--session", "Legacy t3:old", thread="old")
-    row = json.loads(repo_local.ok(*due(AT_CONTEXT), thread="old"))
+    row = json.loads(repo_local.ok(*due(AT_PLAN), thread="old"))
     command = ("claim",) if action == "claim" else ("transfer", row["id"], "--to", "t3:next")
     moved = json.loads(repo_local.ok("rotate-orchestrator", *command, thread="next" if action == "claim" else "old"))
     assert (moved["status"], moved["new"]) == ("transferred", "t3:next")
@@ -397,7 +398,7 @@ def test_repo_local_legacy_rotation_still_works(repo_local, action):
                                                ("t3:orch t3:fresh", "exactly one"),
                                                ("t3:thread:delegated-task:w1", "worker thread")])
 def test_rotation_rejects_nonfresh_multiple_and_worker_successors(mapped, target, reason):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     before = mapped.path.read_bytes()
     done = mapped("rotate-orchestrator", "transfer", row["id"], "--to", target, "--authorized-by", "msg-9",
                   *host_ids("app"), thread="ea")
@@ -406,14 +407,14 @@ def test_rotation_rejects_nonfresh_multiple_and_worker_successors(mapped, target
 
 
 def test_a_stale_ea_cannot_transfer_a_checkpoint(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     mapped.edit(lambda data: data["executives"]["t3:ea"].update(seen=STALE))
     done = mapped.refused(*transfer(mapped, row), *host_ids("app"), thread="ea")
     assert "stale registration" in done
 
 
 def test_resume_rejects_an_older_managed_transfer_without_ea_authorization(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     mapped.ok(*transfer(mapped, row), *host_ids("app"), thread="ea")
     mapped.edit(lambda data: data["coordinator_rotations"][row["id"]].pop("authorized_by"))
     before = mapped.path.read_bytes()
@@ -428,7 +429,7 @@ def test_ea_rotation_keeps_the_inherited_authority_and_lead_route(vacant):
     vacant.ok(*register, *host_ids("app"), thread="ea")
     vacant.edit(lambda data: data["conductors"]["app"].update(reports_to="t3:fresh", coordinator="t3:fresh"))
     before = vacant.data()
-    row = json.loads(vacant.ok(*due(AT_CONTEXT), thread="fresh"))
+    row = json.loads(vacant.ok(*due(AT_PLAN), thread="fresh"))
     vacant.ok(*transfer(vacant, row, "msg-10"), *host_ids("app"), thread="ea")
     after = vacant.data()
     old, new = before["coordinators"]["t3:fresh"], after["coordinators"]["t3:orch2"]
@@ -441,7 +442,7 @@ def test_ea_rotation_keeps_the_inherited_authority_and_lead_route(vacant):
 
 
 def test_ea_rotation_keeps_structured_holds_and_pending_deliveries(mapped):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     item = mapped.ok("add", "--repo", "app", "--title", "Report")
     mapped.ok("hold", "--repo", "app", "--tier", "owner-constraint", "--reason", "Demo", "--evidence", "msg", thread="orch")
     mapped.ok("orchestrator-report", item, "--text", "Waiting", "--handoff", "h-1", "--next-action", "Review", thread="lead")
@@ -454,14 +455,14 @@ def test_ea_rotation_keeps_structured_holds_and_pending_deliveries(mapped):
 
 @pytest.mark.parametrize(("message", "host"), [("", "app"), ("msg-9", "other")])
 def test_the_ea_transfers_only_for_the_users_message_and_in_the_right_host_project(mapped, message, host):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     before = mapped.path.read_bytes()
     assert mapped(*transfer(mapped, row, message), *host_ids(host), thread="ea").code == 2
     assert mapped.path.read_bytes() == before
 
 
 def test_the_ea_transfers_a_queued_checkpoint_with_what_changed_since(mapped, monkeypatch):
-    row = json.loads(mapped.ok(*due(AT_CONTEXT), thread="orch"))
+    row = json.loads(mapped.ok(*due(AT_PLAN), thread="orch"))
     item = mapped.ask(*STEER)
     mapped.ok("hold", "--repo", "app", "--tier", "owner-constraint", "--reason", "Demo", "--evidence", "msg", thread="orch")
     mapped.edit(lambda data: data["coordinators"]["t3:orch"].update(seen=STALE))

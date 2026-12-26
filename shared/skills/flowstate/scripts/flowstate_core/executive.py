@@ -8,21 +8,27 @@ import json
 import os
 from uuid import NAMESPACE_URL, uuid5
 
-from .authority import bind_message, identify, require_role
+from .authority import bind_message, identify, refuse, require_role
 from .conductor_registry import (
     EA, ROOT_MARK, WITHHELD, Fail, bound_coordinator, current_t3_thread, is_stale, one_thread_token, registration,
     t3_tokens)
-from .constants import EXIT_INVALID_ITEM
+from .constants import EXIT_INVALID_ITEM, STANDING_ROTATION
 from .remote_attempt import launched
 from .store import project_identity
 
 PREPARED, REGISTERED, SUPERSEDED = "prepared", "registered", "superseded"
 
 
-def _prepared_ea_launch(data, sender, msg):
-    return next((row for row in (data.get("ea_launches") or {}).values()
-                 if row.get("status") == PREPARED and row.get("predecessor") == sender
-                 and row.get("authorized_by") == msg), None)
+def _claimable_ea_launch(ledgers, sender, msg, token):
+    """The launch `sender` prepared for this message, or None. The first successor to enter holds it: its row then
+    names that thread, and every mapped store refuses a different successor of `sender`."""
+    rows = [row for ledger in ledgers for row in (ledger.get("ea_launches") or {}).values()
+            if row.get("predecessor") == sender]
+    for row in rows:
+        if row.get("status") == REGISTERED and row.get("new") != token:
+            refuse(f"{row['new']} already holds the Executive Assistant succession from {sender}")
+    return next((row for row in rows if row.get("authorized_by") == msg
+                 and (row.get("status") == PREPARED or row.get("new") == token)), None)
 
 
 def _portfolio_stores(here):
@@ -39,6 +45,22 @@ def _portfolio_stores(here):
     return [stores[key] for key in sorted(stores)]
 
 
+@contextlib.contextmanager
+def _portfolio_locked():
+    """Lock every mapped portfolio ledger in one order, and yield the other stores' (path, ledger) pairs."""
+    from . import ledger_io
+    from .store import store_dir
+
+    here = store_dir(create=True).resolve()
+    stores = [folder for folder in _portfolio_stores(here)
+              if folder == here or ledger_io.ledger_path(folder).exists()]
+    with contextlib.ExitStack() as stack:
+        for folder in stores:
+            stack.enter_context(ledger_io.locked(folder))
+        paths = [ledger_io.ledger_path(folder) for folder in stores if folder != here]
+        yield [(path, ledger_io.load(path)) for path in paths]
+
+
 def prepare_ea_launch(data, entry, caller, message, stamp, peers=()):
     """Prepare one idle EA successor launch for this Owner message, or return the same open one."""
     msg = (message or "").strip()
@@ -48,12 +70,16 @@ def prepare_ea_launch(data, entry, caller, message, stamp, peers=()):
     matching, open_rows = None, []
     for ledger in (data, *(peer for _, peer in peers)):
         for row in (ledger.get("ea_launches") or {}).values():
-            if row.get("status") == REGISTERED and row.get("authorized_by") == msg:
+            spent = msg != STANDING_ROTATION and row.get("authorized_by") == msg  # One Owner message, one successor.
+            if row.get("status") == REGISTERED and spent:
                 raise Fail(f"message {msg} already authorized EA successor {row['new']}; ask the user again",
                            EXIT_INVALID_ITEM)
-            if row.get("status") == SUPERSEDED and row.get("authorized_by") == msg:
+            if row.get("status") == SUPERSEDED and spent:
                 raise Fail(f"message {msg} was already used for superseded EA successor launch {row['id']}; "
                            "ask the user again", EXIT_INVALID_ITEM)
+            if row.get("status") == REGISTERED and row.get("predecessor") == caller.token:
+                raise Fail(f"{row['new']} already holds the succession from {caller.token}; it finishes its own entry",
+                           EXIT_INVALID_ITEM)
             if row.get("status") == PREPARED and row.get("predecessor") == caller.token:
                 if (ledger is data and row.get("authorized_by") == msg
                         and (row["environment_id"], row["project_id"]) == (host["environment_id"], host["project_id"])):
@@ -71,7 +97,8 @@ def prepare_ea_launch(data, entry, caller, message, stamp, peers=()):
                 changed_peers.append(ledger)
         return matching, False, changed_peers
     key = str(uuid5(NAMESPACE_URL, f"flowstate:ea-launch:{caller.token}:{sorted(host.values())}:{msg}"))
-    bind_message(data, msg, f"launching an EA successor from {caller.token}", True, predecessor=caller.token, launch=key)
+    bind_message(data, msg, f"launching an EA successor from {caller.token}", True, rotation=True,
+                 predecessor=caller.token, launch=key)
     changed_peers = []
     for ledger, row in open_rows:
         row["status"] = SUPERSEDED
@@ -83,7 +110,7 @@ def prepare_ea_launch(data, entry, caller, message, stamp, peers=()):
     return rows[key], True, changed_peers
 
 
-def successor_provenance(data, token, replace, sender, message):
+def successor_provenance(data, token, replace, sender, message, peers=()):
     """Check the ledger half of the successor's host-verified evidence under the write lock."""
     from .portfolio import find, require_own_store
 
@@ -93,17 +120,20 @@ def successor_provenance(data, token, replace, sender, message):
     require_own_store(find("."))
     if sender != live_ea(data) or sender == token:
         raise Fail("the successor sender must be the live mapped EA", 2)
-    prepared = _prepared_ea_launch(data, sender, msg)
+    prepared = _claimable_ea_launch((data, *(peer for _, peer in peers)), sender, msg, token)
+    if msg == STANDING_ROTATION and prepared is None:
+        refuse(f"no prepared EA successor launch from {sender}; the standing authorization only enters a rotation")
     uses = (data.get("owner_messages") or {}).get(msg) or []
     bound = next((u for u in uses if prepared and u.get("launch") == prepared["id"]), None)
     if bound is not None:
         bound.update({"for": f"replacing the EA with {token}", "hard": True, "predecessor": sender, "successor": token})
     else:
-        bind_message(data, msg, f"replacing the EA with {token}", True, predecessor=sender, successor=token)
+        bind_message(data, msg, f"replacing the EA with {token}", True, rotation=True,
+                     predecessor=sender, successor=token)
     return {"via": "EA successor", "token": token, "from": sender, "message": msg}, prepared
 
 
-def register_ea(data, session, stamp, replace=False, *, sender=None, message=None):
+def register_ea(data, session, stamp, replace=False, *, sender=None, message=None, peers=()):
     """Register or renew the calling thread after the T3 adapter verifies entry."""
     token = current_t3_thread()
     if t3_tokens(session) != {token}:
@@ -111,7 +141,7 @@ def register_ea(data, session, stamp, replace=False, *, sender=None, message=Non
     registry = data.setdefault("executives", {})
     provenance, prepared = {"via": "/flowstate ea", "token": token}, None
     if sender is not None or message is not None:
-        provenance, prepared = successor_provenance(data, token, replace, sender, message)
+        provenance, prepared = successor_provenance(data, token, replace, sender, message, peers)
     elif token not in registry and launched(token.removeprefix("t3:")):
         raise Fail("an agent launch requires verified successor entry", 2)
     if token not in registry:
@@ -120,7 +150,7 @@ def register_ea(data, session, stamp, replace=False, *, sender=None, message=Non
         live = live_ea(data)
         if live and not replace:
             raise Fail(f"{live} is the live Executive Assistant; pass --replace only when the user retires it", 2)
-        if prepared is not None:
+        if prepared is not None and prepared["status"] == PREPARED:
             prepared.update(status=REGISTERED, new=token, registered=stamp)
         for other in list(registry):
             retire(data, other, token, stamp)
@@ -192,31 +222,30 @@ def bind_project(data, orchestrator, project):
 
 def register(sub, locked, load, save, now):
     def run_ea(args):
-        with locked():
-            data = load()
+        from . import ledger_io
+
+        entering = args.from_ea is not None or args.authorized_by is not None
+        with _portfolio_locked() if entering else locked() as held:
+            data, peers = load(), held if entering else []
+            before = [json.dumps(peer.get("ea_launches")) for _, peer in peers]
             token = register_ea(data, args.session, now(), args.replace,
-                                sender=args.from_ea, message=args.authorized_by)
+                                sender=args.from_ea, message=args.authorized_by, peers=peers)
+            for (path, peer), was in zip(peers, before):
+                if json.dumps(peer.get("ea_launches")) != was:  # This successor claimed another store's launch.
+                    ledger_io.save(peer, path)
             save(data)
         print(f"ea {token}")
 
     def run_launch_ea(args):
         from . import ledger_io
         from .portfolio import find, require_own_store
-        from .store import store_dir
 
-        here = store_dir(create=True).resolve()
-        stores = [folder for folder in _portfolio_stores(here)
-                  if folder == here or ledger_io.ledger_path(folder).exists()]
-        with contextlib.ExitStack() as stack:
-            for folder in stores:
-                stack.enter_context(ledger_io.locked(folder))
+        with _portfolio_locked() as peers:
             data = load()
             caller = identify(data)
             require_role(caller, (EA,), "launch an Executive Assistant successor")
             entry = find(args.path)
             require_own_store(entry)
-            peers = [(ledger_io.ledger_path(folder), ledger_io.load(ledger_io.ledger_path(folder)))
-                     for folder in stores if folder != here]
             row, changed, changed_peers = prepare_ea_launch(data, entry, caller, args.authorized_by, now(), peers)
             for path, peer in peers:
                 if any(peer is item for item in changed_peers):

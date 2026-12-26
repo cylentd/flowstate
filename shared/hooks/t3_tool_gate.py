@@ -88,7 +88,8 @@ STALE_EA = ("Thread {token} is a stale registration (Executive Assistant, last s
 RETIRED_PORTFOLIO = ("Thread {token} was retired. Its recorded successor is {successor}. "
                      "Verify the current recipient with `flowstate.py portfolio` before sending.")
 EA_LAUNCH_ONLY = ("The Executive Assistant may only launch one idle project Orchestrator or EA successor using "
-                  "a matching launch-orchestrator, launch-ea or rotation request on the user's direct launch turn.")
+                  "a matching launch-orchestrator, launch-ea or rotation request, on the user's direct launch turn "
+                  "or for a standing rotation.")
 EA_REQUEST_PREFIX = "ea-launch-"  # the request id prefix `launch-ea prepare` writes
 EA_LEDGER_UNREAD = ("A mapped project's ledger cannot be checked, so the EA successor launch is refused. "
                     "Run `flowstate.py portfolio` to find the unreadable or mismatched store.")
