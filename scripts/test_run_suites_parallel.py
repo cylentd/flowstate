@@ -287,6 +287,8 @@ def test_timed_pytest_failure_keeps_the_same_tail_as_untimed(timed_land, monkeyp
 
 def test_failed_land_row_from_a_real_pytest_run_has_durations_and_no_test_ids(timed_land, tmp_path):
     timer, state, log = timed_land
+    # Without a config file here, pytest collects from a higher folder and fails on other programs' temp files.
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     suite = tmp_path / "test_example.py"
     suite.write_text("import pytest\n@pytest.mark.parametrize('v', ['synthetic-value'])\n"
                      "def test_case(v): assert False\n", encoding="utf-8")
