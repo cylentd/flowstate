@@ -41,6 +41,8 @@ def request_options(options):
 def effort_route(request):
     target = request.get('target', {})
     options = request_options(target.get('options', {}))
+    if problem := worker_routing.gemini_effort_problem(target.get('providerInstanceId'), options):
+        raise refusal('unsupported.thought_level', problem)
     efforts = [options[key] for key in EFFORT_KEYS if key in options]
     effort = efforts[0] if efforts else None
     if efforts and (not token(effort) or any(value != effort for value in efforts)):
@@ -157,6 +159,10 @@ def receipt_route(provider, model, effort, host):
 
 def verify_start(args, rows, mode, checkout_identity):
     if getattr(args, 'dispatch_request', None) is None:
+        if mode == worker_routing.PLANS:
+            options = {'thought_level': getattr(args, 'thought_level', None)}
+            if problem := worker_routing.gemini_effort_problem(args.provider, options):
+                raise refusal('unsupported.thought_level', problem)
         if getattr(args, 'worker_host', None) is not None:
             raise refusal('malformed-request', '--worker-host requires --dispatch-request')
         if requires_receipt(mode):

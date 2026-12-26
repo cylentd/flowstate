@@ -1,4 +1,4 @@
-"""`plans` routing mode: each job has ranked routes, and each subscription plan is ok, low or out (Owner, 2026-12-23).
+"""`plans` routing mode: each job has ranked routes, and each subscription plan is ok, paced, low or out (Owner, 2026-12-23).
 
 A healthy plan gets the best route for the job. A plan at or below `taper_percent` keeps only `taper_jobs`,
 whatever its size. A plan that is out is skipped until its reset. Policy: `modes.plans` in routing.json. A route is
@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import gemini_usage
 from .conductor_registry import Fail
 from .model_fallback import (
     CREDIT_NOTE, CREDITS_PLAN, PROVIDER_INSTANCES, is_credit_error, logical_stage, normalize_provider,
@@ -18,6 +19,7 @@ from .plan_usage import (
     CREDITS_RETRY_AFTER, LOW, OK, OUT, PERCENT, READERS, RETRY_AFTER, STATES, active_mark, mark, parse_time,
 )
 
+PACED = 'paced'
 BUILD, REVIEW, HARD = 'build', 'review', 'hard'
 # T3 roles and receipt kinds, to the job whose routes they use. Anything else routes like a build.
 JOBS = {'research': 'lookup', 'lookup': 'lookup', 'summary': 'lookup', 'design': 'design',
@@ -84,15 +86,43 @@ def local(stamp):
         return stamp.isoformat()
 
 
+def gemini(name, settings):
+    return name == 'gemini' or 'antigravity' in settings['instances']
+
+
 def status(policy, name, home, now):
     settings = policy['plans'][name]
     saved = active_mark(home, name, now)
     until = f'until {local(parse_time(saved["until"]))}' if saved else ''
-    if saved.get('state') == OUT:
+    is_gemini = gemini(name, settings)
+    if saved.get('state') == OUT and not is_gemini:
         return Plan(OUT, until)
-    reading = READERS[settings['usage']](home, now) if settings.get('usage') else None
+    reader = gemini_usage.reading if is_gemini else READERS.get(settings.get('usage'))
+    reading = reader(home, now) if reader else None
     left = reading.left if reading else saved.get('left')
-    if reading:
+    if is_gemini:
+        details = until
+        estimate = 'usage unknown'
+        if reading:
+            scope = 'local' if reading.sources == 1 else f'{reading.sources} sources'
+            details = f'estimate ({scope}, n=1), reset {local(reading.reset)}'
+            estimate = f'{left:g}% left, {details}'
+        if saved.get('state') == OUT:
+            if saved.get('source') == 'provider':
+                return Plan(OUT, '0% left, ' + until)
+            return Plan(OUT, f'{until}, {estimate}')
+        if reading and reading.countdown:
+            return Plan(OUT, f'0% left, until {local(reading.reset)}')
+        if saved.get('state') == OK:
+            hand = saved.get('left')
+            if hand is None:
+                return Plan(OK, f'set by hand {until}')
+            state = OUT if hand <= 0 else LOW if hand <= policy['taper_percent'] else OK
+            return Plan(state, f'{hand:g}% left, set by hand {until}')
+        if reading and reading.paced:
+            return Plan(PACED if left else OUT, estimate)
+        until = details
+    elif reading:
         until = f'until {local(reading.reset)}'
     if left is not None and left <= 0:
         return Plan(OUT, until)
@@ -101,6 +131,8 @@ def status(policy, name, home, now):
     amount = '' if left is None else f'{left:g}% left, '
     if saved.get('state') == LOW or left is not None and left <= policy['taper_percent']:
         return Plan(LOW, amount + until)
+    if is_gemini and not amount:
+        return Plan(OK, 'usage unknown')
     missing = NO_READING if settings.get('usage') else ''
     return Plan(OK, amount + until if amount else missing)
 
@@ -157,11 +189,11 @@ def suggestion(job, routes):
 
 def block(policy, plans, job, provider, model, *, owner_named=False):
     """The refusal for a plan that is out, or that is low and saved for other jobs. '' allows the dispatch.
-    A model the Owner named may use a low plan."""
+    A model the Owner named may use a low or paced plan."""
     if not provider or not str(model or '').strip():
         return UNNAMED
     name = plan_of(policy, provider)
-    if name is None or plans[name].state == OK or owner_named and plans[name].state == LOW:
+    if name is None or plans[name].state == OK or owner_named and plans[name].state in (LOW, PACED):
         return ''
     routes = pick(policy, plans, job)
     if plans[name].state == LOW:
@@ -169,6 +201,8 @@ def block(policy, plans, job, provider, model, *, owner_named=False):
             return ''
         saved = ', '.join(policy['taper_jobs'])
         return f'plans: {name} is low ({plans[name].why}) and saved for {saved}. {suggestion(job, routes)}'
+    if plans[name].state == PACED:
+        return f'plans: {name} is ahead of pace ({plans[name].why}). {suggestion(job, routes)}'
     return f'plans: {name} is out ({plans[name].why}). {suggestion(job, routes)}'
 
 
@@ -182,9 +216,23 @@ def advice(policy, plans, job, provider, model):
     return f'plans: {provider}/{model} is allowed. The preferred {job} route now is {" or ".join(routes)}.'
 
 
-def mark_limit(policy, home, plan, now):
+def mark_limit(policy, home, plan, now, error=""):
     """Mark a plan out after a limit error: until its quota resets when little is left, else for a short window.
-    It never shortens an existing out mark."""
+    Only provider evidence can shorten an automatic Gemini estimate."""
+    if gemini(plan, policy['plans'][plan]):
+        reset = gemini_usage.reset_time(error, now)
+
+        def replace(reopening):
+            held = active_mark(home, plan, now)
+            if held.get('state') != OUT:
+                return True
+            if not reset:
+                return False
+            return not reopening or held.get('source') == 'estimate'
+
+        mark(home, plan, OUT, until=reset or now + gemini_usage.WINDOW, now=now,
+             source='provider' if reset else 'estimate', check=replace)
+        return
     reader = READERS.get(policy['plans'][plan].get('usage'))
     reading = reader(home, now) if reader else None
     until = reading.reset if reading and reading.left <= policy['taper_percent'] else now + RETRY_AFTER
@@ -214,7 +262,7 @@ def fallback(policy, home, rows, attempt, error, builder=None, now=None):
         note = dict(note=CREDIT_NOTE)
         mark_no_credits(home, now)
     elif cause == 'limit' and failed:
-        mark_limit(policy, home, failed, now)
+        mark_limit(policy, home, failed, now, error)
     job = job_for(row.get('kind') or row['stage'])
     if job == REVIEW and not builder:
         return dict(action='no-target', **note)

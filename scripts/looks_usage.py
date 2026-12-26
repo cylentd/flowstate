@@ -21,7 +21,6 @@ OUTLIER_LIMIT = 10  # keep the largest receipts on one short list per provider
 KINDS = ("input", "cache_read", "cache_write", "output")
 CODEX_FIELDS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
 CLAUDE_FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
-ANTIGRAVITY_FIELDS = ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
 PROVIDERS = {"codex": "codex", "claudeAgent": "claude", "claudeCredits": "claude", "claude": "claude",
              "antigravity": "antigravity"}
 NATIVE_THREADS = """
@@ -125,19 +124,12 @@ def claude_messages(events):
 
 def antigravity_samples(events, session):
     """Antigravity PLANNER_RESPONSE events carry per-step uncached input, cache read, and output tokens."""
-    seen_steps = set()
-    for event in events:
-        if event.get("type") != "PLANNER_RESPONSE":
-            continue
-        step = event.get("step_index")
-        if step is not None:
-            if step in seen_steps:
-                continue
-            seen_steps.add(step)
-        values = counts(event, ANTIGRAVITY_FIELDS)
-        stamp = event.get("created_at")
-        if values is not None and any(values) and stamp:
-            yield Sample(stamp, "antigravity", label(event.get("model")), session, *values)
+    from looks_api import ledger
+    ledger()  # makes the shared Flowstate parser importable in the job copy
+    from flowstate_core.gemini_usage import planner_steps
+
+    for event, values in planner_steps(events):
+        yield Sample(event["created_at"], "antigravity", label(event.get("model")), session, *values)
 
 
 def unique_messages(messages, seen):

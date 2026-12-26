@@ -54,14 +54,20 @@ def delegate(role, route, thread="lead", *, task="Do it", effort=None, effort_ke
     ("review", NEON), ("review", ASTRA), ("review", OPUS),
 ])
 def test_healthy_plans_allow_the_best_routes(role, route):
-    assert delegate(role, route) == ("allow", "")
+    options = dict(effort="medium", effort_key="thought_level") if route == NEON else {}
+    assert delegate(role, route, **options) == ("allow", "")
+
+
+def test_gemini_without_thought_level_names_the_fix():
+    kind, text = delegate("review", NEON)
+    assert kind == "deny" and "thought_level" in text and "medium" in text
 
 
 def test_the_second_build_rank_is_best_once_claude_and_codex_are_out(plans):
-    kind, text = delegate("implementation", NEON)
+    kind, text = delegate("implementation", NEON, effort="medium", effort_key="thought_level")
     assert (kind, "claude-sonnet-5-6" in text, "gpt-6.3-astra" in text) == ("warn", True, True)
     plans(claude="out", codex="out")
-    assert delegate("implementation", NEON) == ("allow", "")
+    assert delegate("implementation", NEON, effort="medium", effort_key="thought_level") == ("allow", "")
 
 
 def test_off_list_route_on_a_healthy_plan_warns_and_names_the_preferred_one():
