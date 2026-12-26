@@ -70,7 +70,7 @@ jobs:
     name: Platform (${{ matrix.os }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 55  # The full lane alone may take 40 minutes (scripts/platform_check.py).
     strategy:
       fail-fast: false
       matrix:

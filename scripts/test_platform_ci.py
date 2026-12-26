@@ -173,6 +173,13 @@ def test_runner_bootstraps_shell_and_checks_toolchain_before_installing_packages
     assert job.index("sys.prefix != sys.base_prefix") < job.index("pip install")
 
 
+def test_the_full_lane_has_time_to_finish_inside_its_job():
+    # A 20 minute cap cut off hosted Windows and macOS runs with suites still unreported.
+    assert platform_check.FULL_TIMEOUT >= 40 * 60
+    job_seconds = _load_workflow()["jobs"]["platform"]["timeout-minutes"] * 60
+    assert job_seconds >= platform_check.FULL_TIMEOUT + 10 * 60
+
+
 def test_required_suite_must_have_a_report(tmp_path):
     with pytest.raises(ValueError, match="missing.*test_git_land.sh"):
         evidence.read_suite(tmp_path, "scripts/test_git_land.sh", pytest_suite=False)
