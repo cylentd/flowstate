@@ -75,12 +75,15 @@ def batch_events(monkeypatch):
 
 def test_land_subprocess_suites_run_alone_after_parallel_batches(batch_events, tmp_path):
     isolated = [f"scripts/test_{name}.py" for name in ("git_land", "land", "land_safety")]
+    if sys.platform == "win32":
+        isolated.extend(f"scripts/test_{name}.py" for name in ("devserver", "install_jobs", "install_removal"))
     a, b = tmp_path / "a", tmp_path / "b"
     commands = [(name, PASS) for name in isolated]
-    commands += [("a", waits_for_the_other(a, b)), ("b", waits_for_the_other(b, a))]
+    dispatch = "scripts/test_dispatch_install.py"
+    commands += [(dispatch, waits_for_the_other(a, b)), ("b", waits_for_the_other(b, a))]
 
     assert run_suites.run_land_batches(commands, workers=2) == []
-    parallel = [(phase, (name,)) for phase in ("start", "end") for name in ("a", "b")]
+    parallel = [(phase, (name,)) for phase in ("start", "end") for name in (dispatch, "b")]
     assert sorted(batch_events[:len(parallel)]) == sorted(parallel)
     assert batch_events[len(parallel):] == [(phase, (name,)) for name in isolated for phase in ("start", "end")]
 

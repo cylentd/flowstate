@@ -18,6 +18,9 @@ LOUD = "LIVE CHECKOUT BEHIND:"
 
 def git(cwd, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # Use the same system line-ending policy as the sync process after a fixture pull.
+    if "GIT_CONFIG_NOSYSTEM" in os.environ:
+        env["GIT_CONFIG_NOSYSTEM"] = os.environ["GIT_CONFIG_NOSYSTEM"]
     done = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, encoding="utf-8", timeout=30)
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()

@@ -208,12 +208,16 @@ def test_tree_of_a_dead_pid_is_empty():
 
 
 def test_set_priority_lowers_a_child_and_reports_success():
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    # Wait for interpreter startup before changing the running child's priority.
+    code = "import time; print('ready', flush=True); time.sleep(30)"
+    child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
     try:
+        assert child.stdout.readline().strip() == b"ready"
         assert procs.set_priority(child.pid, "idle") is True
         want = psutil.IDLE_PRIORITY_CLASS if os.name == "nt" else 19
         assert psutil.Process(child.pid).nice() == want
     finally:
+        child.stdout.close()
         child.kill()
         child.wait()
 

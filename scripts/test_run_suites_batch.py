@@ -319,7 +319,10 @@ def test_repo_inventory_isolates_session_conftest_while_batching_safe_suites(mon
     session_batches = [batch for batch in batches if any("shared/skills/flowstate/tests/" in n for n, _ in batch)]
     assert session_batches
     assert all(len(batch) == 1 for batch in session_batches)
-    assert len(batches) <= len(commands) // 2
+    # Session-isolated suites launch one each by design, so they stay out of the bound on the safe ones.
+    safe_batches = len(batches) - len(session_batches)
+    safe_suites = len(commands) - sum(map(len, session_batches))
+    assert safe_batches <= safe_suites * 2 // 5
 
 
 def test_queue_environment_isolation_leaves_neighbouring_suites_batchable():
