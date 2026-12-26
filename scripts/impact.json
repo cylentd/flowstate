@@ -89,6 +89,7 @@
     "scripts": {"paths": ["scripts/attempt_receipts.py", "scripts/attempt_usage.py", "scripts/codex_rules.py",
                          "scripts/codex_suite_rules.py", "scripts/conductor-ledger.py",
                          "scripts/conductor_launch.py", "scripts/conductor_registry.py", "scripts/conftest.py",
+                         "scripts/devserver_keeper.py", "scripts/test_devserver_keeper.py",
                          "scripts/egress-guard.ps1",
                          "scripts/full-regression.ps1", "scripts/git-land.sh",
                          "scripts/guard-status.ps1", "scripts/guard-watch.ps1", "scripts/guard_watch.py",
