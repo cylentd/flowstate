@@ -93,6 +93,22 @@ def snapshot(checkout, scope):
                 tree=git_metadata.canonical(git('--show-toplevel')), revision=git('HEAD'), scope=scope)
 
 
+def refuse_stale_parent(checkout, revision):
+    """An isolated worker starts at its parent's commit, so a parent behind the dispatch base gets no receipt
+    (t3-workers.md step 1). A checkout with commits of its own stays with the dispatch preflight and --base-ref."""
+    import preflight  # scripts/ is on the path in the CLI, which is the only caller of start()
+
+    _, base, sha = preflight.resolve_dispatch_base(Path(checkout))
+    if sha is None or sha == revision:
+        return
+    behind = subprocess.run(['git', '-C', checkout, 'merge-base', '--is-ancestor', revision, sha],
+                            capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if behind.returncode == 0:
+        raise Fail(f'stale parent checkout: HEAD {revision[:12]} is behind {base} ({sha[:12]}), and the worker '
+                   f'would start there. Run `git merge --ff-only {base}` in that checkout, or dispatch from one '
+                   f'already at {base}.', 2)
+
+
 def public(row):
     """A receipt as commands print it. The stored row keeps the checkout baseline."""
     return {key: value for key, value in row.items() if key != BASELINE_FIELD}
@@ -160,6 +176,8 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
             raise Fail(f'logical attempt already open: {attempt}; verify and close before retry', 2)
     from . import worker_fleet  # worker_fleet imports this module
     worker_fleet.require_slot(rows, remote_env)
+    if row['isolated']:
+        refuse_stale_parent(args.checkout, row['expected']['revision'])
     brief = brief_lint.require(args.brief, args.attempt, rows, kind, row['expected']['revision'],
                                date.fromisoformat(row['started'][:len('YYYY-MM-DD')]))
     named = owner_named.record(rows, row, args.builder_attempt, brief, route)

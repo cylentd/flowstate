@@ -420,3 +420,57 @@ def test_attempt_start_releases_a_stale_slot_without_another_write(expiry_ledger
     rows = json.loads(path.read_bytes())['attempts']
     assert rows['stale'] == dict(row, outcome='expired', closed=EXPIRY_STAMP)
     assert rows['retry']['outcome'] == 'open'
+
+
+@pytest.fixture
+def parent_checkout(tmp_path):
+    """A parent checkout one commit behind origin/main, already fetched, with a local edit."""
+    origin, parent, other = (tmp_path / name for name in ('origin.git', 'parent', 'other'))
+    git('init', '--bare', '-b', 'main', str(origin))
+    git('init', '-b', 'main', str(parent))
+
+    def commit(repo, message):
+        git('-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=',
+            'commit', '--allow-empty', '-m', message)
+
+    commit(parent, 'base')
+    git('-C', str(parent), 'remote', 'add', 'origin', str(origin))
+    git('-C', str(parent), 'push', 'origin', 'main')
+    git('clone', str(origin), str(other))
+    commit(other, 'landed elsewhere')
+    git('-C', str(other), 'push', 'origin', 'main')
+    git('-C', str(parent), 'fetch', 'origin')
+    (parent / 'wip.txt').write_text('uncommitted\n', encoding='utf-8')
+    return parent, commit
+
+
+def isolated_start(tmp_path, parent, ok, *extra):
+    return cmd(tmp_path / 'ledger', 'attempt-start', 'worker', '--task', 'job', '--stage', 'build', '--scope', 'alpha',
+               '--provider', 'codex', '--model', 'fixture', '--checkout', str(parent), *extra,
+               '--brief', brief(tmp_path, 'worker'), ok=ok)
+
+
+def head(repo):
+    return subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def test_isolated_dispatch_from_a_stale_parent_is_refused_and_names_the_fix(tmp_path, parent_checkout):
+    parent, _ = parent_checkout
+    before = head(parent)
+    error = isolated_start(tmp_path, parent, False, '--isolated')
+    assert 'behind origin/main' in error and 'merge --ff-only origin/main' in error
+    ledger = tmp_path / 'ledger' / 'ledger.json'
+    assert not ledger.exists() or not json.loads(ledger.read_bytes()).get('attempts')
+    assert head(parent) == before and (parent / 'wip.txt').read_text(encoding='utf-8') == 'uncommitted\n'
+
+
+@pytest.mark.parametrize('case', ['current', 'own-commits', 'shared'])
+def test_dispatch_that_is_not_a_stale_isolated_parent_starts(tmp_path, parent_checkout, case):
+    parent, commit = parent_checkout
+    if case == 'current':
+        git('-C', str(parent), 'merge', '--ff-only', 'origin/main')
+    elif case == 'own-commits':
+        commit(parent, 'candidate under review')
+    extra = () if case == 'shared' else ('--isolated',)
+    assert isolated_start(tmp_path, parent, True, *extra)['expected']['revision'] == head(parent)
