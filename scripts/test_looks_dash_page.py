@@ -261,7 +261,10 @@ def test_switching_views_adds_no_second_listener(opened):
 
 
 def test_the_questions_stylesheet_does_not_crush_the_landed_chart(opened):
+    from playwright.sync_api import expect
     page = opened()
+    # The live feed replaces the snapshot bars. Read styles on the final chart.
+    expect(page.locator("#refresh")).to_have_text("Refresh")
     day = page.locator("#dash .bar").first
     day.wait_for(state="attached")
     style = "e => [getComputedStyle(e).overflow, getComputedStyle(e).backgroundColor]"
