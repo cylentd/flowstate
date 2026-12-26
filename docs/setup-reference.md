@@ -87,7 +87,7 @@ If you already set `core.hooksPath` for all your repos, the installer keeps your
 
 ### Background jobs
 
-Windows gets these ten jobs. macOS gets only `worktree-sweep`, and Linux gets none.
+Windows gets these ten jobs. macOS gets only `devserver` and `worktree-sweep`, and Linux gets none.
 
 | Job | Runs | What it does |
 |---|---|---|
@@ -108,8 +108,9 @@ the newest `main` on `origin` before every run.
 To turn a job off:
 
 1. On Windows, disable it in Task Scheduler. On macOS, run
-   `launchctl bootout gui/$UID/flowstate.worktree-sweep` and delete
-   `~/Library/LaunchAgents/flowstate.worktree-sweep.plist`.
+   `launchctl bootout gui/$UID/flowstate.<job>` and delete
+   `~/Library/LaunchAgents/flowstate.<job>.plist`. The server `devserver` started keeps running until
+   you stop it or restart the Mac.
 2. Add its name to `install.preserveDisabledJobs` in `~/.flowstate/config.json`, so the next install
    leaves it off.
 

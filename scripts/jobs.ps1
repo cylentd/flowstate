@@ -81,8 +81,10 @@ $Jobs = @(
         # has a newer devserver.py. Every 5 minutes caps an outage (a reboot, a kill) at 5 minutes.
         # Hidden is wscript in Owner's own logon session, not S4U, so the server can read his profile.
         # Retry is safe: every run is the same idempotent check.
-        Name = "devserver"; Owner = "agent-config"; Group = "This machine"
+        # Mac: launchd_jobs.py runs MacScript, the Python keeper; Windows runs Script.
+        Name = "devserver"; Owner = "agent-config"; Group = "This machine"; Mac = $true
         Script = "$JobsRepo\scripts\devserver.ps1"; WorkDir = $JobsRepo
+        MacScript = "$JobsRepo\scripts\devserver_keeper.py"
         EveryMinutes = 5; Hidden = $true
         Log = "$JobsHome\.agent-jobs\devserver.log"; MaxLogAgeHours = 2; Retry = $true
         Blurb = "Keeps the shared dev server up on 127.0.0.1:8000, one URL prefix per project."

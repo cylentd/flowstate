@@ -64,9 +64,10 @@ def mac(monkeypatch, tmp_path):
     return machine
 
 
-def test_only_the_worktree_sweep_is_marked_for_macos():
+def test_the_sweep_and_the_devserver_are_marked_for_macos():
     jobs = launchd_jobs.mac_jobs((ROOT / "scripts/jobs.ps1").read_text(encoding="utf-8-sig"))
-    assert jobs == [launchd_jobs.Job("worktree-sweep", "scripts/worktree_sweep.py", 60)]
+    assert jobs == [launchd_jobs.Job("devserver", "scripts/devserver_keeper.py", 5),
+                    launchd_jobs.Job("worktree-sweep", "scripts/worktree_sweep.py", 60)]
 
 
 @pytest.mark.parametrize("body", [
@@ -86,6 +87,16 @@ def test_registration_loads_an_hourly_agent_that_runs_the_refreshed_copy(mac):
     assert agent["ProgramArguments"][1:] == [
         str(mac.home / run_job.CODE / "scripts/run_job.py"), "scripts/worktree_sweep.py"]
     assert LABEL in launchctl.loaded
+
+
+def test_registration_loads_the_devserver_keeper_every_five_minutes(mac):
+    launchctl = Launchctl()
+    assert mac.sync(launchctl)
+    agent = plistlib.loads(mac.plist.with_name("flowstate.devserver.plist").read_bytes())
+    assert agent["Label"] == "flowstate.devserver" and agent["StartInterval"] == 300
+    assert agent["ProgramArguments"][1:] == [
+        str(mac.home / run_job.CODE / "scripts/run_job.py"), "scripts/devserver_keeper.py"]
+    assert "flowstate.devserver" in launchctl.loaded
 
 
 def test_a_registered_agent_is_left_alone(mac):
@@ -118,9 +129,9 @@ def test_a_refused_registration_is_a_problem(mac):
 
 def test_a_job_kept_disabled_must_not_be_loaded(mac):
     launchctl = Launchctl()
-    assert mac.sync(launchctl, preserve=("worktree-sweep",))
+    assert mac.sync(launchctl, preserve=("devserver", "worktree-sweep"))
     assert launchctl.changes == [] and not mac.plist.exists()
-    assert not mac.sync(Launchctl(loaded=[LABEL]), preserve=("worktree-sweep",))
+    assert not mac.sync(Launchctl(loaded=[LABEL]), preserve=("devserver", "worktree-sweep"))
 
 
 def test_a_home_that_is_not_the_accounts_is_never_registered(mac, monkeypatch):
