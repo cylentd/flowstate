@@ -96,7 +96,7 @@ def test_a_failed_process_query_is_unknown_not_idle(monkeypatch, broken, failure
 # ---------- the shared dev server ----------
 
 @pytest.mark.parametrize("mount, held", [
-    ("{wt}", True), ("{wt}/dist", True), ("{homes}", True), ("{repo}/.claude", True),
+    ("{wt}", True), ("{wt}/dist", True), ("{homes}", False), ("{repo}/.claude", False),
     ("{repo}", False), ("{repo}/..", False), ("{wt}-2", False), ("{repo}/dist", False),
 ], ids=["worktree", "build-inside", "worktrees-folder", "above-that", "whole-repo", "all-repos", "similar-name", "repo-build"])
 def test_what_the_dev_server_serves_is_kept(env, mount, held):
@@ -109,14 +109,19 @@ def test_what_the_dev_server_serves_is_kept(env, mount, held):
     assert (reasons(result)["w"] == "served by the dev server") is held
 
 
-def test_a_mount_on_every_repos_t3_worktrees_keeps_them(env):
+@pytest.mark.parametrize("mount, held", [
+    ("{t3}", False), ("{t3}/demo", False), ("{wt}", True), ("{wt}/dist", True),
+], ids=["all-t3-worktrees", "repo-t3-worktrees", "t3-worktree", "t3-worktree-subdir"])
+def test_a_mount_on_t3_worktrees_container_does_not_keep_them(env, mount, held):
     wt = env.root / "t3/demo/w"
     env.cfg.mounts = str(env.root / "mounts.json")
     subprocess.run(["git", "-C", str(env.repo), "worktree", "add", str(wt), "-b", "w", "origin/main"],
                    check=True, capture_output=True)
-    (env.root / "mounts.json").write_text(json.dumps({"all": env.cfg.t3}), encoding="utf-8")
-    env.run()
-    assert wt.exists()
+    folder = mount.format(t3=env.cfg.t3, wt=wt)
+    (env.root / "mounts.json").write_text(json.dumps({"all": folder}), encoding="utf-8")
+    result = env.run()
+    assert wt.exists() is held
+    assert (reasons(result)["w"] == "served by the dev server") is held
 
 
 @pytest.mark.parametrize("content, kept", [(None, False), ("{half", True), ("[1]", True), ('{"a": 1}', True)],

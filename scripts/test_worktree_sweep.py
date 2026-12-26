@@ -424,3 +424,109 @@ def test_wake_home_is_outside_every_worktree_home_so_it_is_never_swept(tmp_path)
     facts = ws.gather(repo, wake, ws.homes_for(cfg, repo), [], [])
     assert facts.in_home is False
     assert ws.classify(facts, now=0).kind == "skip"
+
+
+# ---------- review fixes (2026-12-26): two data-loss paths ----------
+
+def write(wt, rel, text):
+    (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+    (wt / rel).write_text(text, encoding="utf-8")
+
+
+def ignore_dist(env):
+    write(env.repo, ".git/info/exclude", "dist-*\n")
+
+
+@pytest.mark.parametrize("rel", ["docs/testing/ui/dist-feedback.md", "dist-notes.md"])
+def test_ignored_file_named_like_a_cache_folder_keeps_the_worktree(env, rel):
+    ignore_dist(env)
+    wt = env.worktree("df")
+    write(wt, rel, "feedback\n")
+    result = env.run()
+    assert (wt / rel).read_text(encoding="utf-8") == "feedback\n"
+    assert result.rows[0]["reason"] == "kept: ignored files: " + rel
+
+
+def test_ignored_folders_matching_a_cache_pattern_do_not_keep(env):
+    ignore_dist(env)
+    wt = env.worktree("dc")
+    write(wt, "docs/testing/ui/dist-preview/bundle.js", "js")
+    write(wt, "dist-out/app.js", "js")
+    env.run()
+    assert not wt.exists()
+
+
+@pytest.mark.parametrize("rel, cache", [
+    ("docs/testing/ui/dist-feedback.md", False), ("build", False), ("app.log/", False),
+    (".claude/settings.local.json/", False), ("dist-preview/", True), ("docs/testing/ui/dist-preview/bundle.js", True),
+    ("node_modules/", True), ("docs/testing/ui/debug.log", True),
+])
+def test_cache_patterns_tell_folders_from_files(rel, cache):
+    assert g.is_cache(rel) is cache
+
+
+def stage(wt, rel, text="staged\n"):
+    write(wt, rel, text)
+    git(wt, "add", rel)
+
+
+@pytest.mark.parametrize("rel, on_disk", [
+    ("tracked.txt", "working\n"), ("tracked.txt", "one\n"), ("added.txt", "working\n"),
+], ids=["modified-twice", "modified-then-reverted", "added-then-modified"])
+def test_staged_version_replaced_on_disk_keeps_the_worktree(env, rel, on_disk):
+    wt = env.worktree("st")
+    stage(wt, rel)
+    write(wt, rel, on_disk)
+    result = env.run()
+    assert git(wt, "show", f":{rel}") == "staged"
+    assert result.rows[0]["reason"] == "kept: staged changes: " + rel
+
+
+@pytest.mark.parametrize("rel", ["added.txt", "tracked.txt"])
+def test_staged_version_deleted_on_disk_keeps_the_worktree(env, rel):
+    wt = env.worktree("st")
+    stage(wt, rel)
+    (wt / rel).unlink()
+    result = env.run()
+    assert git(wt, "show", f":{rel}") == "staged"
+    assert result.rows[0]["reason"] == "kept: staged changes: " + rel
+
+
+def test_staged_deletion_of_a_file_still_on_disk_keeps_the_worktree(env):
+    wt = env.worktree("st")
+    git(wt, "rm", "--cached", "tracked.txt")
+    result = env.run()
+    assert (wt / "tracked.txt").exists()
+    assert result.rows[0]["reason"] == "kept: staged changes: tracked.txt"
+
+
+def test_staged_file_git_would_pair_into_a_rename_keeps_the_worktree(env):
+    wt = env.worktree("st")
+    stage(wt, "added.txt")
+    (wt / "added.txt").unlink()
+    write(wt, "other.txt", "staged\n")
+    git(wt, "add", "--intent-to-add", "other.txt")
+    env.run()
+    assert git(wt, "show", ":added.txt") == "staged"
+
+
+def test_snapshot_refuses_when_staged_differs_from_the_working_file(env):
+    wt = env.worktree("st")
+    stage(wt, "tracked.txt")
+    write(wt, "tracked.txt", "working\n")
+    assert g.snapshot(str(wt), "st") == (None, "staged changes: tracked.txt")
+
+
+def test_staged_matching_the_working_file_keeps_the_worktree(env):
+    wt = env.worktree("st")
+    stage(wt, "tracked.txt")
+    result = env.run()
+    assert git(wt, "show", ":tracked.txt") == "staged"
+    assert result.rows[0]["reason"] == "kept: staged changes: tracked.txt"
+    assert "wip/st" not in env.branches()
+
+
+def test_changed_files_reports_the_whole_path_of_an_unstaged_edit(env):
+    wt = env.worktree("cf")
+    write(wt, "tracked.txt", "edited\n")
+    assert g.changed_files(str(wt)) == (["tracked.txt"], [])

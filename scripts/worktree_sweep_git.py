@@ -1,12 +1,11 @@
 """Git and filesystem I/O for worktree_sweep.py. Every git call passes core.longpaths (one capture path
 broke `git add` on 2026-11-20)."""
 from datetime import timedelta
-import filecmp
 import fnmatch
+import glob
 import hashlib
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 import time
@@ -15,6 +14,7 @@ import time
 CACHE_DIRS = ("node_modules", "dist", "dist-*", "build", ".vite", "__pycache__", ".pytest_cache",
               "coverage", "test-results", "playwright-report", ".cache", ".turbo", ".impeccable")
 CACHE_FILES = ("*.log",)
+LOCAL_SETTINGS = ".claude/settings.local.json"  # per-session allow rules, rebuilt by use
 T3_RETENTION_S = timedelta(days=30).total_seconds()  # merged checkpoint history
 # Ignored screenshots: copied to the capture store before removal (they no longer live in git).
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm")
@@ -31,6 +31,7 @@ GIT_TIMEOUT_S = 120   # status or add on a 3 GB worktree on a busy disk; a hung 
 FETCH_TIMEOUT_S = 60  # a fetch that has not answered in a minute is treated as failed
 TIMEOUT_RC = 124      # exit code reported for a timed-out call (the coreutils convention)
 HASH_LEN = 8          # hex characters of a content hash used to name a colliding capture
+JUNCTION_TAG = 0xA0000003  # Windows IO_REPARSE_TAG_MOUNT_POINT, as os.lstat reports it
 
 
 def git(path, *args, env=None, timeout=GIT_TIMEOUT_S):
@@ -41,7 +42,8 @@ def git(path, *args, env=None, timeout=GIT_TIMEOUT_S):
                            text=True, encoding="utf-8", errors="replace", env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return TIMEOUT_RC, "", f"timed out after {timeout}s"
-    return r.returncode, r.stdout.strip(), r.stderr.strip()
+    # rstrip only: the first line of `status --porcelain` can start with a space that is part of its status code.
+    return r.returncode, r.stdout.rstrip(), r.stderr.strip()
 
 
 def fetch(repo):
@@ -69,30 +71,38 @@ def list_worktrees(repo):
 
 
 def is_cache(rel):
-    parts = rel.replace("\\", "/").strip("/").split("/")
-    if parts == [".claude", "settings.local.json"]:
+    """A folder's rel ends with "/". CACHE_DIRS match folders only and CACHE_FILES match files only."""
+    if rel == LOCAL_SETTINGS:
         return True
-    if any(fnmatch.fnmatch(p, pat) for p in parts[:-1] for pat in CACHE_DIRS):
+    *folders, file = rel.replace("\\", "/").split("/")  # a folder leaves file empty
+    if any(fnmatch.fnmatch(p, pat) for p in folders for pat in CACHE_DIRS):
         return True
-    last = parts[-1]
-    return any(fnmatch.fnmatch(last, pat) for pat in CACHE_DIRS + CACHE_FILES)
+    return any(fnmatch.fnmatch(file, pat) for pat in CACHE_FILES)
 
 
 class GitFailed(RuntimeError):
     """A git call whose answer a removal depends on failed or timed out: the worktree must be left alone."""
 
 
-def _must(path, *args):
+def _must(path, *args, env=None):
     """Run git and raise on any failure, so a timeout never reads as an empty (all clear) answer."""
-    rc, out, err = git(path, *args)
+    rc, out, err = git(path, *args, env=env)
     if rc != 0:
         raise GitFailed(f"git {' '.join(args[:2])} failed ({rc}): {err[-ERR_TAIL:]}")
     return out
 
 
+def _names(path, *args, env=None):
+    """The NUL-separated entries a git command prints."""
+    return [e for e in _must(path, *args, env=env).split("\0") if e]
+
+
 def _status(path, *args):
-    out = _must(path, "status", "--porcelain=v1", "-z", *args)
-    return [e for e in out.split("\0") if e]
+    return _names(path, "status", "--porcelain=v1", "-z", *args)
+
+
+def shown(names):
+    return ", ".join(names[:MAX_NAMES_REPORTED])
 
 
 def changed_files(path):
@@ -111,37 +121,98 @@ def changed_files(path):
     return tracked, untracked
 
 
-def _walk_ignored(path, rel, out, nested, unreadable):
-    def failed(err):
-        unreadable.append("unreadable: " + rel)
-    for root, dirs, files in os.walk(os.path.join(path, rel), onerror=failed):
-        here = os.path.relpath(root, path).replace("\\", "/")
-        if ".git" in dirs or ".git" in files:  # a repo inside an ignored folder: git would not keep its history
-            nested.append(here)
-        dirs[:] = [d for d in dirs if d != ".git" and not is_cache(d)]
-        out.extend(f"{here}/{f}" for f in files if not is_cache(f"{here}/{f}"))
+def unsaved_index(path, *where):
+    """Why the worktree's index must outlive this run, or "" when it is HEAD with no flags. A snapshot saves the
+    disk only, so any other index keeps the worktree. where: --git-dir=..., for a worktree whose folder is gone."""
+    # --ignore-submodules=none: a .gitmodules "ignore = all" would otherwise hide a staged submodule commit.
+    staged = _names(path, *where, "diff-index", "--cached", "--name-only", "-z", "--ignore-submodules=none", "HEAD")
+    if staged:
+        return "staged changes: " + shown(staged)
+    # ls-files -v: "S" is skip-worktree, a lower-case letter is assume-unchanged. Status never reports their edits.
+    tagged = [e.split(" ", 1) for e in _names(path, *where, "ls-files", "-v", "-z")]
+    hidden = [n for tag, n in tagged if tag == "S" or tag.islower()]
+    return "files git status is told to skip: " + shown(hidden) if hidden else ""
+
+
+def missing_unsaved_index(repo, path):
+    """unsaved_index for a worktree whose folder is gone: git still holds its index, and removal drops it."""
+    common = _must(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    wanted = os.path.normcase(os.path.realpath(os.path.join(path, ".git")))
+    for pointer in glob.glob(os.path.join(glob.escape(common), "worktrees", "*", "gitdir")):
+        admin = os.path.dirname(pointer)
+        with open(pointer, encoding="utf-8") as fh:
+            target = os.path.join(admin, fh.read().strip())  # git may write it relative to its own folder
+        if os.path.normcase(os.path.realpath(target)) == wanted:
+            return unsaved_index(repo, "--git-dir=" + admin)
+    raise GitFailed("no git record of the missing worktree " + path)
+
+
+def _rebuildable(rel, tracked_dirs):
+    """is_cache, judged below the deepest folder that holds tracked files: a tracked build/ is source, not a cache.
+    A match can only keep more: the part below it and the whole path must both be cache."""
+    parts = rel.split("/")
+    for i in range(len(parts) - 1, 0, -1):
+        if "/".join(parts[:i]).casefold() in tracked_dirs:
+            return rel == LOCAL_SETTINGS or (is_cache(rel) and is_cache("/".join(parts[i:])))
+    return is_cache(rel)
+
+
+def _tracked_dirs(path):
+    """Folders holding a file that the index or HEAD tracks: a staged deletion or move must not make one a cache.
+    Casefolded, because a folder recased on disk (build -> Build) keeps its old name in git."""
+    found = set()
+    for name in _names(path, "ls-files", "-z") + _names(path, "ls-tree", "-r", "--name-only", "-z", "HEAD"):
+        folder = os.path.dirname(name.casefold())
+        while folder and folder not in found:
+            found.add(folder)
+            folder = os.path.dirname(folder)
+    return found
 
 
 def scan_ignored(path):
-    """(files, nested repos, unreadable folders) among ignored content that is not a rebuildable cache.
-    Collapsed ignored folders are walked."""
-    out, nested, unreadable = [], [], []
-    # "matching" lists a folder that matches an ignore rule whole; the default mode hides one that holds only a
-    # nested repo, which is exactly the content this scan must see.
+    """(captures, blockers) among ignored content that is not a rebuildable cache. A blocker is a file with no
+    other copy, or a folder that could not be read."""
+    out, unreadable, tracked = [], [], _tracked_dirs(path)
     for e in _status(path, "--ignored=matching", "--untracked-files=normal"):
         rel = e[PATH_AT:]
-        if not e.startswith("!! ") or is_cache(rel.rstrip("/")):
+        if not e.startswith("!! ") or _rebuildable(rel, tracked):
             continue
-        if rel.endswith("/"):
-            _walk_ignored(path, rel, out, nested, unreadable)
-        else:
+        if not rel.endswith("/"):
             out.append(rel)
-    return sorted(out), sorted(nested), sorted(unreadable)
+            continue
+        for root, dirs, files in os.walk(os.path.join(path, rel),
+                                         onerror=lambda err, rel=rel: unreadable.append("unreadable: " + rel)):
+            here = os.path.relpath(root, path).replace("\\", "/")
+            dirs[:] = [d for d in dirs if d != ".git" and not _rebuildable(f"{here}/{d}/", tracked)]
+            out.extend(f"{here}/{f}" for f in files if not _rebuildable(f"{here}/{f}", tracked))
+    return sorted(i for i in out if is_image(i)), sorted(i for i in out if not is_image(i)) + sorted(unreadable)
 
 
-def untracked_nested(path, untracked):
-    """Untracked folders that hold their own .git: `git add -A` would store them as a gitlink."""
-    return [u for u in untracked if u.endswith("/") and os.path.exists(os.path.join(path, u, ".git"))]
+def foreign_folders(path):
+    """Folders, caches included, that a removal must not touch: another repo, whose history no snapshot keeps, and
+    a Windows junction, which git empties at its target."""
+    found = []
+
+    def failed(err):
+        found.append(f"unreadable: {err.filename}")
+    for root, dirs, files in os.walk(path, onerror=failed):
+        here = os.path.relpath(root, path).replace("\\", "/")
+        # Casefolded: Windows and macOS open .GIT/head as a repo.
+        folders, names = {d.casefold() for d in dirs}, {f.casefold() for f in files}
+        bare = "head" in names and "objects" in folders
+        if here != "." and (bare or ".git" in folders or ".git" in names):
+            found.append("nested repo: " + here)
+        junctions = [d for d in dirs if _is_junction(os.path.join(root, d))]
+        found.extend("junction: " + os.path.normpath(f"{here}/{d}").replace("\\", "/") for d in junctions)
+        dirs[:] = [d for d in dirs if d != ".git" and d not in junctions]
+    return found
+
+
+def _is_junction(folder):
+    try:
+        return getattr(os.lstat(folder), "st_reparse_tag", 0) == JUNCTION_TAG
+    except OSError:
+        return False  # os.walk reports a folder it cannot open
 
 
 def newest_mtime(path, rels):
@@ -204,72 +275,98 @@ def make_branch(repo, name, sha):
 def matches_worktree(path, env):
     """True when the temporary index holds every tracked and untracked non-ignored file as it is on disk."""
     changed = git(path, "diff-files", "--quiet", env=env)[0]
-    _, untracked, _ = git(path, "ls-files", "-o", "--exclude-standard", env=env)
-    return changed == 0 and not untracked
+    return changed == 0 and not _names(path, "ls-files", "-o", "--exclude-standard", "-z", env=env)
 
 
-def snapshot(path, folder):
-    """Commit tracked changes plus untracked non-ignored files on HEAD through a temporary index."""
+def disk_tree(path):
+    """(tree, "") holding tracked changes plus untracked non-ignored files, or (None, why not). The real index is
+    not touched."""
+    why = unsaved_index(path)
+    if why:
+        return None, why
+    folder = os.path.basename(path.rstrip("/\\"))
     tmp = os.path.join(tempfile.gettempdir(), f"wtsweep-{os.getpid()}-{folder}.index")
     env = dict(os.environ, GIT_INDEX_FILE=tmp)
     try:
-        head = git(path, "rev-parse", "HEAD")[1]
-        git(path, "read-tree", "HEAD", env=env)
-        rc, _, err = git(path, "add", "-A", env=env)
-        if rc:
-            return None, err
-        tree = git(path, "write-tree", env=env)[1]
-        if not matches_worktree(path, env):
-            return None, "snapshot does not match the worktree"
-        rc, sha, err = git(path, "commit-tree", tree, "-p", head, "-m",
-                           f"wip snapshot of {folder} before worktree cleanup", env=env)
-        return (sha, "") if rc == 0 and sha else (None, err)
+        _must(path, "read-tree", "HEAD", env=env)
+        _must(path, "add", "-A", env=env)
+        tree = _must(path, "write-tree", env=env)
+        return (tree, "") if matches_worktree(path, env) else (None, "snapshot does not match the worktree")
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+
+
+def snapshot(path, folder):
+    """Commit what is on disk on top of HEAD, on no branch yet. Returns (sha, "") or (None, why not)."""
+    tree, err = disk_tree(path)
+    if not tree:
+        return None, err
+    rc, sha, err = git(path, "commit-tree", tree, "-p", "HEAD", "-m",
+                       f"wip snapshot of {folder} before worktree cleanup")
+    return (sha, "") if rc == 0 and sha else (None, err)
+
+
+def changed_since(path, head, sha, dest):
+    """The last look before a removal: why it would lose something, or "". sha is the wip snapshot of a dirty
+    worktree, None for a clean one."""
+    if _must(path, "rev-parse", "HEAD") != head:
+        return "HEAD moved during the sweep"
+    captures, blockers = scan_ignored(path)
+    late = blockers + uncopied(path, captures, dest) + foreign_folders(path)
+    if late:
+        return "not saved: " + shown(late)
+    if sha is None:
+        return "dirty on re-check" if any(changed_files(path)) else unsaved_index(path)
+    tree, err = disk_tree(path)
+    return err or ("" if tree == _must(path, "rev-parse", sha + "^{tree}") else "changed during the sweep")
 
 
 def is_image(rel):
     return rel.lower().endswith(IMAGE_EXTS)
 
 
-def copy_captures(path, rels, repo_name, store):
-    """Copy ignored screenshots and video into store/<repo>/<relpath>. Never overwrites: identical bytes are
-    skipped, different bytes go beside it as <stem>.<8 hex of content hash><ext>."""
+def _digest(file):
+    with open(file, "rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def _capture_path(src, dst):
+    """Where src is or belongs in the store: dst, or <stem>.<8 hex of content hash><ext> when dst has other bytes."""
+    digest = _digest(src)
+    if not os.path.exists(dst) or _digest(dst) == digest:
+        return dst
+    stem, ext = os.path.splitext(dst)
+    return f"{stem}.{digest[:HASH_LEN]}{ext}"
+
+
+def uncopied(path, rels, dest):
+    """The captures with no byte-identical copy in the store."""
+    out = []
     for rel in rels:
-        src, dst = os.path.join(path, rel), os.path.join(store, repo_name, rel)
-        try:
-            if os.path.exists(dst) and filecmp.cmp(src, dst, shallow=False):
-                continue
-            if os.path.exists(dst):
-                with open(src, "rb") as fh:
-                    digest = hashlib.sha256(fh.read()).hexdigest()[:HASH_LEN]
-                stem, ext = os.path.splitext(dst)
-                dst = f"{stem}.{digest}{ext}"
-                if os.path.exists(dst):  # same hash: the same content is already stored
-                    continue
+        src = os.path.join(path, rel)
+        dst = _capture_path(src, os.path.join(dest, rel))
+        if not os.path.exists(dst) or _digest(dst) != _digest(src):
+            out.append(rel)
+    return out
+
+
+def copy_captures(path, rels, dest):
+    """Copy ignored screenshots and video into dest/<relpath>, never overwriting. Returns those not stored."""
+    for rel in rels:
+        src = os.path.join(path, rel)
+        dst = _capture_path(src, os.path.join(dest, rel))
+        if not os.path.exists(dst):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst)
-        except OSError:
-            return False
-    return True
-
-
-def _force_writable(func, p, _exc):
-    os.chmod(p, stat.S_IWRITE)
-    func(p)
+    return uncopied(path, rels, dest)
 
 
 def remove_worktree(repo, path, force):
-    """Remove through git, then rmtree what a locked file left. Returns (ok, error text)."""
-    args = ["worktree", "remove"] + (["--force"] if force else []) + [path]
-    rc, _, err = git(repo, *args)
-    if rc and os.path.isdir(path) and "is not a working tree" not in err:
-        return False, err[-ERR_TAIL:]
-    if os.path.isdir(path):
-        shutil.rmtree(path, onerror=_force_writable)
-    if os.path.isdir(path):
-        return False, "folder left after git removed it"
+    """Remove through git only. Whatever git leaves is left alone. Returns (ok, error text)."""
+    rc, _, err = git(repo, "worktree", "remove", *(["--force"] if force else []), path)
+    if rc or os.path.isdir(path):
+        return False, err[-ERR_TAIL:] or "folder left after git removed it"
     return True, ""
 
 
