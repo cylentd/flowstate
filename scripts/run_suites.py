@@ -84,6 +84,7 @@ TEST_CASE_BASES = {
     for base in (name, f"unittest.{name}")
 }
 OUTPUT_TAIL = 2000  # characters of a failed suite's output, enough for its failing cases
+NAMED_WIDTH = 200  # characters of one FAILED line, so about nine fit inside OUTPUT_TAIL
 SLOWEST_RECORDED = 10  # #1118: retain ten pytest durations per suite for ranking test cuts
 PYTEST_DURATIONS_BLOCK = re.compile(
     r"^=+ slowest \d+ durations =+\n(?:\d+\.\d+s (?:call|setup|teardown)[ \t]+[^\n]+\n)*",
@@ -731,11 +732,14 @@ def suite_result(argv, cases):
     counts = Counter()
     skips = Counter()
     failures = []
+    named = []  # printed last, so they survive the cut to OUTPUT_TAIL
     for case in cases:
         error = next((marker for marker in case if marker.tag in {"error", "failure"}), None)
         skipped = case.find("skipped")
         if error is not None:
             counts["failed" if error.tag == "failure" else "error"] += 1
+            reason = (error.get("message") or "").partition("\n")[0]
+            named.append(f"FAILED {case.get('name', '')}: {reason}"[:NAMED_WIDTH])
             failures.extend([case.get("name", ""), error.text or error.get("message", "")])
             failures.extend(capture.text for capture in case if capture.tag in {"system-out", "system-err"}
                             and capture.text)
@@ -746,7 +750,7 @@ def suite_result(argv, cases):
             counts["passed"] += 1
     summary = ", ".join(f"{count} {outcome}" for outcome, count in counts.items())
     skip_lines = [f"SKIPPED [{count}] {reason}" for reason, count in skips.items()]
-    return subprocess.CompletedProcess(argv, int(bool(failures)), "\n".join([*failures, *skip_lines, summary]), "")
+    return subprocess.CompletedProcess(argv, int(bool(failures)), "\n".join([*failures, *skip_lines, *named, summary]), "")
 
 
 def record_batch(timing, commands, cases, elapsed, stdout):
