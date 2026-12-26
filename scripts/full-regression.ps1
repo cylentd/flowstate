@@ -77,6 +77,9 @@ try {
     if (-not $landCount) { throw "could not verify complete history for $revision" }
     if ((Get-CleanRevision $snapshot) -ne $revision -or
         (Get-FileHash -LiteralPath $headLog -ErrorAction SilentlyContinue).Hash -ne $initialLog) {
+        # The checkout is deleted below, so this is the only record of what changed.
+        git -C $snapshot status --porcelain --untracked-files=normal *>> $log
+        Get-Content -LiteralPath $headLog -Tail 3 -ErrorAction SilentlyContinue | Add-Content -LiteralPath $log  # magic-ok: the last few HEAD moves are enough to name the culprit
         throw "checkout changed during the run (started at $revision)"
     }
 
