@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
+
 import land_recovery
 import land_run
 from constants_landing import INTERRUPTED_EXIT_CODE
@@ -16,10 +18,16 @@ def wait_for_registration(path):
     if not state:
         return False
     owner = state[land_run.OWNER]
-    pid = os.getpid()
+    leaders = {os.getpid()}
+    if os.name == "nt" and sys.prefix != sys.base_prefix:
+        # Popen registers the venv redirector, which waits for this interpreter.
+        # Only accept that parent when the journal owner launched it directly.
+        parent = psutil.Process().parent()
+        if parent and parent.ppid() == owner["pid"] and Path(parent.exe()).samefile(sys.executable):
+            leaders.add(parent.pid)
     registration = land_run.child_path(path)
     while land_recovery.instance_alive(owner) and path.exists():
-        if land_recovery.read_if_present(registration).get("pid") == pid:
+        if land_recovery.read_if_present(registration).get("pid") in leaders:
             return True
         time.sleep(POLL_SECONDS)
     return False

@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import venv
 from contextlib import suppress
 from pathlib import Path
 
@@ -10,6 +11,32 @@ import psutil
 import pytest
 
 import bounded_land as subject
+
+
+@pytest.fixture
+def private_python(tmp_path):
+    root = tmp_path / "venv"
+    venv.create(root, with_pip=False)
+    site = next(root.rglob("site-packages"))
+    (site / "dependencies.pth").write_text(str(Path(psutil.__file__).parents[1]) + "\n", encoding="utf-8")
+    return root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def test_registered_venv_launcher_runs_command(private_python, tmp_path, monkeypatch):
+    marker = tmp_path / "started"
+    log = tmp_path / "lands.jsonl"
+    monkeypatch.setenv("AGENT_TIMELOG", str(log))
+    monkeypatch.setattr(sys, "executable", str(private_python))
+    command = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()", str(marker)]
+    with subject.land_run.recording(Path.cwd(), recovery_log=log) as path:
+        launcher = subject.start_process(command, tmp_path, path, require_registration=True)
+        try:
+            subject.land_recovery.track_child(path, launcher.pid)
+            result = launcher.wait(timeout=10)
+        finally:
+            subject.stop_tree(launcher)
+    assert result == 0
+    assert marker.is_file()
 
 
 @pytest.fixture
