@@ -319,3 +319,20 @@ def test_domain_index_and_lead_prompts_wire_progressive_disclosure():
     assert "~/.agents/references/domains/*.md" in (ROOT / "shared/skills/lead/SKILL.md").read_text(encoding="utf-8")
     assert "~/.agents/references/domains/*.md" in (ROOT / "claude/lead-core.md").read_text(encoding="utf-8")
 
+
+
+def test_wake_checkout_and_rollback_support_deep_schema_paths(tmp_path, monkeypatch):
+    from install_transaction import Change
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    git(tmp_path, "init", "-q")
+    schema = Path(*(["schema"] * 32), "types.xsd")
+    (tmp_path / schema).parent.mkdir(parents=True)
+    (tmp_path / schema).touch()
+    git(tmp_path, "-c", "core.longpaths=true", "add", ".")
+    git(tmp_path, "-c", "core.longpaths=true", "-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-qm", "schema")
+    wake = tmp_path / ".claude/wake-home"
+    change = Change("wake", str(wake), None, [git(tmp_path, "rev-parse", "HEAD")])
+    change.apply()
+    assert (wake / schema).is_file()
+    change.apply(rollback=True)
+    assert not wake.exists()

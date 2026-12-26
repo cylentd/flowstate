@@ -1,10 +1,13 @@
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
-from platform_check import invoke
+import platform_check
+from platform_check import invoke, isolated_env
 from platform_ci import evidence, smoke
 
 
@@ -13,10 +16,23 @@ def _load_workflow():
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def test_platform_workflow_requires_a_self_hosted_runner_for_each_native_os():
+HOSTED_IMAGES = ["ubuntu-latest", "windows-latest", "macos-latest"]
+
+
+def test_no_trigger_github_blocks_on_a_public_repository_and_no_job_left_for_it():
+    workflow = _load_workflow()
+    assert set(workflow[True]) == {"pull_request", "schedule", "workflow_dispatch"}
+    assert set(workflow["jobs"]) == {"pr", "platform"}
+
+
+def test_platform_workflow_runs_the_self_hosted_mac_and_each_hosted_os():
     platform = _load_workflow()["jobs"]["platform"]
-    assert platform["runs-on"] == ["self-hosted", "${{ matrix.os }}"]
-    assert platform["strategy"]["matrix"]["os"] == ["macOS"]
+    assert platform["runs-on"] == "${{ matrix.runner }}"
+    assert platform["strategy"]["fail-fast"] is False
+    assert platform["strategy"]["matrix"] == {"include": [
+        {"os": "macOS", "runner": ["self-hosted", "macOS"]},
+        *({"os": image, "runner": image} for image in HOSTED_IMAGES),
+    ]}
     assert platform["if"] == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
 
 
@@ -33,10 +49,25 @@ def test_shell_launchers_are_executable_in_git(launcher):
     assert entry.stdout.startswith("100755 ")
 
 
-def test_only_pr_checks_use_a_github_hosted_runner():
+def test_only_pr_checks_and_platform_legs_use_github_hosted_runners():
     jobs = _load_workflow()["jobs"]
     hosted = {name: job["runs-on"] for name, job in jobs.items() if "self-hosted" not in job["runs-on"]}
-    assert hosted == {"pr": "ubuntu-latest"}
+    assert hosted == {"pr": "ubuntu-latest", "platform": "${{ matrix.runner }}"}
+
+
+def test_each_platform_leg_uploads_a_distinctly_named_artifact():
+    platform = _load_workflow()["jobs"]["platform"]
+    upload, = (s for s in platform["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    assert upload["with"]["name"] == "platform-${{ matrix.os }}"
+    names = [leg["os"].lower() for leg in platform["strategy"]["matrix"]["include"]]
+    assert len(names) == len(set(names)) == 4
+
+
+def test_the_platform_workflow_is_read_only_and_uses_no_secret():
+    workflow = _load_workflow()
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "permissions" not in workflow["jobs"]["platform"]
+    assert "secrets." not in yaml.safe_dump(workflow)
 
 
 def test_pr_job_keeps_the_check_name_branch_protection_requires():
@@ -96,11 +127,23 @@ def test_a_successful_exit_without_a_remote_update_is_a_failed_land():
 
 
 def test_self_hosted_dependencies_use_a_job_virtual_environment():
-    job = yaml.safe_dump(_load_workflow()["jobs"]["platform"], width=10_000)
-    assert "actions/setup-python" not in job
-    assert "actions/setup-node" not in job
+    steps = _load_workflow()["jobs"]["platform"]["steps"]
+    setups = [s for s in steps if "/setup-" in s.get("uses", "")]
+    assert all(s.get("if") == "runner.environment == 'github-hosted'" for s in setups)
+    job = yaml.safe_dump(steps, width=10_000)
     assert "-m venv" in job
     assert "--with-deps" not in job
+
+
+def test_hosted_platform_legs_install_the_same_python_and_node_as_pr_checks():
+    jobs = _load_workflow()["jobs"]
+    def setups(job):
+        return [(s["uses"], s["with"]) for s in jobs[job]["steps"] if "/setup-" in s.get("uses", "")]
+    assert setups("platform") == setups("pr")
+    steps = jobs["platform"]["steps"]
+    last_setup = max(i for i, s in enumerate(steps) if "/setup-" in s.get("uses", ""))
+    venv = next(i for i, s in enumerate(steps) if "-m venv" in s.get("run", ""))
+    assert last_setup < venv
 
 
 def test_pr_job_installs_the_python_and_node_its_version_check_accepts():
@@ -128,6 +171,13 @@ def test_runner_bootstraps_shell_and_checks_toolchain_before_installing_packages
     assert job.index("process.versions.node") < job.index("-m venv")
     assert job.index("-m venv") < job.index('>> "$GITHUB_PATH"') < job.index("pip install")
     assert job.index("sys.prefix != sys.base_prefix") < job.index("pip install")
+
+
+def test_the_full_lane_has_time_to_finish_inside_its_job():
+    # A 20 minute cap cut off hosted Windows and macOS runs with suites still unreported.
+    assert platform_check.FULL_TIMEOUT >= 40 * 60
+    job_seconds = _load_workflow()["jobs"]["platform"]["timeout-minutes"] * 60
+    assert job_seconds >= platform_check.FULL_TIMEOUT + 10 * 60
 
 
 def test_required_suite_must_have_a_report(tmp_path):
@@ -176,3 +226,73 @@ def test_checkout_does_not_persist_credentials_and_fetches_history(job_name):
     checkout, = (step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False
     assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_a_bare_python_in_the_isolated_lane_is_the_job_interpreter(tmp_path, monkeypatch):
+    """git's directory holds a system python without the test packages; it must not come first."""
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "windows"))
+    suffix = ".exe" if os.name == "nt" else ""
+    system, venv = tmp_path / "system", tmp_path / "venv"
+    for path in (system / f"git{suffix}", system / f"python{suffix}", venv / f"python{suffix}"):
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("", encoding="utf-8")
+        path.chmod(0o755)
+    paths = {"git": str(system / f"git{suffix}"), "bash": str(system / f"git{suffix}"),
+             "python": str(venv / f"python{suffix}")}
+
+    _, env = isolated_env(tmp_path / "lane", paths, tmp_path / "browsers")
+
+    assert Path(shutil.which("python", path=env["PATH"])).parent == venv
+
+
+@pytest.mark.parametrize("name", ["test_a_server_that_dies_after_the_first_answer_is_not_trusted",
+                                  "test_stopping_a_group_the_os_refuses_to_signal_does_not_raise"])
+@pytest.mark.parametrize("platform,expected", [("win32", True), ("linux", False), ("darwin", False)])
+def test_a_posix_process_group_skip_is_native_only_on_windows(name, platform, expected):
+    row = {"suite": "shared/skills/bug-bounty/scripts/test_history_server.py", "name": name,
+           "outcome": "skipped", "reason": "needs POSIX process groups"}
+    assert evidence.expected_skip(row, platform) is expected
+    assert evidence.expected_skip({**row, "name": "test_another"}, platform) is False
+    assert evidence.expected_skip({**row, "reason": "fixture absent"}, platform) is False
+
+
+@pytest.fixture
+def lane_leaving_a_held_file(tmp_path, monkeypatch):
+    """Stubbed lanes each leave a file that cannot be removed, as a Windows straggler does."""
+    unlink = os.unlink
+
+    def held(path, *args, **kwargs):
+        if os.path.basename(path) == "held-by-a-straggler":
+            raise PermissionError(32, "used by another process", str(path))
+        unlink(path, *args, **kwargs)
+
+    stubs = {"tools": dict, "browser_cache": lambda: tmp_path / "browsers",
+             "run_lane": lambda root, *_: (root.mkdir(), (root / "held-by-a-straggler").touch())}
+    for name, stub in stubs.items():
+        monkeypatch.setattr(platform_check, name, stub)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(os, "unlink", held)
+
+
+def test_a_scratch_file_still_held_at_exit_does_not_fail_the_lanes(tmp_path, lane_leaving_a_held_file):
+    """Removing the scratch tree must not replace the lane results."""
+    assert platform_check.main([str(tmp_path / "reports")]) == 0
+
+
+def test_windows_platform_uses_short_job_scratch_on_checkout_volume():
+    steps = _load_workflow()["jobs"]["platform"]["steps"]
+    step = next(s for s in steps if "scripts/platform_check.py" in s.get("run", ""))
+    assert step["env"]["TMPDIR"] == "${{ runner.temp }}"
+
+
+def test_isolated_git_can_stage_a_nested_installer_worktree_path(tmp_path):
+    paths = {"git": shutil.which("git"), "bash": platform_check.run_suites.git_bash()}
+    _, env = isolated_env(tmp_path / "lane", paths, tmp_path / "browsers")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    nested = repo.joinpath(*(["portable home"] * 20), "schema.xsd")
+    nested.parent.mkdir(parents=True)
+    nested.touch()
+    subprocess.run(["git", "add", "."], cwd=repo, env=env, check=True)
+    staged = subprocess.check_output(["git", "ls-files"], cwd=repo, env=env, text=True)
+    assert staged.strip() == nested.relative_to(repo).as_posix()

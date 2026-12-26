@@ -18,7 +18,7 @@ from platform_ci import evidence, smoke
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND_TIMEOUT = 60
-FULL_TIMEOUT = 1200
+FULL_TIMEOUT = 5400  # Hosted Windows had suites left at 2400 s (2026-12-25).
 OS_ENV = (
     "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "SYSTEMDRIVE", "PROGRAMFILES", "PROGRAMFILES(X86)",
     "PROGRAMW6432", "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "USER", "USERNAME",
@@ -47,7 +47,10 @@ def isolated_env(root, paths, browser_cache):
         env[name] = str(child)
     system_dirs = ([Path(env["SYSTEMROOT"]) / "System32", Path(env["SYSTEMROOT"])] if os.name == "nt"
                    else [Path("/usr/bin"), Path("/bin"), Path("/usr/sbin"), Path("/sbin")])
-    bins = dict.fromkeys([*(Path(path).parent for path in paths.values()), *system_dirs])
+    # The job's Python comes first: git's folder is /usr/bin on Linux and macOS, where a system "python" has none
+    # of the test packages.
+    tool_dirs = (Path(paths[name]).parent for name in sorted(paths, key=lambda name: name != "python"))
+    bins = dict.fromkeys([*tool_dirs, *system_dirs])
     env.update(PATH=os.pathsep.join(map(str, bins)), SHELL=paths["bash"], PYTHONUTF8="1",
                PYTHONDONTWRITEBYTECODE="1", GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
                GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0",
@@ -55,6 +58,9 @@ def isolated_env(root, paths, browser_cache):
                GIT_AUTHOR_EMAIL="platform-ci@example.test", GIT_COMMITTER_EMAIL="platform-ci@example.test",
                AGENT_LAND_HOME=str(home / ".agent-land"), AGENT_TIMELOG=str(home / "lands.jsonl"),
                LOADGATE_HOME=str(home / ".loadgate"), LOADGATE="off", PLAYWRIGHT_BROWSERS_PATH=str(browser_cache))
+    if os.name == "nt":
+        # The installer's nested wake worktree can exceed MAX_PATH even in the job temp directory.
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.longpaths", GIT_CONFIG_VALUE_0="true")
     return home, env
 
 
@@ -159,7 +165,8 @@ def main(argv=None):
     lanes = ("smoke", "full") if args.lane == "all" else (args.lane,)
     try:
         cache, paths = browser_cache(), tools()
-        with TemporaryDirectory(prefix="flowstate-ci-") as scratch:
+        # Windows keeps a straggler's folder open. A scratch tree left on a runner must not replace the lane results.
+        with TemporaryDirectory(prefix="flowstate-ci-", ignore_cleanup_errors=True) as scratch:
             for lane in ("provision", *lanes):
                 try:
                     run_lane(Path(scratch, lane).resolve(), reports, paths, cache, lane, summary)
