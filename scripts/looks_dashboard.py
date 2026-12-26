@@ -1,4 +1,4 @@
-"""Read-only Project Dashboard numbers: review rate, throughput and Quota & Burn.
+"""Read-only project numbers behind GET /__looks/live: review rate, throughput and Quota & Burn.
 
 Combines Flowstate's scoped dashboard_metrics contract (#1306) with exact-head
 verdict joins and 24h / 7d Quota & Burn rollups. Read-only, no model calls.
@@ -444,7 +444,7 @@ def _quota_burn_window(dm, data, lead_keys, scope_for, allowed, landing_times, r
 
 
 def build_dashboard(now=None, *, verdicts=None):
-    """Build the full read-only Project Dashboard payload."""
+    """Build the full read-only metrics payload."""
     now = now or datetime.now(timezone.utc)
     dm = _module("flowstate_core.dashboard_metrics")
     led = looks_api.ledger()

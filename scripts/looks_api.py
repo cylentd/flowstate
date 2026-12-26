@@ -3,8 +3,8 @@
 
     GET  /__looks/api       {"generated", "open": [Item], "answered": [Item]}
     GET  /__looks/img       ?id=<item>&n=<index>: one capture of an open or answered item
-    GET  /__looks/snapshot  the dashboard's ledger view: numbers, statuses, repo names; looks_snapshot.py
-    GET  /__looks/live      the dashboard's live checks, under the same no-free-text rule; looks_snapshot.py
+    GET  /__looks/snapshot  the Timetable's ledger view: titles, numbers, statuses, repo names; looks_snapshot.py
+    GET  /__looks/live      Lead, alarm and review checks with no free text; no page reads it; looks_snapshot.py
     GET  /__looks/usage     recorded hourly token counts and attempt receipt outliers
     POST /__looks/answer  {"answers": [{"id", "text"}, ...]} (or one {"id", "text"}), header X-Looks: 1
                           -> {"results": [...], "woken": [repo]}; each repo with a 200 gets a T3 wake

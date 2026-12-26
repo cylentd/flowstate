@@ -65,6 +65,18 @@ def test_failed_test_retains_its_captured_stderr_in_the_batch(tmp_path, launched
     assert "diagnostic 17" in capsys.readouterr().out.split("FAIL test_broken.py")[1]
 
 
+def test_every_failed_test_is_named_even_when_the_output_is_cut_to_its_tail(tmp_path, launched, capsys):
+    long_reason = "def test_{}():\n    assert False, 'reason ' + 'x' * 3000\n"
+    healthy = pytest_suite(tmp_path, "test_healthy.py", "def test_pass(): pass\n")
+    broken = pytest_suite(tmp_path, "test_broken.py", long_reason.format("first") + long_reason.format("second"))
+
+    assert run_suites.run_all([healthy, broken]) == ["test_broken.py"]
+
+    printed = capsys.readouterr().out
+    assert "FAILED test_first: AssertionError: reason xxx" in printed
+    assert "FAILED test_second: AssertionError: reason xxx" in printed
+
+
 def test_distinct_directories_and_non_pytest_get_separate_processes(tmp_path, launched):
     first = pytest_suite(tmp_path, "a/test_shared.py", "def test_pass(): pass\n")
     second = pytest_suite(tmp_path, "b/test_shared.py", "def test_pass(): pass\n")

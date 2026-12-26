@@ -21,6 +21,8 @@
 | #1308 Integration | AC-1308.2 Lead Status lists active workers, queue depth, recent landings and holds. Direct Questions links, drafts, answer submission and keyboard routes still work across tabs. |
 | #1308 Integration | AC-1308.3 The offline installed package serves the new views and handles loading, no records and unavailable data at phone and desktop widths. |
 
+Superseded 2026-12-26 (#2333): one Timetable view replaces the Project Dashboard and Lead Status in AC-1308.1, AC-1308.2 and Story #1282. The metrics feed stays.
+
 Build metrics and the visual target in parallel. The preview change follows the in-flight Looks landing. Integrate after the metrics and preview Stories land and the visual target is inspected. The optional Orchestrator digest shares the same metrics contract if later selected. This Epic adds no timer or periodic prose report.
 
 ## Follow-ups from the agent-file audit (2026-12-04)

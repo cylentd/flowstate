@@ -29,9 +29,11 @@ Numbers refer to test functions in file order at `deaf15c3^`. A parametrized fun
 
 ## Dashboard coverage after the redesign
 
-The `f2fd10a1` diff removes 6 test definitions from the dashboard module, 56 from Status and 5 from usage. The count includes renamed definitions. The [browser fixture suite](../scripts/test_looks_dash_page.py) covers direct and legacy routes, exact Answer navigation, keyboard focus, stale updates, retry, responsiveness, filters and landed receipts. The [projection](../scripts/test_looks_snapshot.py) and [route](../scripts/test_looks_no_text.py) tests cover allowed fields, text exclusion and trusted routes. The earlier text-cleaning cases checked a surface that displayed summaries and blockers. The replacement excludes those fields.
+The `f2fd10a1` diff removes 6 test definitions from the dashboard module, 56 from Status and 5 from usage. The count includes renamed definitions. The browser fixture suite `test_looks_dash_page.py` (superseded 2026-12-26, next paragraph) covered direct and legacy routes, exact Answer navigation, keyboard focus, stale updates, retry, responsiveness, filters and landed receipts. The [projection](../scripts/test_looks_snapshot.py) and [route](../scripts/test_looks_no_text.py) tests cover allowed fields, text exclusion and trusted routes. The earlier text-cleaning cases checked a surface that displayed summaries and blockers. The replacement excludes those fields.
 
 The retired browser surfaces include the usage chart and its polling, detailed worker and context telemetry, older per-scope history, and the old alarm layout. The [usage](../scripts/test_looks_usage.py), [status](../scripts/test_looks_status.py) and [metrics](../scripts/test_looks_dashboard.py) suites still exercise live route and data contracts for those features where the routes remain. The newer dashboard tests check prioritization, quota, identity labels and stale data on the replacement surfaces. These tests establish coverage of the current interfaces. The maintainer still owns the historical decision to retire the old surfaces.
+
+Superseded 2026-12-26 (#2333): the Timetable replaced the Project Dashboard and Lead Status views. The [Timetable suite](../scripts/test_looks_timetable.py) covers routes, old links, feed privacy, states, an empty feed, stale data, quota, layout and motion. Goal progress, the bottleneck list, scope filters and the live-feed checks left with the old views, so their tests have no equivalent.
 
 ## Freeze enforcement uses the tests on the base
 

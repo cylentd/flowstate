@@ -31,7 +31,7 @@
   const Cart = window.LooksCart;
   const Viewer = window.LooksViewer;
   const Notices = window.LooksNotices;
-  // The dashboard views (body data-view) may hold no free text, so this view reads and draws only while it shows.
+  // The Timetable (body data-view) may hold no Questions text, so this view reads and draws only while it shows.
   const onQuestions = () => (document.body.dataset.view || "questions") === "questions";
   function draftOf(i) { return state.drafts[i.id] || null; }
   function saveSkips() { sessionStorage.setItem(SKIP_KEY, JSON.stringify([...state.skipped])); }

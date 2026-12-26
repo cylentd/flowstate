@@ -1,0 +1,38 @@
+/* The Timetable up to 760px wide. The same width is PHONE in timetable-rows.js. */
+@media (max-width: 760px) {
+  :root { --names: 10px; --ends: 236px }
+  .head { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-block: 8px 6px }
+  .head nav { grid-row: 2; grid-column: 1 / -1 }
+  .head nav button { flex: 1 }
+  .tools button { padding: 0 11px; font-size: var(--small) }
+  #ask-ea { max-width: 136px; line-height: 1.15 }
+  .status { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+  .decisions li:last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .decision { width: auto; height: 100%; padding: 6px 10px }
+  .decision b { display: -webkit-box; font-size: 14px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
+  .more-cards .decision { width: 100%; font-weight: 600 }
+  .said { left: var(--edge) }
+  .key { gap: 2px 14px }
+  .key .wide, .note .wide { display: none }
+
+  .board { margin: 0 8px }
+  .band { padding: 0 0 4px }
+  .band-name { position: static; padding: 7px 8px 0; font-size: 14px; color: var(--c) }
+  .band-name small { display: inline; margin-left: 6px; color: inherit }
+  /* A counted band is one row high: its name at the top left, its dots or runs below the name, its count at the right. */
+  .band.folded { min-height: 48px; padding: 2px 0 }
+  .folded .band-name { position: absolute; left: 0; top: 0; color: var(--ink) }
+  .folded .lanes { margin: -16px 0 8px }
+  .rows { padding-right: 4px }
+  .row { grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; width: calc(var(--ends) - 16px); padding: 0 6px; align-content: center }
+  .row b { grid-area: 1 / 1 }
+  .row small { grid-area: 2 / 1; max-width: none; line-height: 1.25 }
+  .row time { grid-area: 1 / 2 / 3 }
+  .trail.lit { display: none } /* on a narrow chart these would cross other rows; the sheet lists the same times */
+
+  .sheet { width: 100%; max-width: none; height: auto; max-height: 86dvh; margin: auto 0 0; --from-x: 0; --from-y: 40px }
+  .sheet header { padding: 20px 18px 12px }
+  .scroll { margin: 0 18px }
+  .sheet footer { padding: 12px 18px 18px }
+}
