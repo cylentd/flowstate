@@ -119,7 +119,7 @@
                          "scripts/test_run_suites_parallel.py",
                          "scripts/test_timelog.py", "scripts/test_work_roots.py",
                          "scripts/test_worktree_sweep.py", "scripts/test_worktree_sweep_store.py",
-                         "scripts/test_worktree_sweep_mac.py", "scripts/timelog.py", "scripts/work.ps1",
+                         "scripts/test_worktree_sweep_mac.py", "scripts/test_worktree_sweep_loss.py", "scripts/timelog.py", "scripts/work.ps1",
                          "scripts/worktree_sweep.py", "scripts/worktree_sweep_git.py"],
                 "suites": ["scripts/test_*", "git-hooks/test_*", "shared/skills/flowstate/scripts/test_*"]},
     "looks-api": {"paths": ["scripts/looks_api.py", "scripts/looks_delivery.py", "scripts/test_looks_delivery.py", "scripts/looks_usage.py", "scripts/looks_snapshot.py", "scripts/looks_public.py", "scripts/test_looks_api.py",

@@ -3,7 +3,10 @@
 Usage: python scripts/worktree_sweep.py [--dry-run] [--repo <path>]
 Why: on 2026-11-20 demo-app had 124 worktrees (~3 GB each) and filled the C drive. See the worktree-sweep
 job in jobs.ps1. Clean and idle: removed. Dirty and idle: snapshotted to wip/<folder>, then removed.
-Anything held by a ledger item, a running process, a lock or an unknown ignored file is kept.
+Anything held by a ledger item, a running process, a lock or an unknown ignored file is kept. So is a worktree
+that holds another repo or a junction, whose index is not HEAD or has flagged files, or that changes mid-sweep.
+A try or review build that must stay served needs a direct dev server mount (at or inside the worktree, not a
+parent folder) or `git worktree lock`.
 A machine whose ledger lives elsewhere sets `worktree_holds` to `t3-threads`: open T3 threads hold instead.
 `classify` is pure; the git I/O is in worktree_sweep_git.py. Output: ~/.agent-jobs/worktree-sweep.log
 (one line per run) and worktree-sweep.json (the plan and result of every worktree).
@@ -52,9 +55,10 @@ class Facts:
     contained: bool  # HEAD is reachable from origin/main
     secrets: list = field(default_factory=list)   # credential-looking untracked files
     blockers: list = field(default_factory=list)  # ignored files that are neither cache nor media
-    nested: list = field(default_factory=list)    # folders holding their own .git, which a snapshot would lose
+    nested: list = field(default_factory=list)    # other repos and junctions inside it, which removal would harm
     thread_open: bool = False
     served: bool = False
+    unsaved_index: str = ""  # how the index differs from HEAD or which entries are flagged; either keeps
 
 
 @dataclass
@@ -118,11 +122,13 @@ def classify(f, now, clean_idle_s=CLEAN_IDLE_S, dirty_idle_s=DIRTY_IDLE_S):
     if idle < (dirty_idle_s if f.dirty else clean_idle_s):
         return Action("keep", "recent activity")
     if f.nested:
-        return Action("keep", "kept: nested repo: " + ", ".join(f.nested[:g.MAX_NAMES_REPORTED]))
+        return Action("keep", "kept: " + g.shown(f.nested))
     if f.dirty and f.secrets:
-        return Action("keep", "kept: credential-looking files: " + ", ".join(f.secrets[:g.MAX_NAMES_REPORTED]))
+        return Action("keep", "kept: credential-looking files: " + g.shown(f.secrets))
     if f.blockers:
-        return Action("keep", "kept: ignored files: " + ", ".join(f.blockers[:g.MAX_NAMES_REPORTED]))
+        return Action("keep", "kept: ignored files: " + g.shown(f.blockers))
+    if f.unsaved_index:
+        return Action("keep", "kept: " + f.unsaved_index)
     if f.dirty:
         return Action("save", "dirty and idle")
     return Action("remove", "clean and idle", keep_branch=f.detached and not f.contained)
@@ -170,15 +176,12 @@ def served_folders(cfg):
         return None
 
 
-def is_served(path, served, checkout):
-    """A mount in, on or above the worktree. One that also contains the main checkout serves that project, not
-    the worktrees under it, so it holds none of them."""
+def is_served(path, served):
+    """True when a mount points at or inside the worktree, or when the mount list could not be read."""
     if served is None:
         return True
-
-    def within(inner, outer):
-        return (inner + "/").startswith(outer.rstrip("/") + "/")
-    return any(within(m, path) or (within(path, m) and not within(checkout, m)) for m in served)
+    prefix = path.rstrip("/") + "/"
+    return any((m + "/").startswith(prefix) for m in served)
 
 
 def _norm(p):
@@ -284,48 +287,50 @@ def gather(repo, wt, homes, ledger, cmdlines, served=()):
     if not in_home or wt["locked"]:
         return facts
     facts.live = cmdlines is None or any(_norm(path) in c.lower().replace("\\", "/") for c in cmdlines)
-    facts.served = is_served(_norm(path), served, _norm(repo))
+    facts.served = is_served(_norm(path), served)
     facts.ledger_open = ledger_holds(ledger, folder, wt["branch"])
     facts.thread_open = any(item.get("worktree") == _norm(path) for item in ledger)
     if facts.detached:  # asked of the repo, so a worktree folder that is already gone still gets its keep branch
         facts.contained = g.contained_in_main(repo, wt["head"])
     if not os.path.isdir(path):
+        facts.unsaved_index = g.missing_unsaved_index(repo, path)
         return facts
     facts.mid_op = g.mid_operation(path)
     tracked, untracked = g.changed_files(path)
     facts.dirty = bool(tracked or untracked)
     facts.last_active = g.last_activity(path, tracked + untracked)
     facts.secrets = g.secret_names(untracked)
-    files, nested, unreadable = g.scan_ignored(path)
-    facts.nested = nested + g.untracked_nested(path, untracked)
-    facts.blockers = [i for i in files if not g.is_image(i)] + unreadable
+    facts.unsaved_index = g.unsaved_index(path)
+    facts.blockers = g.scan_ignored(path)[1]
     return facts
 
 
 def execute(repo, wt, action, cfg):
     """Carry out a remove or save. Returns (outcome, detail)."""
     path, folder = wt["path"], os.path.basename(wt["path"].rstrip("/\\"))
-    name = os.path.basename(os.path.abspath(repo))
-    if action.kind == "remove":
-        present = os.path.isdir(path)
-        if present and any(g.changed_files(path)):
-            return "failed", "dirty on re-check"
-        if action.keep_branch and not g.make_branch(repo, f"keep/{folder}", wt["head"]):
-            return "failed", "could not create keep branch"
-        if not present:  # the folder is already gone: the keep branch is all that was left to do
-            return "removed", ""
-    else:
+    captures = os.path.join(cfg.captures, os.path.basename(os.path.abspath(repo)))
+    present = os.path.isdir(path)  # when the folder is already gone, only its commits and its registration are left
+    sha = branch = None
+    if action.kind == "save":
         sha, err = g.snapshot(path, folder)
-        branch = g.make_branch(repo, f"wip/{folder}", sha) if sha else None
-        if not branch:
+        if not sha:
             return "failed", "snapshot failed: " + err[-g.ERR_TAIL:]
-    images = [i for i in g.scan_ignored(path)[0] if g.is_image(i)]
-    if not g.copy_captures(path, images, name, cfg.captures):
-        return "failed", "capture copy failed"
-    ok, err = g.remove_worktree(repo, path, force=action.kind == "save")
+    if present:
+        missing = g.copy_captures(path, g.scan_ignored(path)[0], captures)
+        if missing:
+            return "failed", "captures not stored: " + g.shown(missing)
+    if sha or action.keep_branch:
+        branch = g.make_branch(repo, f"wip/{folder}" if sha else f"keep/{folder}", sha or wt["head"])
+        if not branch:
+            return "failed", "could not create a branch for its commits"
+    if present:
+        why = g.changed_since(path, wt["head"], sha, captures)
+        if why:
+            return "failed", why
+    ok, err = g.remove_worktree(repo, path, force=bool(sha))
     if not ok:
         return "failed", err
-    return ("removed", "") if action.kind == "remove" else ("saved", branch)
+    return ("saved", branch) if sha else ("removed", "")
 
 
 def sweep_repo(cfg, repo, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines_fn, holds_fn, cache, prune_refs=True):
@@ -338,7 +343,12 @@ def sweep_repo(cfg, repo, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines_fn,
     homes, rows, ledger, served = homes_for(cfg, repo), [], holds_fn(), served_folders(cfg)
 
     def plan(wt, ledger, cmdlines, served):
-        return classify(gather(repo, wt, homes, ledger, cmdlines, served), now, clean_idle_s, dirty_idle_s)
+        facts = gather(repo, wt, homes, ledger, cmdlines, served)
+        action = classify(facts, now, clean_idle_s, dirty_idle_s)
+        if action.kind in ("remove", "save"):  # this reads every folder, so only a worktree about to go pays for it
+            facts.nested = g.foreign_folders(wt["path"]) if os.path.isdir(wt["path"]) else []
+            action = classify(facts, now, clean_idle_s, dirty_idle_s)
+        return action
 
     for wt in wts:
         folder = os.path.basename(wt["path"].rstrip("/\\"))
@@ -361,10 +371,9 @@ def sweep_repo(cfg, repo, dry_run, now, clean_idle_s, dirty_idle_s, cmdlines_fn,
         except Exception as exc:  # one broken worktree must not stop the sweep
             row.update(action="error", reason=f"{type(exc).__name__}: {exc}", outcome="failed")
         rows.append(row)
-    if not dry_run:
-        g.git(repo, "worktree", "prune")
-        if fetched and prune_refs:
-            g.prune_t3_refs(repo, now=now)
+    # No blanket `git worktree prune`: it drops a held worktree whose folder is missing, and its detached commits.
+    if not dry_run and fetched and prune_refs:
+        g.prune_t3_refs(repo, now=now)
     return rows
 
 
