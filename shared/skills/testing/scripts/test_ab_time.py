@@ -1,7 +1,6 @@
 """Decision and process-tree checks for the A/B timing helper."""
 
 import sys
-from time import perf_counter
 from types import SimpleNamespace
 
 import pytest
@@ -66,22 +65,37 @@ def test_cpu_job_waits_for_termination_before_reporting_cpu(monkeypatch):
     assert terminations == [("job", 1)]
 
 
+@pytest.fixture
+def lingering_grandchild(tmp_path):
+    """Source for a grandchild that outlives a loaded run, so only termination ends it in time."""
+    yield ("import os, time\nend = time.monotonic() + 600\n"
+           "while time.monotonic() < end and not os.path.exists('release'): time.sleep(0.05)")
+    (tmp_path / "release").touch()  # A survivor of a failed run exits now.
+
+
+@pytest.fixture
+def drain_timeouts(monkeypatch):
+    """The grace periods run() asks for, checked in place of a load-sensitive wall-clock limit."""
+    timeouts, drain = [], cpu_job._drain_job
+    monkeypatch.setattr(cpu_job, "_drain_job",
+                        lambda query, job, timeout: timeouts.append(timeout) or drain(query, job, timeout))
+    return timeouts
+
+
 if sys.platform == "win32":
-    def test_cpu_job_terminates_leaked_grandchild(tmp_path):
+    def test_cpu_job_terminates_leaked_grandchild(tmp_path, lingering_grandchild, drain_timeouts):
         import _winapi
 
-        grandchild = "from threading import Event; Event().wait(4)"
         parent = (
             "import subprocess, sys\nfrom pathlib import Path\n"
-            f"child = subprocess.Popen([sys._base_executable, '-c', {grandchild!r}])\n"
+            f"child = subprocess.Popen([sys._base_executable, '-c', {lingering_grandchild!r}])\n"
             "Path('child.pid').write_text(str(child.pid), encoding='ascii')"
         )
-        started = perf_counter()
         # A Windows venv launcher contributes an extra process to the job's accounting.
         _, _, code, leaked = run([sys._base_executable, "-c", parent], cwd=tmp_path, drain_timeout=1)
         pid = int((tmp_path / "child.pid").read_text(encoding="ascii"))
         assert (code, leaked) == (0, 1)
-        assert perf_counter() - started < 3
+        assert drain_timeouts == [1, cpu_job.TERMINATION_TIMEOUT]
         assert _windows_process_exited(_winapi, pid)
 
 
