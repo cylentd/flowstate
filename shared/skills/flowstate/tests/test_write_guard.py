@@ -88,7 +88,7 @@ WRITING = {
     "attempt-review-miss", "attempt-start", "attempt-reviewed", "attempt-usage",
     "attempt-remote-assign", "attempt-remote-import", "cloud-create", "cloud-record",
     "challenge", "ea", "ea-ack", "ea-brief", "ea-inbox", "ea-report", "hold", "hold-lift", "holds-migrate",
-    "launch-orchestrator", "override", "portfolio-add", "relay-owner", "replace-orchestrator",
+    "launch-ea", "launch-orchestrator", "override", "portfolio-add", "relay-owner", "replace-orchestrator",
     "compact-ledger",
     "coordinator", "coordinator-report", "orchestrator", "orchestrator-report",
     "fable-grant",

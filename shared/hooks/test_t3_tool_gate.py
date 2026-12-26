@@ -107,6 +107,54 @@ def test_ea_launches_a_rotation_only_for_its_own_orchestrator(monkeypatch, manag
     assert run("t3_thread_launch", launch, data=data, thread="ea")[0] == kind
 
 
+@pytest.mark.parametrize(("extras", "kind"), [
+    ({}, "allow"), ({"projectId": "other"}, "deny"), ({"environmentId": "other"}, "deny"),
+    ({"message": "Start"}, "deny"), ({"attachments": ["file"]}, "deny"),
+    ({"delegatedFrom": "t3:ea"}, "deny"), ({"clientRequestId": "second-request"}, "deny"),
+])
+def test_ea_successor_launch_matches_prepared_row_and_starts_idle(extras, kind):
+    data = ledger()
+    data["executives"] = {"t3:ea": {"role": "ea", "seen": NOW}}
+    data["ea_launches"] = {"id": dict(
+        launch_request_id="ea-launch-1", status="prepared", predecessor="t3:ea",
+        authorized_by="owner-msg", environment_id="local", project_id="app")}
+    launch = {"clientRequestId": "ea-launch-1", "environmentId": "local", "projectId": "app", **extras}
+
+    assert run("t3_thread_launch", launch, data=data, thread="ea")[0] == kind
+
+
+@pytest.mark.parametrize("caller", ["D", "B", "outsider"])
+def test_non_ea_cannot_launch_using_ea_prepared_row(caller):
+    data = ledger()
+    data["executives"] = {"t3:ea": {"role": "ea", "seen": NOW}}
+    data["ea_launches"] = {"id": dict(
+        launch_request_id="ea-launch-1", status="prepared", predecessor="t3:ea",
+        authorized_by="owner-msg", environment_id="local", project_id="app")}
+    launch = {"clientRequestId": "ea-launch-1", "environmentId": "local", "projectId": "app"}
+
+    kind, text = run("t3_thread_launch", launch, data=data, thread=caller)
+    assert kind == "deny" and "Executive Assistant" in text
+
+
+@pytest.mark.parametrize(("row_patch", "caller_state"), [
+    ({"authorized_by": ""}, "live"), ({"status": "registered"}, "live"),
+    ({"status": "superseded"}, "live"), ({"predecessor": "t3:other-ea"}, "live"),
+    ({}, "stale"), ({}, "retired"),
+])
+def test_ea_successor_launch_denies_invalid_row_or_caller(row_patch, caller_state):
+    data = ledger()
+    if caller_state == "retired":
+        data["settled"]["t3:ea"] = {"role": "ea", "ea_successor": "t3:next"}
+    else:
+        data["executives"] = {"t3:ea": {"role": "ea", "seen": OLD_SEEN if caller_state == "stale" else NOW}}
+    row = {"launch_request_id": "ea-launch-1", "status": "prepared", "predecessor": "t3:ea",
+           "authorized_by": "owner-msg", "environment_id": "local", "project_id": "app", **row_patch}
+    data["ea_launches"] = {"id": row}
+    launch = {"clientRequestId": "ea-launch-1", "environmentId": "local", "projectId": "app"}
+
+    assert run("t3_thread_launch", launch, data=data, thread="ea")[0] == "deny"
+
+
 @pytest.mark.parametrize("tool", DELEGATE_TOOLS)
 def test_delegated_thread_cannot_dispatch_without_the_brief_marker(tool):
     kind, text = run(tool, {}, thread=WORKER_THREAD)
