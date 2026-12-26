@@ -6,13 +6,14 @@ import contextlib
 import json
 import os
 import select
+import shutil
 import subprocess
 import sys
 import time
 
 import psutil
 
-from . import admit, capacity, classes, procs, state
+from . import admit, capacity, classes, procs, renice, state
 
 if os.name == "nt":
     import _winapi
@@ -111,10 +112,9 @@ def _start(argv, level):
     if os.name == "nt":
         flags = getattr(subprocess, _CREATE[level]) if level else 0
         return subprocess.Popen(argv, creationflags=flags)
-    p = subprocess.Popen(argv)
-    if level:
-        procs.set_priority(p.pid, level)
-    return p
+    if not level or not shutil.which(argv[0]):    # Popen raises the usual error for a command that is not there.
+        return subprocess.Popen(argv)
+    return subprocess.Popen([sys.executable, "-I", renice.__file__, str(procs._NICE[level]), *argv])
 
 
 def _reap_macos_child(p, meter):

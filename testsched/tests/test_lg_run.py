@@ -3,6 +3,7 @@ Run: python -m pytest testsched/tests/test_lg_run.py"""
 import datetime
 import json
 import os
+import signal
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import lg  # noqa: E402
-from loadgate import ledger, report, run, state  # noqa: E402
+from loadgate import ledger, renice, report, run, state  # noqa: E402
 from test_lg_cli import CAP, TODAY, FakeReaders  # noqa: E402,F401
 
 BUSY = ("import time; b = b'x' * (60 * 1024 * 1024)\n"
@@ -45,6 +46,44 @@ def test_run_sets_the_class_priority_on_the_child(capfd):
     code = lg_run("run", "--class", "study", "--cpu", "1", "--ram", "1", "--", sys.executable, "-c",
                   "import psutil; print(psutil.Process().nice())")
     assert (code, capfd.readouterr().out.strip()) == (0, str(BELOW_NORMAL))
+
+
+if os.name != "nt":
+    def test_posix_child_is_at_class_priority_before_its_first_instruction(monkeypatch, capfd):
+        # A parent that never sets priority: the child must already have it from the spawn.
+        monkeypatch.setattr(run.procs, "set_priority", lambda *a: False)
+        child = run._start([sys.executable, "-c", "import os; print(os.nice(0))"], "below_normal")
+        assert (child.wait(), capfd.readouterr().out.strip()) == (0, str(BELOW_NORMAL))
+
+    def test_posix_child_keeps_the_default_sigpipe():
+        child = run._start(["sh", "-c", "kill -PIPE $$"], "below_normal")
+        assert child.wait() == -signal.SIGPIPE
+
+
+@pytest.fixture
+def launched(monkeypatch):
+    """Runs the POSIX launcher with the priority refused; yields the commands it would become."""
+    def refuse(*args):
+        raise PermissionError(1, "not permitted")
+
+    calls = []
+    monkeypatch.setattr(renice.os, "setpriority", refuse, raising=False)
+    monkeypatch.setattr(renice.os, "PRIO_PROCESS", 0, raising=False)
+    return calls
+
+
+def test_a_refused_priority_is_reported_and_the_command_still_runs(launched, capfd):
+    renice.main(["10", "tool", "-x"], then=launched.append)
+    assert (launched, "cannot set priority" in capfd.readouterr().err) == ([["tool", "-x"]], True)
+
+
+def test_a_broken_stderr_does_not_stop_the_command(launched, monkeypatch):
+    def broken(*args):
+        raise OSError(9, "bad file descriptor")
+
+    monkeypatch.setattr(renice.os, "write", broken)
+    renice.main(["10", "tool"], then=launched.append)
+    assert launched == [["tool"]]
 
 
 def test_windows_loadgate_sets_priority_at_creation(monkeypatch):
