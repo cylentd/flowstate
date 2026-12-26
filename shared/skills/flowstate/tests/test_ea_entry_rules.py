@@ -8,6 +8,7 @@ import sys
 import pytest
 from _ea_helpers import HOST, STALE, WORKER, mapped, portfolio  # noqa: F401
 from _fresh_helpers import sandbox_env
+from flowstate_core.constants import STANDING_ROTATION
 from flowstate_core.write_guard import EXIT_REFUSED
 
 SKILLS = Path(__file__).resolve().parents[2]
@@ -190,6 +191,59 @@ def test_ea_keeps_one_prepared_successor_across_repo_stores_and_hook_reads_them(
     monkeypatch.chdir(repo_stores.roots["app"])
     assert gate.decide(launch_call(first), "ea", lambda: _store_data(repo_stores.roots["app"]), lambda: "")[0] == "deny"
     assert gate.decide(launch_call(second), "ea", lambda: _store_data(repo_stores.roots["app"]), lambda: "") == ("allow", "")
+
+
+def test_a_standing_successor_enters_every_repo_store_the_predecessor_led(repo_stores, monkeypatch):
+    repo_stores.ok("launch-ea", "prepare", "--authorized-by", STANDING_ROTATION, thread="ea")
+    assert successor(repo_stores, message=STANDING_ROTATION).code == 0
+    monkeypatch.chdir(repo_stores.roots["other"])  # No launch row here: it lives in the preparing store.
+    done = successor(repo_stores, message=STANDING_ROTATION)
+    assert done.code == 0, done.err
+
+
+RIVAL = "mcp:launch:rival"
+
+
+@pytest.mark.parametrize("message", ["owner-msg", STANDING_ROTATION])
+@pytest.mark.parametrize(("first", "second"), [("app", "other"), ("other", "app")])
+def test_the_first_successor_holds_the_prepared_launch_in_every_store(repo_stores, monkeypatch, first, second, message):
+    repo_stores.ok("launch-ea", "prepare", "--authorized-by", message, thread="ea")
+    monkeypatch.chdir(repo_stores.roots[first])
+    assert successor(repo_stores, message=message).code == 0
+    monkeypatch.chdir(repo_stores.roots[second])
+    rival, holder = successor(repo_stores, message=message, thread=RIVAL), successor(repo_stores, message=message)
+    assert (rival.code, holder.code) == (7, 0), rival.err + holder.err
+    saved = _store_data(repo_stores.roots["app"])["ea_launches"].values()
+    assert [(row["status"], row["new"]) for row in saved] == [("registered", f"t3:{SUCCESSOR}")]
+
+
+def test_a_claimed_launch_refuses_a_rival_with_another_owner_message(repo_stores, monkeypatch):
+    repo_stores.ok("launch-ea", "prepare", "--authorized-by", STANDING_ROTATION, thread="ea")
+    monkeypatch.chdir(repo_stores.roots["other"])
+    assert successor(repo_stores, message=STANDING_ROTATION).code == 0
+    monkeypatch.chdir(repo_stores.roots["app"])
+    rival = successor(repo_stores, message="takeover-msg", thread=RIVAL)
+    assert (rival.code, "already holds" in rival.err) == (7, True), rival.err
+
+
+@pytest.mark.parametrize("message", ["owner-msg-2", STANDING_ROTATION])
+def test_a_claimed_launch_cannot_be_prepared_again(repo_stores, monkeypatch, message):
+    repo_stores.ok("launch-ea", "prepare", "--authorized-by", STANDING_ROTATION, thread="ea")
+    monkeypatch.chdir(repo_stores.roots["other"])
+    assert successor(repo_stores, message=STANDING_ROTATION).code == 0
+    monkeypatch.chdir(repo_stores.roots["app"])
+    before = _store_data(repo_stores.roots["app"])
+    done = repo_stores("launch-ea", "prepare", "--authorized-by", message, thread="ea")
+    assert (done.code, _store_data(repo_stores.roots["app"])) == (2, before)
+
+
+def test_unreadable_preparing_store_blocks_successor_entry(repo_stores, monkeypatch):
+    repo_stores.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea")
+    (repo_stores.roots["app"] / ".flowstate/ledger.json").write_text("{", encoding="utf-8")
+    monkeypatch.chdir(repo_stores.roots["other"])
+    before = _store_data(repo_stores.roots["other"])
+    assert successor(repo_stores, message="owner-msg").code != 0
+    assert _store_data(repo_stores.roots["other"]) == before
 
 
 def test_unreadable_peer_store_blocks_successor_launch_and_preparation(repo_stores, gate):

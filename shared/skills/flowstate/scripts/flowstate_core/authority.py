@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from .conductor_registry import (
     EA, LEAD, ORCHESTRATOR, ROOT_MARK, WORKER, WORKER_PREFIX, Fail, bound_coordinator, is_coordinator, is_stale,
     agent_led, lead_role_collision, live_scope, one_thread_token, session_tokens)
-from .constants import EXIT_UNAUTHORIZED
+from .constants import EXIT_UNAUTHORIZED, STANDING_ROTATION
 from .scope_keys import canon
 
 LOCAL, RETIRED, UNREGISTERED = "local", "retired", "unregistered"
@@ -197,10 +197,16 @@ def _message_conflicts(old, purpose, hard):
     return hard or old["hard"]
 
 
-def bind_message(data, message, purpose, hard, **details):
-    """Allow one relay per item per message. Other uses stay exclusive if either use is a hard gate."""
+def bind_message(data, message, purpose, hard, *, rotation=False, **details):
+    """Allow one relay per item per message. Other uses stay exclusive if either use is a hard gate.
+
+    The standing rotation authorization is reused at every rotation and authorizes nothing else."""
     if not message:
         return
+    if message.strip() == STANDING_ROTATION:
+        if rotation:
+            return
+        refuse(f"{STANDING_ROTATION} only rotates an Orchestrator or EA to a fresh thread; ask the user for {purpose}")
     uses = data.setdefault("owner_messages", {}).setdefault(message.strip(), [])
     if other := next((old for old in uses if _message_conflicts(old, purpose, hard)), None):
         refuse(f"message {message.strip()} was already used for {other['for']}; ask the user again for {purpose}")

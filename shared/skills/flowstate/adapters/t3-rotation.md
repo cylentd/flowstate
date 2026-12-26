@@ -4,7 +4,20 @@ Part of the [T3 adapter](t3.md). K is this thread's ledger key ([t3-start.md](t3
 
 Registering a Lead with `--rotate` (or launching it via `flowstate.py launch`, which enables `--rotate` by default) opts it into saving a rotation checkpoint in the ledger at the context threshold. A Lead in the compact-once trial compacts the first time ([context rotation](../../lead/reference/adapters/context-rotation.md)).
 
-Owner's standing request covers a Lead rotating at its context threshold, including the new top-level thread a successor needs: launch it without asking. If the launch tool is missing or refuses, save the checkpoint and record a terminal `orchestrator-report` naming the pending launch and handoff path ([Claude standing Lead](#claude-standing-lead)) before ending the turn. Replacing an Orchestrator or EA still needs Owner's request.
+Owner's standing request covers a Lead rotating at its context threshold, including the new top-level thread a successor needs: launch it without asking. If the launch tool is missing or refuses, save the checkpoint and record a terminal `orchestrator-report` naming the pending launch and handoff path ([Claude standing Lead](#claude-standing-lead)) before ending the turn.
+
+## Orchestrator and EA standing rotation
+
+Owner approved this on 2026-12-26: an Orchestrator or the EA rotates to a fresh thread of its own role without asking. Pass `standing-rotation-2026-12-26` as `--authorized-by` to `launch-ea prepare`, `ea --replace --from-ea` and `rotate-orchestrator transfer`. It authorizes nothing else: replacing a role for any other reason, changing routing settings and exceeding a limit still need Owner.
+
+1. **Due** at 200 host runs in the thread (`runCount`), or when the thread's plan is running low.
+2. **Wait for a quiet moment:** the thread being replaced has no delegated run, landing or background command in flight.
+3. **Start the successor on the plan with the most quota left** (`flowstate.py route <job>` lists each plan), on a route the role allows.
+4. **Hand off** with every open Owner question first (`flowstate.py questions`).
+5. **Stay in charge** until the successor confirms it took over.
+6. **Tell Owner once,** with the link to the new thread. The thread that launched it does this.
+
+An EA successor also moves the daily 01:39 PT review task to itself: find it with `list_scheduled_tasks`, then call `schedule_task` with only `scheduledTaskId` and `bindToCurrentThread: true`.
 
 ## Codex and Antigravity standing Leads
 
