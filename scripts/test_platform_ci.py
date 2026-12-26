@@ -283,3 +283,16 @@ def test_windows_platform_uses_short_job_scratch_on_checkout_volume():
     steps = _load_workflow()["jobs"]["platform"]["steps"]
     step = next(s for s in steps if "scripts/platform_check.py" in s.get("run", ""))
     assert step["env"]["TMPDIR"] == "${{ runner.temp }}"
+
+
+def test_isolated_git_can_stage_a_nested_installer_worktree_path(tmp_path):
+    paths = {"git": shutil.which("git"), "bash": platform_check.run_suites.git_bash()}
+    _, env = isolated_env(tmp_path / "lane", paths, tmp_path / "browsers")
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    nested = repo.joinpath(*(["portable home"] * 20), "schema.xsd")
+    nested.parent.mkdir(parents=True)
+    nested.touch()
+    subprocess.run(["git", "add", "."], cwd=repo, env=env, check=True)
+    staged = subprocess.check_output(["git", "ls-files"], cwd=repo, env=env, text=True)
+    assert staged.strip() == nested.relative_to(repo).as_posix()

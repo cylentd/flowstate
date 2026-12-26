@@ -58,6 +58,9 @@ def isolated_env(root, paths, browser_cache):
                GIT_AUTHOR_EMAIL="platform-ci@example.test", GIT_COMMITTER_EMAIL="platform-ci@example.test",
                AGENT_LAND_HOME=str(home / ".agent-land"), AGENT_TIMELOG=str(home / "lands.jsonl"),
                LOADGATE_HOME=str(home / ".loadgate"), LOADGATE="off", PLAYWRIGHT_BROWSERS_PATH=str(browser_cache))
+    if os.name == "nt":
+        # The installer's nested wake worktree can exceed MAX_PATH even in the job temp directory.
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.longpaths", GIT_CONFIG_VALUE_0="true")
     return home, env
 
 

@@ -100,8 +100,7 @@ SERIAL_LAND_SUITES = frozenset({
 })
 if os.name == "nt":
     # Hosted Windows competes for process starts and loopback replies under six-way load.
-    SERIAL_LAND_SUITES |= {"scripts/test_devserver.py", "scripts/test_dispatch_install.py",
-                           "scripts/test_install_jobs.py"}
+    SERIAL_LAND_SUITES |= {"scripts/test_devserver.py", "scripts/test_install_jobs.py"}
 STANDALONE_SUITES = SHARDED_SUITES | SERIAL_LAND_SUITES | {"shared/skills/testing/scripts/test_land_queue_store.py"}
 MAX_SHARDS_PER_SUITE = 3  # Cap per-suite shards to balance speedup against Git Bash/Windows process-spawn contention.
 SHARD_SUMMARY_COUNTS = re.compile(r"(\d+)\s+(passed|failed|error|errors|skipped|xfailed|xpassed|deselected)\b")
