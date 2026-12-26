@@ -80,9 +80,10 @@ def push(leg, scope, token, items):
     thread = token.removeprefix("t3:")
     try:  # best effort: the answer is already recorded, so an unreadable wake file is only a failed leg
         url = looks_api.wake_url(wake_key(leg, scope, token), thread=thread, repo=scope)
-        if url:
-            return post_wake(url, scope, len(items))
         notify = looks_api.ledger().answer_notify
+        from flowstate_core.coordinator_handoffs import DELIVERY_HOLDS, delivery_hold
+        if url:
+            return delivery_hold(thread) or post_wake(url, scope, len(items))
         text = (f"Flowstate page answers arrived for {scope}. Check the ledger for unacted answers."
                 if leg == LEAD else "\n\n".join(notify.notice(item) for item in items))
         status, detail = notify.send_handoff(thread, text)
@@ -92,7 +93,7 @@ def push(leg, scope, token, items):
     if status == "sent":
         return None
     log(f"wake {scope} {NAMES[leg]} unavailable ({status}): {detail}")
-    return NO_ROUTE
+    return detail if detail in DELIVERY_HOLDS else NO_ROUTE
 
 
 def record_of(item):

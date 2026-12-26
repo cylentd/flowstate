@@ -1,5 +1,6 @@
 """Terminal reports through the real CLI with a private ledger and fake T3 delivery."""
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -10,6 +11,72 @@ from _fresh_helpers import FLOWSTATE
 REPORT = "The change is ready."
 ACTION = "Accept the reviewed change."
 HANDOFF = "assigned-run-7"
+
+
+@pytest.fixture
+def fake_send(cli, monkeypatch):
+    from flowstate_core import coordinator_handoffs as transport
+
+    run = Mock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setenv("T3CODE_CLI_PATH", "fake")
+    monkeypatch.setattr(transport.subprocess, "run", run)
+    return run
+
+
+@pytest.fixture(params=[(True, True, []), None], ids=["waiting", "unreadable"])
+def held(fake_send, monkeypatch, request):
+    from flowstate_core import coordinator_handoffs as transport
+
+    views = iter([request.param, (True, False, [])])
+    monkeypatch.setattr(transport, "read_thread", lambda thread, count: next(views))
+    return fake_send
+
+
+@pytest.mark.parametrize("detail, guidance", [
+    ("unreadable", "Check that the T3 CLI runs and can read the recipient with thread show."),
+    ("waiting for user input", "Wait for the user to respond."),
+])
+def test_hold_guidance_distinguishes_recipient_states(detail, guidance):
+    from flowstate_core.coordinator_reports import fallback_line
+
+    line = fallback_line(1, HANDOFF, dict(status="pending", detail=detail))
+    assert guidance in line
+    assert "Retry the same handoff ID only after confirming the thread is clear." in line
+
+
+def test_held_report_retries_without_direct_fallback(cli, held, tmp_path, capsys):
+    bind(cli, "current")
+    report(cli)
+    held.assert_not_called()
+    assert handoff(tmp_path / "ledger.json")["status"] == "pending"
+    assert "t3_thread_send" not in capsys.readouterr().err
+    report(cli)
+    assert handoff(tmp_path / "ledger.json")["status"] == "sent"
+    held.assert_called_once()
+
+
+def test_held_event_remains_pending_until_retry(held):
+    from flowstate_core import ea_events
+
+    row = dict(status="pending", by="t3:lead", kind="decision", text="Review", project="app")
+    data = {"ea_events": {"ev": row}, "executives": {"t3:ea": {"seen": "9999-01-01"}}}
+    args = ("ev", "stamp", nullcontext, lambda: data, lambda data: None)
+    assert ea_events.deliver(*args)["status"] == "pending"
+    held.assert_not_called()
+    assert ea_events.deliver(*args)["status"] == "sent"
+    held.assert_called_once()
+
+
+def test_held_answer_warns_but_clear_orchestrator_receives_notice(cli, held, tmp_path):
+    from flowstate_core import answer_notify
+
+    bind(cli, "current")
+    data = json.loads((tmp_path / "ledger.json").read_text(encoding="utf-8"))
+    item = dict(data["items"][0], answer="yes", answered_via="page")
+    warning = answer_notify.notify_coordinator(data, item, replaced=True)
+    held.assert_called_once()
+    assert held.call_args.args[0][-2] == "current"
+    assert "Lead not notified" in warning
 
 
 @pytest.fixture

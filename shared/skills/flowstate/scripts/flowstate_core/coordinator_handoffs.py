@@ -10,6 +10,9 @@ from .conductor_registry import Fail
 from .store import read_user_config
 
 HANDOFF_ID_CHARS = 256  # accommodates a host run ID or a Flowstate assignment ID
+UNREADABLE = "unreadable"
+WAITING = "waiting for user input"
+DELIVERY_HOLDS = (WAITING, UNREADABLE)
 SEND_TIMEOUT_SECONDS = 10  # queue the message without waiting for the Coordinator's turn
 READ_TIMEOUT_SECONDS = 10  # a local read of one thread, bounded like the send
 ABANDONED_AFTER_SECONDS = 30  # allow the send timeout and ledger acknowledgement to finish
@@ -91,6 +94,27 @@ def read_thread(thread_id, messages):
         return bool(view["thread"]["activeRunId"]), pending > 0, texts
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, RecursionError):
         return None
+
+
+def send_hold(thread_id, read):
+    """A send to a waiting thread answers its question. Require a known clear recipient."""
+    view = read(thread_id)
+    if view is None:
+        return UNREADABLE
+    return WAITING if view[1] else None
+
+
+def delivery_hold(thread_id):
+    try:
+        return send_hold(thread_id, lambda thread: read_thread(thread, 1))
+    except Fail:  # T3 CLI configuration could not be read.
+        return UNREADABLE
+
+
+def send_automated(thread_id, text):
+    if reason := delivery_hold(thread_id):
+        return "pending", reason
+    return send_handoff(thread_id, text)
 
 
 def send_handoff(thread_id, text):
