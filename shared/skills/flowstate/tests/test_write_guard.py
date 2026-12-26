@@ -82,7 +82,7 @@ def test_dispatch_warns_a_worker_write_in_a_temp_home(tmp_path):
 
 
 # Classify every parser command as worker-allowed, writing, or a privileged read-only check.
-RESTRICTED_CHECKS = {"landing-authority"}
+RESTRICTED_CHECKS = {"landing-authority", "rotation-check"}
 WRITING = {
     "add", "answer", "ask", "attempt-claim-fable", "attempt-close", "attempt-fallback",
     "attempt-review-miss", "attempt-start", "attempt-reviewed", "attempt-usage",

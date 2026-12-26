@@ -7,6 +7,7 @@ import json
 from datetime import datetime, timezone
 
 from .aliases import canon
+from .rotation_recovery import incomplete_transfers, missing_progress
 from .conductor_registry import Fail, session_tokens, settle_call, t3_tokens, with_fix
 from .constants import (
     EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, ROTATION_GRACE_MINUTES, UNSETTLED_GRACE_MINUTES,
@@ -113,10 +114,22 @@ def unrestored_rotations(data, now):
 def actionable_rows(data, now):
     """Every row the sweep reports, all from the one ledger snapshot `data`."""
     return (idle_leads(data, now) + waiting_answers(data, now) + waiting_delivered(data, now)
-            + unsettled_leads(data, now) + unrestored_rotations(data, now) + stuck_leads(data, now))
+            + unsettled_leads(data, now) + unrestored_rotations(data, now) + stuck_leads(data, now)
+            + missing_progress(data, now) + incomplete_transfers(data, now))
 
 
 def format_row(row):
+    if row["kind"] == "orchestrator-rotation":
+        return [f"Orchestrator rotation {row['id']} to {row['session']} lacks settlement after {row['minutes']} min. "
+                "Verify successor resume and wake binding before settlement. Do not launch again."]
+    if row["kind"] == "rotation-progress":
+        return [f"{row['scope']}  {row['session']}  rotation {row['id']}: no work recorded {row['minutes']} min "
+                f"after {row['phase']}. Inspect open items and attempts, verify the Lead acted or report the blocker. "
+                "Do not refresh or replay the checkpoint."]
+    if row["kind"] == "refresh-ended":
+        return [f"{row['scope']}  {row['session']}  rotation {row['id']} ended without restore. "
+                "Check delivery and the ledger, do not refresh again. Only the live bound Orchestrator can "
+                "cancel a pending checkpoint. Verify work resumes."]
     if row["kind"] == "unsettled":
         return [f"{row['scope']}  {row['session']}  retired Lead thread unsettled {row['minutes']} min: "
                 f"run settle call, then thread-settled {row['session']}", f"  {row['call']}"]

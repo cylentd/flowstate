@@ -5,13 +5,17 @@ import json
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
+from flowstate_core import codex_context
 from flowstate_core.conductor_registry import bound_coordinator, is_stale, lead_number, t3_tokens
 from flowstate_core.idle_check import format_row
+from flowstate_core.lead_rotation import refresh_request_id
 from flowstate_core.resume_claim import try_lock
 from flowstate_core.self_pull import _is_serving_orchestrator, _parse_utc
 
 # `unsettled` is bookkeeping for the successor Lead, not a stall.
-WAKE_ROW_KINDS = frozenset({"idle", "answer", "delivered", "rotation", "stuck"})
+ROTATION_KINDS = frozenset({"rotation", "refresh-ended", "rotation-progress", "orchestrator-rotation"})
+WAKE_ROW_KINDS = ROTATION_KINDS | {"idle", "answer", "delivered", "stuck"}
+MAX_SENDS = 2  # One initial escalation and at most one retry after readback.
 LOCK_SUFFIX = ".wake.lock"
 WOKEN_SUFFIX = ".woken.json"
 # `thread send` takes no request id, so the message carries one and a retry looks for it first.
@@ -25,9 +29,36 @@ def delivery_id(key):
     return DELIVERY_PREFIX + key[:DELIVERY_ID_CHARS]
 
 
-def pending_claim(recipient, stamp):
+def send_count(claim, recipient):
+    """A replacement can receive an unconfirmed wake even if its predecessor ran out of retries."""
+    if not claim:
+        return 0
+    if claim["to"] == recipient:
+        return claim.get("sends", 1)
+    return claim.get("prior", {}).get(recipient, 0)
+
+
+def checkpoint_id(items):
+    for row, _ in items:
+        if row["kind"] in ROTATION_KINDS:
+            return row["id"]
+        if "checkpoint" in row:
+            return row["checkpoint"]
+    return None
+
+
+def pending_claim(recipient, stamp, previous, items):
     """A claim not yet confirmed. A confirmed claim is the timestamp alone."""
-    return {"at": stamp, "to": recipient}
+    claim = {"at": stamp, "to": recipient}
+    if checkpoint_id(items) or (previous and "sends" in previous):
+        claim["sends"] = send_count(previous, recipient) + 1
+        # Routing can alternate between an Orchestrator and its EA as the former goes stale.
+        if previous:
+            prior = {**previous.get("prior", {}), previous["to"]: previous.get("sends", 1)}
+            prior.pop(recipient, None)
+            if prior:
+                claim["prior"] = prior
+    return claim
 
 
 def claim_time(claim):
@@ -39,8 +70,14 @@ def restamp(claim, stamp):
 
 
 def valid_claim(claim):
-    if type(claim) is dict and (claim.keys() != {"at", "to"} or type(claim["to"]) is not str):
-        return False
+    if type(claim) is dict:
+        if claim.keys() - {"sends", "prior"} != {"at", "to"} or type(claim["to"]) is not str:
+            return False
+        prior = claim.get("prior", {})
+        if type(prior) is not dict or claim["to"] in prior or ("prior" in claim and "sends" not in claim):
+            return False
+        if any(type(n) is not int or not 1 <= n <= MAX_SENDS for n in [claim.get("sends", 1), *prior.values()]):
+            return False
     at = claim_time(claim)
     return type(at) is str and bool(_parse_utc(at))
 
@@ -129,26 +166,63 @@ def owning_orchestrator(data, row):
 
 def wake_target(data, row, now):
     """Return (role, recipient, orchestrator) for `row`: the EA when the Orchestrator is stale."""
-    orch = owning_orchestrator(data, row)
+    managed = row["kind"] == "orchestrator-rotation"
+    orch = row["session"] if managed else owning_orchestrator(data, row)
     if not orch or not orch.startswith("t3:"):
         return None
     entry = (data.get("coordinators") or {}).get(orch) or {}
-    if not is_stale(entry.get("seen"), now):
+    if managed and not _is_serving_orchestrator(data, orch):
+        return None
+    if not managed and not is_stale(entry.get("seen"), now):
         return "orchestrator", orch, orch
     ea = entry.get("reports_to")
     ea_entry = (data.get("executives") or {}).get(ea) if isinstance(ea, str) else None
-    if ea_entry and ea.startswith("t3:") and not is_stale(ea_entry.get("seen"), now):
+    if (ea_entry and ea.startswith("t3:") and ea not in (data.get("settled") or {})
+            and not is_stale(ea_entry.get("seen"), now)):
         return "ea", ea, orch
     return None
+
+
+def rotation_key(row):
+    identity = [row["kind"], row["id"], row["session"]]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def recovery_row(data, row, woken):
+    """A prepare alert can precede the actual refresh by hours. Its claim cannot cover a failed startup."""
+    if row["kind"] == "rotation" and data["lead_rotations"][row["id"]].get("native_id"):
+        ended = dict(row, kind="refresh-ended")
+        thread = row["session"].removeprefix("t3:")
+        if rotation_key(ended) in woken or codex_context.refresh_sent(
+                codex_context.projection_path(), thread, refresh_request_id(row["id"]), ended_only=True):
+            return ended
+    return row
+
+
+def stall_claim(data, row, recovery, woken):
+    """Keep the pending checkpoint grouped. After restore, a new stall can need its own wake."""
+    if row["kind"] in ROTATION_KINDS:
+        return rotation_key(row), row
+    if recovery and recovery["kind"] != "rotation-progress":
+        return rotation_key(recovery), row
+    generation = lead_rotation_key(data, row["scope"])
+    identity = [generation, row["kind"], row.get("attempt"), row.get("id"), row.get("ask")]
+    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    if recovery:
+        return key, dict(row, checkpoint=recovery["id"])
+    # A progress row can clear while a delivery from the same alert is still outstanding.
+    return (key if key in woken else generation), row
 
 
 def plan_wakes(data, rows, woken, now):
     """Return (keys still stalled, {(role, recipient): {key: items}} for stalls with no confirmed wake)."""
     active, pending = set(), {}
+    rows = [recovery_row(data, row, woken) for row in rows]
+    recovering = {row["scope"]: row for row in rows if row["kind"] in ROTATION_KINDS}
     for row in rows:
         if row["kind"] not in WAKE_ROW_KINDS:
             continue
-        key = lead_rotation_key(data, row["scope"])
+        key, row = stall_claim(data, row, recovering.get(row["scope"]), woken)
         active.add(key)
         target = wake_target(data, row, now)
         if type(woken.get(key)) is str or not target:
@@ -167,7 +241,7 @@ def wake_message(role, group):
             lines.extend(format_row(row))
         lines.append("\nRun `flowstate.py idle-check` and inspect the listed Lead thread(s).")
         return "\n".join(lines)
-    lines = ["Flowstate idle-check wake: project Orchestrator is stuck (stale).", ids]
+    lines = ["Flowstate idle-check wake: project Orchestrator needs attention.", ids]
     for orch in sorted({orch for _, orch in items}):
         lines.append(f"Orchestrator {orch}:")
         for row, item_orch in items:

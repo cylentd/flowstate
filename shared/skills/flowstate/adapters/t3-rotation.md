@@ -25,18 +25,22 @@ Both Codex and Antigravity (Gemini) standing Leads read live context usage and s
 
 If preparation reports a missing wake task ID, find the existing task in this T3 project. Match the wake title and the thread in `K.thread`. Record the task ID in `K.task` only when there is one match, then retry preparation. If the match is ambiguous, report the missing binding to the Orchestrator.
 
-Make the running items' next action and paths current in the ledger. Run `rotate-lead --repo K prepare`. Continue normally on `below-threshold`, `not-opted-in` or `context-unverified`. Check again at the next checkpoint when T3 cannot verify context usage and native session identity together. On `rotate`, keep the rotation ID and follow the path selected by the returned request ID. Dispatch stays paused until restore or cancellation.
+Make the running items' next action and paths current in the ledger. Run `rotate-lead --repo K prepare`. Continue normally on `below-threshold`, `not-opted-in` or `context-unverified`. Check again at the next checkpoint when T3 cannot verify context usage and native session identity together. A `context-unverified` result with an ID means that checkpoint is still pending and dispatch stays paused: run `prepare` again later. On `rotate`, keep the rotation ID and follow the path selected by the returned request ID. Dispatch stays paused until restore or cancellation.
 
 The live Orchestrator explicitly bound to K can run `rotate-lead --repo K cancel ID` while the checkpoint is pending and before any transfer or restore. The ledger retains the checkpoint with the Orchestrator and time of abandonment. Late transfer and restore requests for that ID are refused. Dispatch can resume under the usual context thresholds, and a later rotation gets a new ID.
+
+On `restore-required`, run `rotation-check` in this thread. It reads the caller from T3 and finds its one pending Lead checkpoint in the ledger. It takes no arguments and changes nothing. Compare the returned thread, scope, ID and action with the startup request. On a mismatch or refusal stop and report it. Never queue another refresh to recover a failed restore.
 
 ### Refresh the current thread
 
 1. When prepare returns `send_request_id`, call `t3_thread_send` with your current raw T3 `threadId`, `mode: "queue"`, `freshContext: true` and the returned `send_request_id` as `clientRequestId`. Send the returned `message` unchanged: it tells a session with no memory its role and the restore command. End the current turn after T3 accepts it. If the send receipt is lost, reconcile or retry with the same request ID.
 
-2. On that startup message, run `rotate-lead --repo K restore-in-place ID`. Restore requires a strong new Codex or Antigravity session linked to this checkpoint's queued `freshContext: true` message. On `restored`, read the Lead digest and reconcile returned items, open attempts and next actions before dispatch. On `already-restored`, end the replay turn. On refusal, report the checkpoint and T3 delivery evidence to the live Orchestrator.
+2. T3 labels even self-sends as agent messages. Run the read-only `rotation-check` first. On a verified match run `rotate-lead --repo K restore-in-place ID` in this same turn. Both commands check that this Lead's active run started with a fresh context, a strong new native session and the checkpoint's own request sent by this very thread. Restore repeats the check under lock. On `restored`, read the Lead digest and reconcile returned items, open attempts and next actions before dispatch. On `already-restored`, end the replay turn. On refusal, report the checkpoint and T3 delivery evidence to the live Orchestrator.
 3. Keep the registration, work and wake task on the current thread. The wake keeps its enabled or paused state. After 10 completed refreshes on this thread, the next checkpoint selects a successor.
 
-`idle-check` lists a `rotation` row when a checkpoint is still unrestored after 5 minutes, whether refreshed or transferred. The live Orchestrator checks the thread that must restore it. If that cannot happen and the checkpoint has not transferred, it runs `cancel ID`.
+`idle-check` lists unrestored checkpoints after 5 minutes. The scheduled wake distinguishes a finished refresh run that missed restore from an earlier alert about preparation. The bound Orchestrator checks the thread and cancels only if restore cannot happen and the checkpoint has not transferred. For a transferred checkpoint, inspect the successor and its wake binding. Never launch a second successor.
+
+After restore or cancellation, check for actual work. A message receipt, heartbeat or cleared checkpoint proves none. After 5 minutes with outstanding work, `rotation-progress` asks the Orchestrator to verify a new attempt, an owned item start or action, or report the blocker. Reconcile any work done outside the ledger before dispatching. For a managed Orchestrator transfer, the EA checks a missing settlement acknowledgement after the same grace period. The EA's own successor uses [verified EA entry](t3-ea.md), with the predecessor remaining in charge until registration.
 
 ### Transfer to a successor
 
@@ -44,7 +48,7 @@ The live Orchestrator explicitly bound to K can run `rotate-lead --repo K cancel
 2. After the launch, the predecessor or the live Orchestrator explicitly bound to K runs `rotate-lead --repo K transfer ID --to t3:<successor-id>`. This moves the predecessor's registration, items and ticket leases. Either caller can send the queued startup message below using the returned `send_request_id` as `clientRequestId`. Include the returned wake task ID if present. The successor rebinds that same task and preserves its paused state. If a receipt is lost, retry with the same successor and send request ID. On refusal, report the rotation ID and failure to the current Orchestrator.
 3. After T3 accepts the send, settle the predecessor using `t3_thread_organize` with `action: "settle"`. When the Orchestrator completes the transfer, pass the predecessor's raw T3 `threadId` without the `t3:` prefix. When the predecessor completes the transfer, omit `threadId` to settle at turn end. Then run `thread-settled TOKEN` for the predecessor; the launch, handoff and transfer output prints the exact settle call, and `idle-check` flags the thread until you do. Follow the late-delivery rule below for future messages.
 
-> Resume Flowstate Lead K from rotation ID, successor of t3:<old-id>. Read adapters/t3-successor.md.
+> Run `flowstate.py rotation-check` first. On a verified match for Lead K, rotation ID, action restore and predecessor t3:<old-id>, follow adapters/t3-successor.md. On refusal report the mismatch and stop.
 
 ## Claude standing Lead
 
