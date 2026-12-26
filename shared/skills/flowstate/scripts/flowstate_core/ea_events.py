@@ -17,6 +17,7 @@ from .coordinator_handoffs import ID_CHARS, claim, send_handoff
 from .executive import live_ea
 from .ledger_brief import one_line as normalize_text
 from .ledger_brief import open_questions
+from .looks_links import looks_base, looks_link
 
 ROTATION = "rotation"
 KINDS = ("decision", "terminal", "priority", "blocked", "challenge")  # `rotation` comes from rotate-orchestrator.
@@ -94,14 +95,15 @@ def inbox(data, caller, event=None):
         return caller.role == LOCAL or ea_manages(data, caller.token, canon(data, item["repo"]))
     items = {item["id"]: item for item in data["items"]}
     asks = [item for item in open_questions(data["items"]) if mine(item)]
+    base = looks_base()  # empty when unset: the row then has no link, and the events still arrive
     events = data.get("ea_events") or {}
     waiting = {
         "events": [row for row in events.values() if not row.get("ack")],
         "challenges": [{key: row[key] for key in ("id", "item", "conflict", "alternative")}
                        for row in (data.get("challenges") or {}).values()
                        if row["status"] == OPEN and row["to"] == EA and row["item"] in items and mine(items[row["item"]])],
-        "ea_may_answer": [ask_row(item) for item in asks if decision_class(item) == EA_STEERABLE],
-        "ask_the_user": [ask_row(item) for item in asks if decision_class(item) in (OWNER_HARD_GATE, None)],
+        "ea_may_answer": [ask_row(item, base) for item in asks if decision_class(item) == EA_STEERABLE],
+        "ask_the_user": [ask_row(item, base) for item in asks if decision_class(item) in (OWNER_HARD_GATE, None)],
     }
     result = {**{name: rows[:EA_INBOX_ROWS] for name, rows in waiting.items()},
               "more": {name: len(rows) - EA_INBOX_ROWS for name, rows in waiting.items() if len(rows) > EA_INBOX_ROWS}}
@@ -110,8 +112,9 @@ def inbox(data, caller, event=None):
     return result
 
 
-def ask_row(item):
-    return {"id": item["id"], "repo": item["repo"], "question": item["question"], **(item.get("decision") or {})}
+def ask_row(item, base):
+    return {"id": item["id"], "repo": item["repo"], "question": item["question"],
+            **(item.get("decision") or {}), **({"link": looks_link(base, item["id"])} if base else {})}
 
 
 def acknowledge(data, events, caller, stamp):

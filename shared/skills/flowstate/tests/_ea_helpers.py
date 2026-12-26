@@ -19,6 +19,7 @@ OTHER_SHA = "b" * 40
 WORKER = "thread:delegated-task:w1"
 UNAUTHORIZED = 7  # The CLI contract for a refused privileged command.
 WORDS = ("--message", "msg-1")
+LOOKS = "https://example.test/looks/"
 
 
 class Portfolio:
@@ -26,7 +27,7 @@ class Portfolio:
     and has Lead `stranger` on key `other`, in a second project."""
 
     def __init__(self, tmp_path, monkeypatch, capsys):
-        self.monkeypatch, self.capsys = monkeypatch, capsys
+        self.home, self.monkeypatch, self.capsys = tmp_path, monkeypatch, capsys
         self.store = tmp_path / "store"
         self.roots = {name: self._repo(tmp_path, name) for name in ("app", "other")}
         for name, value in dict(sandbox_env(tmp_path), FLOWSTATE_DIR=str(self.store)).items():
@@ -83,6 +84,11 @@ class Portfolio:
 
     def item(self, item_id):
         return next(row for row in self.data()["items"] if row["id"] == int(item_id))
+
+    def set_config(self, payload):
+        path = self.home / ".flowstate" / "config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 @pytest.fixture
