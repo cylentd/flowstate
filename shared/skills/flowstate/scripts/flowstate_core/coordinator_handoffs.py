@@ -1,4 +1,5 @@
 """Durable terminal notifications through the T3 thread-send boundary."""
+import json
 import os
 import re
 import subprocess
@@ -10,6 +11,7 @@ from .store import read_user_config
 
 HANDOFF_ID_CHARS = 256  # accommodates a host run ID or a Flowstate assignment ID
 SEND_TIMEOUT_SECONDS = 10  # queue the message without waiting for the Coordinator's turn
+READ_TIMEOUT_SECONDS = 10  # a local read of one thread, bounded like the send
 ABANDONED_AFTER_SECONDS = 30  # allow the send timeout and ledger acknowledgement to finish
 ID_CHARS = re.compile(r"[A-Za-z0-9:._%-]+")
 THREAD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_-]*")
@@ -67,6 +69,28 @@ def t3_cli():
         return configured
     launcher = Path(os.environ.get("T3CODE_HOME") or home / ".t3") / "bin" / ("t3.cmd" if os.name == "nt" else "t3")
     return str(launcher) if launcher.is_file() else None
+
+
+def read_thread(thread_id, messages):
+    """(run active, waiting on a question or approval, latest message texts) from `thread show`, or None when
+    unreadable."""
+    cli = t3_cli()
+    if not cli or not THREAD_ID.fullmatch(thread_id):
+        return None
+    try:
+        result = subprocess.run([cli, "thread", "show", "--json", "--messages", str(messages), thread_id],
+                                capture_output=True, timeout=READ_TIMEOUT_SECONDS, check=False,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if result.returncode:
+            return None
+        view = json.loads(result.stdout.decode("utf-8"))
+        texts = [str(entry["text"]) for entry in view["messages"]]
+        pending = view["thread"]["pendingRequestCount"]  # Questions and approvals alike.
+        if type(pending) is not int:
+            return None
+        return bool(view["thread"]["activeRunId"]), pending > 0, texts
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, RecursionError):
+        return None
 
 
 def send_handoff(thread_id, text):

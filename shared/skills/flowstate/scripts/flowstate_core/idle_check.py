@@ -110,6 +110,12 @@ def unrestored_rotations(data, now):
     return rows
 
 
+def actionable_rows(data, now):
+    """Every row the sweep reports, all from the one ledger snapshot `data`."""
+    return (idle_leads(data, now) + waiting_answers(data, now) + waiting_delivered(data, now)
+            + unsettled_leads(data, now) + unrestored_rotations(data, now) + stuck_leads(data, now))
+
+
 def format_row(row):
     if row["kind"] == "unsettled":
         return [f"{row['scope']}  {row['session']}  retired Lead thread unsettled {row['minutes']} min: "
@@ -156,8 +162,7 @@ def register(sub, load):
         try:
             data = load()
             now = datetime.now(timezone.utc)
-            rows = idle_leads(data, now) + waiting_answers(data, now) + waiting_delivered(data, now)
-            rows += unsettled_leads(data, now) + unrestored_rotations(data, now) + stuck_leads(data, now)
+            rows = actionable_rows(data, now)
             hints = rotation_hints(data, now)  # a hint informs; it never fails the sweep
         except (Fail, AttributeError, TypeError, ValueError) as err:
             raise with_fix(f"idle-check cannot read the ledger ({err})", UNREADABLE_FIX, 1)
