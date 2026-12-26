@@ -122,6 +122,7 @@ Before a reserve dispatch, create the receipt with `attempt-start` and put `Work
 |---|---|---|
 | ok | Above `taper_percent`, or no reading | Takes its best jobs |
 | low | At or below `taper_percent`, on any plan size | Keeps `taper_jobs` only (`review`, `opinion`); takes others when no healthy plan can |
+| paced | Gemini has used a share of its estimated budget more than 10 percentage points above the elapsed share | Skip until the elapsed share catches up |
 | out | Nothing left, or a usage-limit error | Skipped until its reset |
 
 ```powershell
@@ -131,9 +132,15 @@ python $flow plan-set claude out --until 2026-12-24T09:00
 python $flow plan-set claude ok --left 40 --until 2026-12-27T16:00
 ```
 
-`route` prints the routes to use now, then each plan. A plan with a `usage` reader gets its quota from disk (see below). Set Gemini, and Claude when it has no reading, with `plan-set`; a mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when the plan has no reading or its reading is above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
+`route` prints the routes to use now, then each plan. A plan with a `usage` reader gets its quota from disk (see below). Use `plan-set` to record a manual limit. A mark ends at `--until`, or after five hours without it. A longer low mark returns when a shorter outage ends. A Lead may mark a plan low or out. Only the user's own session, an Orchestrator or the Executive Assistant may set `ok`, or loosen or shorten a mark. On a usage limit, `attempt-fallback` marks the plan out until its quota resets, or for five hours when the plan has no reading or its reading is above `taper_percent`. It names the next plan, once per attempt and once per plan for each stage. Workers cannot run it.
 
-**Usage readings.** `"usage"` on a plan names its reader. A `~/.flowstate/routing.json` needs it too.
+**Gemini.** Supply `--thought-level medium` at attempt start and `target.options.thought_level` set to `medium` on dispatch. A Gemini quota message with a countdown sets the reset time. It can shorten an automatic estimate. Manual and unlabelled marks retain their deadlines.
+
+Gemini reads Antigravity automatically. The latest exhausted five-hour window supplies one budget sample (`n=1`), even if several workers hit the limit. The estimate counts input, cache and output tokens. After a reset, the first response starts the next estimated window. A manual `ok` overrides estimates until it expires. Provider countdowns still apply. Calibration older than seven days, missing calibration or unreadable data gives `usage unknown` and permits dispatch subject to saved marks.
+
+By default the estimate covers local transcripts only. For machines verified to share an account and time zone, mount the other machine's Antigravity data and set `FLOWSTATE_GEMINI_PEERS` to its ACP directory. Separate multiple directories with the platform path separator. Each source must contain a single profile.
+
+**Usage readings.** For the following readers, set `"usage"` on the plan in the active routing file.
 
 | Reader | Source | No reading when |
 |---|---|---|

@@ -107,7 +107,7 @@ def reopens(home, plan, state, until, now):
     return held['state'] != state or until < parse_time(held['until'])
 
 
-def mark(home, plan, state, *, until, left=None, now=None, check=None):
+def mark(home, plan, state, *, until, left=None, now=None, check=None, source=None):
     """Save a mark. `check(reopening)` runs under the file lock, so it judges the mark it replaces. A false
     answer keeps the old mark."""
     from .ledger_io import locked, retry_busy  # it imports the receipts, which import the routing modules
@@ -118,9 +118,19 @@ def mark(home, plan, state, *, until, left=None, now=None, check=None):
         if check and not check(reopens(home, plan, state, until, now or datetime.now(timezone.utc))):
             return
         data = marks(home)
-        row = dict(state=state, until=until.astimezone(timezone.utc).isoformat(timespec='seconds'), left=left,
+        held = data.get(plan)
+        row = dict(state=state, source=source, until=until.astimezone(timezone.utc).isoformat(timespec='seconds'), left=left,
                    after=covered(home, plan, state, until))
-        data[plan] = {key: value for key, value in row.items() if value is not None}
+        entry = {key: value for key, value in row.items() if value is not None}
+        # Keep a provider countdown in front of a manual override until reset.
+        if (state == OK and isinstance(held, dict) and held.get('source') == 'provider'
+                and held.get('state') == OUT):
+            reset = parse_time(held['until'])
+            if reset > (now or datetime.now(timezone.utc)):
+                if until <= reset:
+                    return
+                entry = dict(held, after=entry)
+        data[plan] = entry
         with NamedTemporaryFile(dir=path.parent, suffix='.tmp', delete=False, mode='w', encoding='utf-8') as stream:
             stream.write(json.dumps(data, indent=2) + '\n')
         retry_busy(lambda: os.replace(stream.name, path), 'write the plan states')

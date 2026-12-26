@@ -79,6 +79,8 @@ def test_hook_refuses_actual_dispatch_that_differs_from_receipt(route, budget_en
     result = reserve(route)
     assert result.returncode == 0, result.stderr
     route[1]['target'][field] = value
+    if field == 'providerInstanceId':
+        route[1]['target']['options'] = {'thought_level': 'medium'}
     before = route[2].read_bytes()
     kind, diagnostic = decide(budget_env, route)
     assert kind == 'deny'

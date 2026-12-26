@@ -108,11 +108,25 @@ def plan_problem(role, provider, model, home=None, *, request=None, named=False)
         return f'plans: could not check the plans ({err!r}). To dispatch now, the user can run `routing-set budget`.'
 
 
+def gemini_effort_problem(provider, options):
+    if provider not in ('antigravity', 'gemini'):
+        return ''
+    if isinstance(options, list):
+        options = {opt.get('id'): opt.get('value') for opt in options if isinstance(opt, dict)}
+    level = options.get('thought_level') if isinstance(options, dict) else None
+    if isinstance(level, str) and level.strip():
+        return ''
+    return 'Gemini requires target.options.thought_level. Set thought_level to medium (--thought-level medium).'
+
+
 def stateless_t3_problem(tool_input, mode=BUDGET, home=None):
     """Stateless check of (providerInstanceId, model, role) against routing.json for `mode`."""
     named = bool(owner_named.for_target(tool_input.get('task'), tool_input.get('target')))
+    target = tool_input.get('target') or {}
+    if isinstance(target, dict):
+        if problem := gemini_effort_problem(target.get('providerInstanceId'), target.get('options')):
+            return problem
     if mode == PLANS:
-        target = tool_input.get('target') or {}
         return plan_problem(tool_input.get('role'), target.get('providerInstanceId'), target.get('model'), home,
                             request=tool_input, named=named)
     try:

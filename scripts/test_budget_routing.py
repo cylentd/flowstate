@@ -41,6 +41,8 @@ def _t3_decide(t3_tool_gate, role, provider, model, task='Do work'):
         'tool_name': 'mcp__t3-code__delegate_task',
         'tool_input': {'role': role, 'task': task, 'target': {'providerInstanceId': provider, 'model': model}},
     }
+    if provider == 'antigravity':
+        payload['tool_input']['target']['options'] = {'thought_level': 'medium'}
     return t3_tool_gate.decide(
         payload, 'mcp:launch:lead-1', lambda: _LEAD_STATE, lambda: '', today=_TODAY, now=_NOW
     )
@@ -140,6 +142,7 @@ def test_stateless_dimensions_require_a_match_or_explicit_wildcard(budget_env, m
     policy = {"allow": {"antigravity": {"models": models, "roles": roles}}}
     monkeypatch.setattr(routing, "routing_policy", lambda *a, **k: policy)
     target = {"providerInstanceId": "antigravity", "model": "gemini-4-neon"}
+    target["options"] = {"thought_level": "medium"}
     assert (routing.stateless_t3_problem({"target": target, "role": "test"}) == "") is allowed
 
 
