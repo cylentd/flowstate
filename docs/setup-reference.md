@@ -97,7 +97,7 @@ Windows gets these ten jobs. macOS gets only `devserver` and `worktree-sweep`, a
 | `devserver` | Every 5 minutes | Keeps one local web server running on 127.0.0.1, port 8000 |
 | `guard-watch` | Every 15 minutes | Shows a box when a new SSH key, startup item, scheduled task, or SSH server appears |
 | `agent-jobs-dashboard` | Every 15 minutes | Rebuilds the local status page, `~/.agent-jobs/dashboard.html` |
-| `coordinator-idle-wake` | Every 20 minutes | Logs ledger items that are waiting on someone. Sends nothing |
+| `coordinator-idle-wake` | Every 20 minutes | Wakes an Orchestrator once when one of its Leads stalls |
 | `full-regression` | Daily at 1 AM | Runs all of Flowstate's own tests |
 | `job-doctor` | Daily at 9:30 AM | Runs a failed job again |
 | `weekly-review-rollup` | Mondays at 9:15 AM | Counts failed reviews and proposes one fix for the most common reason |

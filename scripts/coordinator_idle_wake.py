@@ -16,8 +16,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 LEDGER_SCRIPTS = Path("skills/flowstate/scripts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shared" / LEDGER_SCRIPTS))
+from coordinator_idle_wake_plan import (ARRIVED, RESEND, UNREADABLE, WOKEN_SUFFIX, keep_woken,  # noqa: E402
+                                        load_woken, pending_claim, plan_wakes, recheck, send_hold,
+                                        wake_lock, wake_message)
 from flowstate_core.constants import EXIT_IDLE_WITH_WORK  # noqa: E402
-from flowstate_core.ledger_io import ledger_path  # noqa: E402
+from flowstate_core.coordinator_handoffs import read_thread, send_handoff  # noqa: E402
+from flowstate_core.idle_check import actionable_rows  # noqa: E402
+from flowstate_core.ledger_io import ledger_path, load as load_ledger  # noqa: E402
 from flowstate_core.store import Fail, read_user_config, store_dir  # noqa: E402
 
 CONFIG_KEY = "coordinator_wake_url"
@@ -39,9 +44,12 @@ ITEM_FIELDS = {"id": (int,), "priority": (int,), "title": (str,)}
 # Detect-only pilot bounds (flowstate #2183).
 RETENTION_DAYS = 14  # Two weeks of pilot review. A row unseen this long is logged again.
 MAX_SEEN_KEYS = 500  # Far above the rows one ledger produces in the retention window.
+# Messages searched for a delivery id. A retry runs 20 minutes on, so this is many turns of margin.
+READBACK_MESSAGES = 200
 MAX_LOG_LINES = 2000  # One run line each 20 minutes is 72 a day, so about 14 days plus rows.
 AGE_FIELD = "minutes"  # Changes on every run, so it is not part of an observation's identity.
 OBSERVATION_LABEL = "ledger-observation (not a confirmed missed delivery)"
+WAKE_LABEL = "wake-sent"
 
 
 def unique_object(pairs):
@@ -160,7 +168,10 @@ def load_seen(path, now):
 
 def replace_text(path, text):
     part = path.with_name(path.name + ".part")
-    part.write_text(text, encoding="utf-8")
+    with part.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())  # A wake claim must be on disk before its send.
     os.replace(part, path)
 
 
@@ -215,6 +226,119 @@ def observe(home, log):
     return 0, summary
 
 
+def send_wake(thread_id, text):
+    try:
+        return send_handoff(thread_id, text)
+    except Fail as error:  # Raised while looking up the T3 CLI, so nothing was sent.
+        return "pending", str(error)
+
+
+def ledger_snapshot(now):
+    """Read the ledger once, so routing sees exactly what the stall check saw."""
+    if not ledger_present():
+        raise ValueError("ledger file not found")
+    data = load_ledger(ledger_path(store_dir()))
+    rows = actionable_rows(data, now)
+    if not all(valid_row(row) for row in rows):
+        raise ValueError("idle-check returned invalid rows")
+    return data, rows
+
+
+def save_woken(path, woken):
+    replace_text(path, json.dumps(woken))
+
+
+def read_recipient(thread_id):
+    try:
+        return read_thread(thread_id, READBACK_MESSAGES)
+    except Fail:  # Raised while looking up the T3 CLI.
+        return None
+
+
+def settle_claims(woken, role, recipient, group, stamp):
+    """Confirm or hold each unconfirmed claim. Returns (stalls to send, log notes, failed)."""
+    due, notes, failed = {}, [], 0
+    for key, items in group.items():
+        outcome = recheck(woken[key], key, recipient, read_recipient) if key in woken else RESEND
+        if outcome == RESEND:
+            due[key] = items
+        elif outcome == ARRIVED:
+            woken[key] = stamp
+        else:
+            failed |= outcome == UNREADABLE
+            notes.append(f"{stamp} wake-unconfirmed: {role} {recipient}: earlier recipient {outcome}")
+    return due, notes, failed
+
+
+def send_claimed(state, woken, role, recipient, due, stamp):
+    """Save a pending claim, send, then confirm it. Drop it only when nothing was sent."""
+    woken.update(dict.fromkeys(due, pending_claim(recipient, stamp)))
+    save_woken(state, woken)
+    status, detail = send_wake(recipient.removeprefix("t3:"), wake_message(role, due))
+    if status == "sent":
+        woken.update(dict.fromkeys(due, stamp))
+        save_woken(state, woken)
+        rows = sum(len(items) for items in due.values())
+        return status, f"{stamp} {WAKE_LABEL}: {role} {recipient} rows={rows}"
+    if status == "pending":
+        for key in due:
+            del woken[key]
+        save_woken(state, woken)
+    label = "wake-failed" if status == "pending" else "wake-uncertain"
+    return status, f"{stamp} {label}: {role} {recipient}: {detail}"
+
+
+def dispatch_wakes(state, woken, pending, stamp):
+    """Send every stall that has no confirmed or possibly delivered wake."""
+    notes, sent, failed = [], 0, 0
+    for (role, recipient), group in sorted(pending.items()):
+        due, held, unreadable = settle_claims(woken, role, recipient, group, stamp)
+        notes += held
+        failed |= unreadable
+        save_woken(state, woken)
+        if not due:
+            continue
+        if hold := send_hold(recipient, read_recipient):  # No claim is written, so a later run sends it.
+            notes.append(f"{stamp} wake-held: {role} {recipient}: {hold}")
+            failed |= hold == UNREADABLE
+            continue
+        status, note = send_claimed(state, woken, role, recipient, due, stamp)
+        notes.append(note)
+        sent += status == "sent"
+        failed |= status != "sent"
+    return notes, sent, failed
+
+
+def wake_stalled(log):
+    now = utc_now()
+    stamp = now.isoformat(timespec="seconds")
+    state = log.with_suffix(WOKEN_SUFFIX)
+    try:
+        woken = load_woken(state, unique_object)
+    except (OSError, ValueError, RecursionError) as error:
+        message = f"woken-state-unreadable: {state.name} ({type(error).__name__}), nothing sent"
+        append_bounded(log, [f"{stamp} {message}"])
+        return 1, message
+    try:
+        data, rows = ledger_snapshot(now)
+        active, pending = plan_wakes(data, rows, woken, now)
+    except (Fail, OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError) as error:
+        append_bounded(log, [f"{stamp} lookup-unavailable: {error}"])
+        return 1, f"lookup unavailable: {error}"
+    woken = keep_woken(woken, active, now, RETENTION_DAYS, MAX_SEEN_KEYS)
+    save_woken(state, woken)
+    notes, sent, failed = dispatch_wakes(state, woken, pending, stamp)
+    summary = f"observations={len(rows)} woken={sent}"
+    append_bounded(log, notes + [f"{stamp} run: {summary}"])
+    return failed, summary
+
+
+def wake_owners(log):
+    """Wake the project Orchestrator once per stalled Lead rotation, or the EA when it is stale."""
+    with wake_lock(log) as owned:
+        return wake_stalled(log) if owned else (0, "wake already running")
+
+
 def report(code, message):
     print(message, file=sys.stderr if code else sys.stdout)
 
@@ -224,10 +348,14 @@ def main(argv=None):
     parser.add_argument("--log", type=Path, help="append the run status to this file")
     parser.add_argument("--detect-only", action="store_true",
                         help="log new rows to --log and send nothing")
+    parser.add_argument("--wake", action="store_true",
+                        help="wake owning Orchestrators once per stalled Lead rotation, or EA if Orchestrator is stuck")
     args = parser.parse_args(argv)
-    if args.detect_only and not args.log:
-        parser.error("--detect-only requires --log")
-    if not args.detect_only:
+    if args.detect_only and args.wake:
+        parser.error("--wake and --detect-only cannot be combined")
+    if (args.detect_only or args.wake) and not args.log:
+        parser.error("--detect-only and --wake require --log")
+    if not args.detect_only and not args.wake:
         code, message = run_check(Path.home())
         report(code, message)
     try:
@@ -235,6 +363,9 @@ def main(argv=None):
             args.log.parent.mkdir(parents=True, exist_ok=True)
         if args.detect_only:
             code, message = observe(Path.home(), args.log)
+            report(code, message)
+        elif args.wake:
+            code, message = wake_owners(args.log)
             report(code, message)
         elif args.log:
             with args.log.open("a", encoding="utf-8") as handle:

@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 import pytest
 
 import coordinator_idle_wake as wake
+from flowstate_core.conductor_registry import ROOT_MARK
 
 URL = "https://example.invalid/private-token"
 COMMON = {"scope": "flowstate", "session": "t3:current"}
@@ -296,3 +297,166 @@ def test_detect_only_without_a_log_is_refused(boundaries):
         wake.main(["--detect-only"])
     assert refused.value.code == 2
     boundaries.open.assert_not_called()
+
+
+WAKE_NOW = wake.datetime.now(wake.timezone.utc).replace(microsecond=0)
+FRESH_SEEN = (WAKE_NOW - wake.timedelta(minutes=20)).isoformat(timespec="seconds")
+STALE_SEEN = (WAKE_NOW - wake.timedelta(days=6)).isoformat(timespec="seconds")
+STUCK_ROTATION_CREATED = (WAKE_NOW - wake.timedelta(minutes=15)).isoformat(timespec="seconds")
+UNSETTLED_AT = (WAKE_NOW - wake.timedelta(minutes=20)).isoformat(timespec="seconds")
+QUEUED_ITEM = {"id": 7, "repo": "flowstate", "state": "queued", "priority": 1, "title": "Résumé"}
+
+
+def rotation_entry(rot_id="rot-1", scope="flowstate", old="t3:lead-1", **extra):
+    return {"id": rot_id, "scope": scope, "old": old, "created": STUCK_ROTATION_CREATED, **extra}
+
+
+def wake_ledger(*, lead_seen=FRESH_SEEN, orch_seen=FRESH_SEEN, ea_seen=FRESH_SEEN, lead_num=1,
+                lead_session="t3:lead-1", rotations=None, reports_to="t3:ea-1", extra_scopes=(),
+                items=(), settled=None):
+    conductors = {"flowstate": {"session": lead_session, "seen": lead_seen, "lead": lead_num,
+                                "predecessor": "t3:orch-fs", "project_binding": "proj-fs"}}
+    orch_entry = {"session": "t3:orch-fs", "seen": orch_seen, "root": ROOT_MARK, "project_binding": "proj-fs"}
+    coordinators = {"t3:orch-fs": {**orch_entry, **({"reports_to": reports_to} if reports_to else {})}}
+    bindings = {"flowstate": "t3:orch-fs"}
+    for scope, orch, lead in extra_scopes:
+        conductors[scope] = {"session": lead, "seen": FRESH_SEEN, "lead": 1,
+                             "predecessor": orch, "project_binding": f"proj-{scope}"}
+        coordinators[orch] = {"session": orch, "seen": FRESH_SEEN, "root": ROOT_MARK,
+                              "project_binding": f"proj-{scope}", "reports_to": "t3:ea-1"}
+        bindings[scope] = orch
+    executives = {"t3:ea-1": {"session": "t3:ea-1", "seen": ea_seen, "root": ROOT_MARK}} if ea_seen else {}
+    return {"conductors": conductors, "coordinators": coordinators, "coordinator_bindings": bindings,
+            "executives": executives, "lead_rotations": rotations or {}, "items": list(items),
+            "settled": settled or {}, "attempts": {}}
+
+
+@pytest.fixture
+def wake_store(boundaries, monkeypatch):
+    """An empty ledger folder under the fake home."""
+    store = boundaries.home / "store"
+    store.mkdir()
+    monkeypatch.setattr(wake.Path, "home", lambda: boundaries.home)
+    monkeypatch.setenv("FLOWSTATE_DIR", str(store))
+    return store
+
+
+@pytest.fixture
+def wake_sent(monkeypatch):
+    """Record (thread, text) per send to recipients that are idle with nothing pending."""
+    sent = []
+    monkeypatch.setattr(wake, "send_wake", lambda thread, text: sent.append((thread, text)) or ("sent", None))
+    monkeypatch.setattr(wake, "read_recipient", lambda thread: (False, False, []))
+    return sent
+
+
+@pytest.fixture
+def wake_env(boundaries, wake_store, wake_sent, monkeypatch):
+    monkeypatch.setattr(wake, "utc_now", lambda: WAKE_NOW)
+    log, store, sent = boundaries.home / "jobs" / "coordinator-idle-wake.log", wake_store, wake_sent
+
+    def run(ledger):
+        (store / "ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+        return wake.main(["--wake", "--log", str(log)]), list(sent), log.read_text(encoding="utf-8").splitlines()
+
+    return run, sent
+
+
+def test_wake_sends_to_owning_orchestrator_once_for_stuck_rotation(wake_env):
+    run, _ = wake_env
+    ledger = wake_ledger(rotations={"rot-1": rotation_entry()})
+    code, sent, _ = run(ledger)
+    assert code == 0 and len(sent) == 1
+    assert sent[0][0] == "orch-fs" and "rot-1" in sent[0][1]
+    assert "ea-1" not in [thread for thread, _ in sent]
+
+
+def test_wake_does_not_repeat_for_the_same_lead_rotation(wake_env):
+    run, _ = wake_env
+    first = wake_ledger(rotations={"rot-1": rotation_entry()})
+    second = wake_ledger(rotations={"rot-1": rotation_entry()}, items=[QUEUED_ITEM])
+    run(first)
+    code, sent, _ = run(second)
+    assert code == 0 and len(sent) == 1
+
+
+def test_wake_fires_again_after_in_place_refresh_completes(wake_env):
+    run, _ = wake_env
+    first = wake_ledger(rotations={"rot-1": rotation_entry()})
+    run(first)
+    second = wake_ledger(rotations={
+        "rot-1": rotation_entry(restored_in_place=FRESH_SEEN),
+        "rot-2": rotation_entry("rot-2"),
+    })
+    code, sent, _ = run(second)
+    assert code == 0 and [thread for thread, _ in sent] == ["orch-fs", "orch-fs"]
+
+
+def test_wake_fires_again_after_lead_rotates_to_a_new_thread(wake_env):
+    run, _ = wake_env
+    run(wake_ledger(lead_num=1, lead_session="t3:lead-1", items=[QUEUED_ITEM]))
+    code, sent, _ = run(wake_ledger(lead_num=2, lead_session="t3:lead-2", items=[QUEUED_ITEM]))
+    assert code == 0 and [thread for thread, _ in sent] == ["orch-fs", "orch-fs"]
+
+
+def test_wake_routes_each_project_to_its_own_orchestrator(wake_env):
+    run, _ = wake_env
+    ledger = wake_ledger(
+        extra_scopes=[("plush", "t3:orch-plush", "t3:lead-p")],
+        rotations={"rot-1": rotation_entry(), "rot-p": rotation_entry("rot-p", "plush", "t3:lead-p")},
+    )
+    code, sent, _ = run(ledger)
+    by_thread = dict(sent)
+    assert code == 0 and set(by_thread) == {"orch-fs", "orch-plush"}
+    assert "rot-1" in by_thread["orch-fs"] and "rot-p" not in by_thread["orch-fs"]
+    assert "rot-p" in by_thread["orch-plush"] and "rot-1" not in by_thread["orch-plush"]
+
+
+def test_wake_wakes_orchestrator_not_ea_for_a_stopped_lead(wake_env):
+    run, _ = wake_env
+    code, sent, _ = run(wake_ledger(lead_seen=STALE_SEEN, orch_seen=FRESH_SEEN, items=[QUEUED_ITEM]))
+    assert code == 0 and [thread for thread, _ in sent] == ["orch-fs"]
+
+
+def test_wake_wakes_ea_once_when_the_orchestrator_itself_is_stuck(wake_env):
+    run, _ = wake_env
+    ledger = wake_ledger(orch_seen=STALE_SEEN, rotations={"rot-1": rotation_entry()})
+    code1, sent1, _ = run(ledger)
+    code2, sent2, _ = run(ledger)
+    assert (code1, code2) == (0, 0)
+    assert [thread for thread, _ in sent1] == ["ea-1"] and len(sent2) == 1
+    assert "t3:orch-fs" in sent1[0][1]
+
+
+def test_wake_does_not_wake_anyone_for_unsettled_only_rows(wake_env):
+    run, _ = wake_env
+    ledger = wake_ledger(settled={"t3:lead-0": {"scope": "flowstate", "settled": UNSETTLED_AT}})
+    code, sent, _ = run(ledger)
+    assert code == 0 and sent == []
+
+
+def test_wake_retries_on_next_run_when_send_is_pending(wake_env, monkeypatch):
+    run, sent = wake_env
+    outcomes = iter([("pending", "T3 CLI unavailable"), ("sent", None)])
+    monkeypatch.setattr(wake, "send_wake", lambda t, msg: sent.append((t, msg)) or next(outcomes))
+    ledger = wake_ledger(rotations={"rot-1": rotation_entry()})
+    assert run(ledger)[0] == 1
+    assert run(ledger)[0] == 0 and len(sent) == 2
+
+
+@pytest.mark.parametrize("argv", [
+    ["--wake"],
+    ["--wake", "--detect-only", "--log", "a.log"],
+], ids=["missing-log", "both-modes"])
+def test_wake_without_a_log_or_with_detect_only_is_refused(boundaries, argv):
+    with pytest.raises(SystemExit) as refused:
+        wake.main(argv)
+    assert refused.value.code == 2
+
+
+def test_scheduled_job_uses_wake_mode_on_existing_20_minute_job():
+    jobs_text = (wake.Path(__file__).resolve().with_name("jobs.ps1")).read_text(encoding="utf-8")
+    start = jobs_text.index('Name = "coordinator-idle-wake"')
+    block = jobs_text[start:jobs_text.index("},", start)]
+    assert "--wake" in block and "--detect-only" not in block
+    assert "EveryMinutes = 20" in block
