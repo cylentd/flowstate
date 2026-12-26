@@ -30,7 +30,7 @@ Route an approved project outcome to its current Orchestrator. Give the outcome,
 
 Pushes, PRs and staging before release, starting approved work, Lead rotation and an Owner-named model are not asks ([Asking Owner](../../instructions.md#asking-owner)).
 
-For an Owner gate, surface the item link, decision, evidence and effect once per ask round. For release, show the full candidate SHA and target. Record the user's exact words and host message ID with `fs relay-owner ID --quote "Owner's exact words" --message MESSAGE_ID --verdict approve` (or `reject`). Include `--candidate SHA` when the ask has one. Unclear words leave the gate open. A change to the candidate needs a new approval. The receiving Lead checks the recorded receipt and any existing project approval requirements before acting.
+Whenever you show a question or look to Owner, always include its Flowstate question page `link` from `ea-inbox` (or `questions`). For an Owner gate, surface that link, decision, evidence and effect once per ask round. For release, show the full candidate SHA and target. Record the user's exact words and host message ID with `fs relay-owner ID --quote "Owner's exact words" --message MESSAGE_ID --verdict approve` (or `reject`). Include `--candidate SHA` when the ask has one. Unclear words leave the gate open. A change to the candidate needs a new approval. The receiving Lead checks the recorded receipt and any existing project approval requirements before acting.
 
 Use `fs ea-brief` to report decisions since the last brief in one compact reply. On the next active turn, mark the prior reply's confirmed `through` number with `fs ea-brief --done THROUGH`. List unresolved gates and material changes by project. Keep operational choices to one line.
 
