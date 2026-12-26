@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import psutil
@@ -45,6 +46,24 @@ def test_run_sets_the_class_priority_on_the_child(capfd):
     code = lg_run("run", "--class", "study", "--cpu", "1", "--ram", "1", "--", sys.executable, "-c",
                   "import psutil; print(psutil.Process().nice())")
     assert (code, capfd.readouterr().out.strip()) == (0, str(BELOW_NORMAL))
+
+
+if os.name != "nt":
+    def test_posix_child_is_at_class_priority_before_its_first_instruction(monkeypatch, capfd):
+        late = run.procs.set_priority    # A slow parent: any priority set after the spawn lands too late.
+        monkeypatch.setattr(run.procs, "set_priority", lambda *a: (time.sleep(1), late(*a)))
+        child = run._start([sys.executable, "-c", "import os; print(os.nice(0))"], "below_normal")
+        assert (child.wait(), capfd.readouterr().out.strip()) == (0, str(BELOW_NORMAL))
+
+    def test_posix_priority_failure_is_reported_and_the_child_still_runs(monkeypatch, capfd):
+        def refuse(*args):
+            raise PermissionError("not permitted")
+
+        monkeypatch.setattr(os, "setpriority", refuse)
+        monkeypatch.setattr(run.procs, "set_priority", lambda *a: False)
+        child = run._start([sys.executable, "-c", "print('ran')"], "below_normal")
+        out, err = capfd.readouterr() if child.wait() == 0 else ("", "")
+        assert (out.strip(), "cannot set priority" in err) == ("ran", True)
 
 
 def test_windows_loadgate_sets_priority_at_creation(monkeypatch):

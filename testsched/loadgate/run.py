@@ -3,6 +3,7 @@
 The cost line goes to runs.jsonl (SPEC 8): class, budget in effect, wall, CPU s, peak RSS, peak VRAM delta,
 tests, timeouts. `tests` and `timeouts` are null here; the test runner fills them when it logs its own runs."""
 import contextlib
+import functools
 import json
 import os
 import select
@@ -111,10 +112,18 @@ def _start(argv, level):
     if os.name == "nt":
         flags = getattr(subprocess, _CREATE[level]) if level else 0
         return subprocess.Popen(argv, creationflags=flags)
-    p = subprocess.Popen(argv)
-    if level:
-        procs.set_priority(p.pid, level)
-    return p
+    if not level:
+        return subprocess.Popen(argv)
+    # Set it in the child before exec: set afterwards, the child has already run, and started work, without it.
+    return subprocess.Popen(argv, preexec_fn=functools.partial(_renice, procs._NICE[level]))
+
+
+def _renice(nice):
+    """In the forked POSIX child. A refusal goes to stderr and the command still runs."""
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, nice)
+    except OSError as e:
+        os.write(2, f"loadgate: cannot set priority (nice {nice}): {e.strerror or e}\n".encode())
 
 
 def _reap_macos_child(p, meter):
