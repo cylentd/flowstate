@@ -1,7 +1,7 @@
 """T3 tool gate for PreToolUse on the t3-code MCP tools (plan 852, unit U4; rules d-T3 and f).
 
 1. Workers may not delegate or launch threads. The Executive Assistant may only launch individual
-   project Orchestrators or their successors from a matching ledger request.
+   project Orchestrators, their successors, or its own successor from a matching ledger request.
 2. Sends to known retired or stale registrations are denied with instructions for finding the
    current route. Unknown or live targets pass.
 
@@ -87,8 +87,11 @@ STALE_EA = ("Thread {token} is a stale registration (Executive Assistant, last s
             "`flowstate.py portfolio` for the current Executive Assistant; leave pending events in the inbox.")
 RETIRED_PORTFOLIO = ("Thread {token} was retired. Its recorded successor is {successor}. "
                      "Verify the current recipient with `flowstate.py portfolio` before sending.")
-EA_LAUNCH_ONLY = ("The Executive Assistant may only launch one idle project Orchestrator using a matching "
-                  "launch-orchestrator or rotation request on the user's direct launch turn.")
+EA_LAUNCH_ONLY = ("The Executive Assistant may only launch one idle project Orchestrator or EA successor using "
+                  "a matching launch-orchestrator, launch-ea or rotation request on the user's direct launch turn.")
+EA_REQUEST_PREFIX = "ea-launch-"  # the request id prefix `launch-ea prepare` writes
+EA_LEDGER_UNREAD = ("A mapped project's ledger cannot be checked, so the EA successor launch is refused. "
+                    "Run `flowstate.py portfolio` to find the unreadable or mismatched store.")
 WARNING = "Warning, denied from {date}: {msg}"
 
 
@@ -121,13 +124,56 @@ def is_nested(payload: dict, thread: str, data_fn, read_first) -> bool:
     return may_not_delegate(payload, read_first)
 
 
-def _ea_launch_matches(data, token, info):
+def _portfolio_ledgers(current):
+    """(ledgers, complete): the current ledger plus distinct mapped portfolio ledgers.
+
+    `complete` is False when any mapped ledger could not be checked."""
+    ledgers, complete = [current], True
+    try:
+        from flowstate.scripts.flowstate_core import ledger_io, portfolio
+        from flowstate.scripts.flowstate_core.store import store_dir
+
+        seen = set()
+        try:
+            seen.add(os.path.normcase(str(store_dir().resolve())))
+        except Exception:
+            pass  # swallow-ok: no store of its own, so no mapped ledger is skipped as a duplicate
+        for project in portfolio.read():
+            if not os.path.isdir(project["root"]):  # A removed folder holds no ledger.
+                continue
+            try:
+                folder = portfolio.ledger_store(project).resolve()
+                key = os.path.normcase(str(folder))
+                if key in seen:
+                    continue
+                seen.add(key)
+                path = ledger_io.ledger_path(folder)
+                if path.exists():
+                    ledgers.append(ledger_io.load(path))
+            except Exception:
+                complete = False  # swallow-ok: reported to the caller, which denies an EA successor
+    except Exception:
+        complete = False  # swallow-ok: reported to the caller, which denies an EA successor
+    return ledgers, complete
+
+
+def _targets_ea_launch(ledgers, info):
+    request = info.get("clientRequestId") if isinstance(info, dict) else None
+    if not request:
+        return False
+    if str(request).startswith(EA_REQUEST_PREFIX):
+        return True
+    return any(row.get("launch_request_id") == request
+               for ledger in ledgers for row in (ledger.get("ea_launches") or {}).values())
+
+
+def _ea_launch_matches(data, ledgers, token, info):
     from flowstate.scripts.flowstate_core.portfolio import find
 
     if not isinstance(info, dict):
         return False
     request = info.get("clientRequestId")
-    if not request or info.get("message") or info.get("attachments"):
+    if not request or info.get("message") or info.get("attachments") or info.get("delegatedFrom"):
         return False
     host = info.get("environmentId"), info.get("projectId")
     for row in (data.get("orchestrator_launches") or {}).values():
@@ -140,22 +186,41 @@ def _ea_launch_matches(data, token, info):
         if old.get("reports_to") == token:
             project = find(row["project"])
             return host == (project["environmentId"], project["projectId"])
-    return False
+    open_rows = {
+        (row.get("id"), row.get("launch_request_id")): row
+        for ledger in ledgers for row in (ledger.get("ea_launches") or {}).values()
+        if row.get("status") == "prepared" and row.get("predecessor") == token
+    }
+    if len(open_rows) != 1:
+        return False
+    row = next(iter(open_rows.values()))
+    return (row.get("launch_request_id") == request and bool(str(row.get("authorized_by") or "").strip())
+            and host == (row["environment_id"], row["project_id"]))
 
 
 def _ea_dispatch_problem(data_fn, token, tool, info, now):
     try:
         data = data_fn()
-        entry = (data.get("executives") or {}).get(token)
-        retired = (data.get("settled") or {}).get(token) or {}
-        if not entry and retired.get("role") != _registry().EA and not retired.get("ea_successor"):
+        ledgers, complete = _portfolio_ledgers(data)
+        entries = [e for ledger in ledgers if (e := (ledger.get("executives") or {}).get(token))]
+        retired = [r for ledger in ledgers if (r := (ledger.get("settled") or {}).get(token))]
+        is_ea = bool(entries) or any(r.get("role") == _registry().EA or r.get("ea_successor") for r in retired)
+        ea_launch = tool == "t3_thread_launch" and _targets_ea_launch(ledgers, info)
+        if not is_ea and not ea_launch:
             return ""
     except Exception:
-        return ""  # An unreadable record leaves the caller's role unknown. The routing policy still applies.
-    if tool != "t3_thread_launch" or not entry or retired or _registry().is_stale(entry.get("seen"), now):
+        # An unreadable record leaves the caller's role unknown, so the routing policy still applies. An EA
+        # successor launch is the exception: its prepared row cannot be checked without the record.
+        request = str((info or {}).get("clientRequestId") or "")
+        unchecked = tool == "t3_thread_launch" and request.startswith(EA_REQUEST_PREFIX)
+        return EA_LEDGER_UNREAD if unchecked else ""
+    if (tool != "t3_thread_launch" or not entries or retired
+            or any(_registry().is_stale(e.get("seen"), now) for e in entries)):
         return EA_LAUNCH_ONLY
+    if not complete and str((info or {}).get("clientRequestId") or "").startswith(EA_REQUEST_PREFIX):
+        return EA_LEDGER_UNREAD
     try:
-        return "" if _ea_launch_matches(data, token, info) else EA_LAUNCH_ONLY
+        return "" if _ea_launch_matches(data, ledgers, token, info) else EA_LAUNCH_ONLY
     except (OSError, ValueError, KeyError, _registry().Fail):
         return EA_LAUNCH_ONLY
 

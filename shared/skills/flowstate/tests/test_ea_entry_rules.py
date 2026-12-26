@@ -1,12 +1,14 @@
 """EA host entry contract and the ledger checks behind successor registration."""
+import json
 from pathlib import Path
 from shutil import copyfile
 import subprocess
 import sys
 
 import pytest
-from _ea_helpers import STALE, mapped, portfolio  # noqa: F401
+from _ea_helpers import HOST, STALE, WORKER, mapped, portfolio  # noqa: F401
 from _fresh_helpers import sandbox_env
+from flowstate_core.write_guard import EXIT_REFUSED
 
 SKILLS = Path(__file__).resolve().parents[2]
 SUCCESSOR = "mcp:launch:successor"
@@ -97,3 +99,149 @@ def isolated_ea_install(tmp_path_factory):
 def test_isolated_install_exposes_the_current_ea_entry_rules(isolated_ea_install, entry):
     installed = isolated_ea_install / entry
     assert installed.read_bytes() == (SKILLS / entry).read_bytes()
+
+
+def test_live_ea_prepares_one_successor_launch_and_reuses_same_request(mapped):
+    first = json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    before = mapped.path.read_bytes()
+    again = json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    assert again == first and mapped.path.read_bytes() == before
+    assert (first["status"], first["predecessor"], first["authorized_by"]) == ("prepared", "t3:ea", "owner-msg")
+    assert (first["environment_id"], first["project_id"]) == HOST["app"]
+    assert first["launch_request_id"].startswith("ea-launch-")
+
+
+@pytest.mark.parametrize(("thread", "state", "message", "code"), [
+    ("ea", "live", "   ", 2), ("orch", "live", "m1", 7), ("lead", "live", "m1", 7),
+    ("nobody", "live", "m1", 7), (None, "live", "m1", 7), (WORKER, "live", "m1", EXIT_REFUSED),
+    ("ea", "stale", "m1", 7), ("ea", "retired", "m1", 7),
+])
+def test_launch_ea_prepare_denies_blank_message_or_invalid_caller(mapped, thread, state, message, code):
+    if state == "stale":
+        mapped.edit(lambda data: data["executives"]["t3:ea"].update(seen=STALE))
+    elif state == "retired":
+        mapped.ok("ea", "--session", "EA t3:ea2", "--replace", thread="ea2")
+    before = mapped.path.read_bytes()
+    done = mapped("launch-ea", "prepare", "--authorized-by", message, thread=thread)
+    assert (done.code, mapped.path.read_bytes() == before) == (code, True)
+
+
+def test_launch_ea_prepare_denies_same_message_for_second_project(mapped):
+    mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea")
+    before = mapped.path.read_bytes()
+    done = mapped("launch-ea", "prepare", "--path", mapped.roots["other"], "--authorized-by", "owner-msg", thread="ea")
+    assert (done.code, mapped.path.read_bytes() == before) == (2, True)
+    assert "already prepared" in done.err
+
+
+@pytest.fixture
+def gate(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(SKILLS.parent / "hooks"))
+    monkeypatch.setenv("AGENT_HOOK_WARN_LOG", str(tmp_path / "warns.jsonl"))
+    import t3_tool_gate
+    return t3_tool_gate
+
+
+def launch_call(row):
+    return {"tool_name": "mcp__t3-code__t3_thread_launch", "tool_input": {
+        "clientRequestId": row["launch_request_id"], "environmentId": row["environment_id"],
+        "projectId": row["project_id"]}}
+
+
+def test_new_owner_message_supersedes_unregistered_prepared_row(mapped, gate):
+    first = json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    second = json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg-2", thread="ea"))
+    assert mapped.data()["ea_launches"][first["id"]]["status"] == "superseded"
+    assert (second["status"], second["authorized_by"]) == ("prepared", "owner-msg-2")
+    assert json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg-2", thread="ea")) == second
+    assert gate.decide(launch_call(first), "ea", mapped.data, lambda: "")[0] == "deny"
+    assert gate.decide(launch_call(second), "ea", mapped.data, lambda: "") == ("allow", "")
+
+
+@pytest.fixture
+def repo_stores(tmp_path, monkeypatch, capsys):
+    from _ea_helpers import Portfolio, host_ids
+
+    world = Portfolio(tmp_path, monkeypatch, capsys)
+    monkeypatch.delenv("FLOWSTATE_DIR", raising=False)
+    config = tmp_path / ".flowstate/config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"store": "repo"}), encoding="utf-8")
+    for name, root in world.roots.items():
+        monkeypatch.chdir(root)
+        world.ok("ea", "--session", "EA t3:ea", thread="ea")
+        world.ok("portfolio-add", "--path", root, *host_ids(name), thread="ea")
+    monkeypatch.chdir(world.roots["app"])
+    return world
+
+
+def _store_data(root):
+    return json.loads((root / ".flowstate/ledger.json").read_text(encoding="utf-8"))
+
+
+def test_ea_keeps_one_prepared_successor_across_repo_stores_and_hook_reads_them(repo_stores, gate, monkeypatch):
+    first = json.loads(repo_stores.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    monkeypatch.chdir(repo_stores.roots["other"])
+    same = repo_stores("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea")
+    assert same.code == 2 and "already prepared" in same.err
+    assert gate.decide(launch_call(first), "ea", lambda: _store_data(repo_stores.roots["other"]), lambda: "") == ("allow", "")
+    second = json.loads(repo_stores.ok("launch-ea", "prepare", "--authorized-by", "owner-msg-2", thread="ea"))
+    assert _store_data(repo_stores.roots["app"])["ea_launches"][first["id"]]["status"] == "superseded"
+    monkeypatch.chdir(repo_stores.roots["app"])
+    assert gate.decide(launch_call(first), "ea", lambda: _store_data(repo_stores.roots["app"]), lambda: "")[0] == "deny"
+    assert gate.decide(launch_call(second), "ea", lambda: _store_data(repo_stores.roots["app"]), lambda: "") == ("allow", "")
+
+
+def test_unreadable_peer_store_blocks_successor_launch_and_preparation(repo_stores, gate):
+    first = json.loads(repo_stores.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    (repo_stores.roots["other"] / ".flowstate/ledger.json").write_text("{", encoding="utf-8")
+    app = lambda: _store_data(repo_stores.roots["app"])
+    assert gate.decide(launch_call(first), "ea", app, lambda: "")[0] == "deny"
+    assert repo_stores("launch-ea", "prepare", "--authorized-by", "owner-msg-2", thread="ea").code != 0
+    assert list(app()["ea_launches"]) == [first["id"]]
+
+
+def test_unreadable_current_ledger_blocks_successor_launch(repo_stores, gate):
+    first = json.loads(repo_stores.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    ledger = repo_stores.roots["app"] / ".flowstate/ledger.json"
+    ledger.write_text("{", encoding="utf-8")
+    assert gate.decide(launch_call(first), "ea", lambda: _store_data(repo_stores.roots["app"]), lambda: "")[0] == "deny"
+
+
+def test_mismatched_peer_store_blocks_successor_launch_and_preparation(repo_stores, gate, tmp_path):
+    first = json.loads(repo_stores.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    path = tmp_path / ".flowstate/portfolio.json"
+    projects = json.loads(path.read_text(encoding="utf-8"))["projects"]
+    projects[-1]["store"] = "shared"
+    path.write_text(json.dumps({"projects": projects}), encoding="utf-8")
+    app = lambda: _store_data(repo_stores.roots["app"])
+    assert gate.decide(launch_call(first), "ea", app, lambda: "")[0] == "deny"
+    assert repo_stores("launch-ea", "prepare", "--authorized-by", "owner-msg-2", thread="ea").code != 0
+    assert list(app()["ea_launches"]) == [first["id"]]
+
+
+def test_prepared_successor_registers_and_blocks_second_successor(mapped):
+    row = json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    assert successor(mapped, message="owner-msg").code == 0
+    saved = mapped.data()["ea_launches"][row["id"]]
+    assert (saved["status"], saved["new"]) == ("registered", f"t3:{SUCCESSOR}")
+    mapped.refused("launch-ea", "prepare", "--authorized-by", "owner-msg-2", thread="ea")
+    again = mapped("launch-ea", "prepare", "--authorized-by", "owner-msg", thread=SUCCESSOR)
+    assert again.code in (2, 7) and "already" in again.err
+    assert "already used" in successor(mapped, sender=f"t3:{SUCCESSOR}", message="owner-msg",
+                                       thread="mcp:launch:second").err
+
+
+@pytest.mark.parametrize("required", ["launch-ea prepare", "launch_request_id", "t3_thread_launch",
+                                      "omit message and attachments"])
+def test_t3_ea_adapter_documents_predecessor_successor_launch(required):
+    assert required in (SKILLS / "flowstate/adapters/t3-ea.md").read_text(encoding="utf-8")
+
+
+def test_prepared_launch_row_passes_t3_tool_gate_until_successor_registers(mapped, gate):
+    row = json.loads(mapped.ok("launch-ea", "prepare", "--authorized-by", "owner-msg", thread="ea"))
+    payload = launch_call(row)
+    assert gate.decide(payload, "ea", mapped.data, lambda: "") == ("allow", "")
+    assert successor(mapped, message="owner-msg").code == 0
+    assert gate.decide(payload, "ea", mapped.data, lambda: "")[0] == "deny"
+    assert gate.decide(payload, SUCCESSOR, mapped.data, lambda: "")[0] == "deny"
