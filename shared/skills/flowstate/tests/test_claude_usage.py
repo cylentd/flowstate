@@ -84,7 +84,7 @@ def test_a_hand_set_ok_is_stronger_than_a_low_reading(tmp_path):
 
 
 def route_build(home, age):
-    """`route build` under the shipped policy with Gemini out, so Claude and Codex show, and a cache this old."""
+    """`route build` under the shipped policy with Gemini out and a cache this old."""
     now = datetime.now(timezone.utc)
     plan_routing.mark(home, "gemini", "out", until=now + timedelta(days=1))
     claude_cache(home, at=now - age, reset=now + timedelta(days=4))
@@ -95,7 +95,7 @@ def route_build(home, age):
 
 def test_route_build_skips_claude_at_95_percent_used(tmp_path):
     lines = route_build(tmp_path, timedelta())
-    assert lines[0] == SOL
+    assert lines[0] == "codex/gpt-6.3-astra"
     assert any(line.startswith("claude: low 4.7% left, until ") for line in lines)
 
 

@@ -50,32 +50,33 @@ def delegate(role, route, thread="lead", *, task="Do it", effort=None, effort_ke
 
 
 @pytest.mark.parametrize("role, route", [
-    ("implementation", NEON), ("design", ASTRA), ("design", OPUS), ("review", NEON), ("review", ASTRA),
+    ("implementation", SONNET), ("implementation", ASTRA), ("design", ASTRA), ("design", OPUS),
+    ("review", NEON), ("review", ASTRA), ("review", OPUS),
 ])
 def test_healthy_plans_allow_the_best_routes(role, route):
     assert delegate(role, route) == ("allow", "")
 
 
-@pytest.mark.parametrize("route", [SOL, SONNET])
-def test_the_second_build_rank_is_best_once_gemini_is_out(plans, route):
-    kind, text = delegate("implementation", route)
-    assert (kind, "gemini-4-neon" in text) == ("warn", True)
-    plans(gemini="out")
-    assert delegate("implementation", route) == ("allow", "")
+def test_the_second_build_rank_is_best_once_claude_and_codex_are_out(plans):
+    kind, text = delegate("implementation", NEON)
+    assert (kind, "claude-sonnet-5-6" in text, "gpt-6.3-astra" in text) == ("warn", True, True)
+    plans(claude="out", codex="out")
+    assert delegate("implementation", NEON) == ("allow", "")
 
 
 def test_off_list_route_on_a_healthy_plan_warns_and_names_the_preferred_one():
-    kind, text = delegate("implementation", OPUS)
-    assert kind == "warn" and "gemini-4-neon" in text and "denied from" not in text
+    for route in (OPUS, SOL):
+        kind, text = delegate("implementation", route)
+        assert kind == "warn" and "claude-sonnet-5-6" in text and "denied from" not in text
 
 
 def test_low_plan_keeps_reviews_and_hands_off_builds(plans):
     plans(codex="low")
     kind, text = delegate("implementation", SOL)
-    assert (kind, "gemini-4-neon" in text) == ("deny", True)
-    plans(codex="low", gemini="out")
-    kind, text = delegate("implementation", SOL)
     assert (kind, "claude-sonnet-5-6" in text) == ("deny", True)
+    plans(codex="low", claude="out")
+    kind, text = delegate("implementation", SOL)
+    assert (kind, "gemini-4-neon" in text) == ("deny", True)
     assert delegate("review", ASTRA) == ("allow", "")
 
 

@@ -18,7 +18,7 @@ from .plan_usage import (
     CREDITS_RETRY_AFTER, LOW, OK, OUT, PERCENT, READERS, RETRY_AFTER, STATES, active_mark, mark, parse_time,
 )
 
-BUILD, REVIEW = 'build', 'review'
+BUILD, REVIEW, HARD = 'build', 'review', 'hard'
 # T3 roles and receipt kinds, to the job whose routes they use. Anything else routes like a build.
 JOBS = {'research': 'lookup', 'lookup': 'lookup', 'summary': 'lookup', 'design': 'design',
         'review': REVIEW, 'validate': REVIEW}
@@ -143,6 +143,9 @@ def pick(policy, plans, job, *, builder=None, skip=()):
     for allowed in (first, (LOW,)):
         for rank in ranks:
             if usable := [route for route in rank if plans[plan_of(policy, route.split('/')[0])].state in allowed]:
+                # The dispatch gate sees a hard unit as a build, so it refuses a low plan while another is healthy.
+                if job == HARD and allowed == (LOW,):
+                    return pick(policy, plans, BUILD, builder=builder, skip=skip)
                 return usable
     return []
 
@@ -235,7 +238,7 @@ def lines(policy, plans):
 
 def register(sub, load, load_policy, require_caller):
     route = sub.add_parser('route', help='print the best routes for a job now, then each plan')
-    route.add_argument('job', help='build, design, lookup, review, lead or a T3 role')
+    route.add_argument('job', help='build, hard, design, lookup, review, lead or a T3 role')
     route.add_argument('--builder', help='provider that built the work; a review skips that plan')
 
     def show(args):

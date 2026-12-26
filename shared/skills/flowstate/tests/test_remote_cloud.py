@@ -102,11 +102,6 @@ def created(world):
     return world
 
 
-def without_gemini(world):
-    """Gemini leads the tracked review rank, so a review names Claude only while it is out."""
-    assert world.cli("plan-set", "gemini", "out").returncode == 0
-
-
 def select(world, *flags):
     done = world.cli("select-worker-host", *flags, "--json")
     assert done.returncode == 0, done.stderr
@@ -115,26 +110,27 @@ def select(world, *flags):
 
 @pytest.mark.parametrize("flags", [BUILD, REVIEW, (*BUILD, "--os", "linux")], ids=["build", "review", "linux"])
 def test_a_full_fleet_sends_eligible_work_to_the_cloud(world, flags):
-    without_gemini(world)
     assert select(world, *flags) == {"target": "cloud", "selected": "cloud", "label": "cloud",
                                      "reason": "fleet-full"}
 
 
-def test_a_review_another_vendor_can_take_stays_queued(world):
-    assert select(world, *REVIEW)["cloud"] == "route review --builder codex does not name Claude"
-
-
-def test_a_build_is_offered_to_the_cloud_while_gemini_leads_the_build_route(world):
+def test_a_build_is_offered_to_the_cloud_while_claude_shares_the_build_route(world):
     assert world.cli("routing-set", "plans").returncode == 0
     seed(world.cli, attempts={})
-    assert world.cli("route", "build").stdout.splitlines()[0] == "antigravity/gemini-4-neon"
+    assert world.cli("route", "build").stdout.splitlines()[:2] == [f"claudeAgent/{MODEL}", "codex/gpt-6.3-astra"]
     assert select(world, *BUILD)["target"] == "cloud"
 
 
+def test_a_claude_built_review_says_why_it_stays_queued(world):
+    cloud = select(world, "--cloud-eligible", "review", "--builder", "claude")["cloud"]
+    assert cloud == "route review --builder claude does not name Claude"
+
+
 @pytest.mark.parametrize(("builder", "gemini", "target"), [
-    ("codex", "ok", "queue"), ("codex", "low", "queue"), ("codex", "out", "cloud"), ("antigravity", "ok", "cloud"),
-], ids=["gemini-ok", "gemini-low", "gemini-out", "gemini-built"])
-def test_a_review_is_offered_to_the_cloud_only_while_gemini_cannot_take_it(world, builder, gemini, target):
+    ("codex", "ok", "cloud"), ("codex", "low", "cloud"), ("codex", "out", "cloud"), ("antigravity", "ok", "cloud"),
+    ("claude", "ok", "queue"), ("claude", "out", "queue"),
+], ids=["gemini-ok", "gemini-low", "gemini-out", "gemini-built", "claude-built", "claude-built-gemini-out"])
+def test_a_review_is_offered_to_the_cloud_unless_claude_built_the_work(world, builder, gemini, target):
     assert world.cli("plan-set", "gemini", gemini).returncode == 0
     assert select(world, "--cloud-eligible", "review", "--builder", builder)["target"] == target
 
@@ -146,7 +142,6 @@ def test_without_the_flag_a_full_fleet_still_queues(world):
 
 @pytest.mark.parametrize("flags", [BUILD, REVIEW], ids=["build", "review"])
 def test_the_cloud_wins_over_a_machine_with_room(world, flags):
-    without_gemini(world)
     seed(world.cli, attempts={})
     assert select(world, *flags) == {"target": "cloud", "selected": "cloud", "label": "cloud",
                                      "reason": "cloud-first"}
@@ -193,7 +188,6 @@ def test_a_build_on_credits_chooses_only_among_idle_machines(on_credits):
 
 
 def test_a_review_goes_to_the_cloud_while_builds_run_on_credits(on_credits):
-    without_gemini(on_credits)
     assert select(on_credits, *REVIEW, *readings(on_credits, env_pc=10))["target"] == "cloud"
 
 
@@ -302,7 +296,6 @@ def test_create_takes_a_brief_with_web_and_repository_paths(world):
 
 
 def test_a_review_prompt_allows_only_the_verdict_file(world):
-    without_gemini(world)
     start(world, stage="review")
     done = create(world, "c1", "--builder", "codex")
     content = json.loads(done.stdout)["job_config"]["ccr"]["events"][0]["data"]["message"]["content"]
@@ -387,7 +380,6 @@ def test_record_delivers_a_build_from_its_final_commit_message(created):
 
 
 def test_record_takes_a_review_report_from_the_verdict_file(world):
-    without_gemini(world)
     start(world, stage="review")
     assert create(world, "c1", "--builder", "codex").returncode == 0
     push_run(world, {"cloud-verdict/c1.md": "PASS\nno findings\n"}, message="verdict")
@@ -396,7 +388,6 @@ def test_record_takes_a_review_report_from_the_verdict_file(world):
 
 
 def test_record_refuses_a_review_without_its_verdict_file(world):
-    without_gemini(world)
     start(world, stage="review")
     assert create(world, "c1", "--builder", "codex").returncode == 0
     push_run(world, {"notes.txt": "looks fine"})
