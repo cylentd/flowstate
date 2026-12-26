@@ -38,9 +38,13 @@ def test_old_delivery_cannot_hide_eligible_queue_before_any_write(invoke):
     assert [row["kind"] for row in json.loads(out)] == ["idle"]
 
 
-@pytest.mark.parametrize("other", [attempt(1), attempt(delivered="bad"), {"outcome": "open", "expected": {"scope": "plush"}}])
+@pytest.mark.parametrize("other", [
+    lambda: attempt(1),
+    lambda: attempt(delivered="bad"),
+    lambda: {"outcome": "open", "expected": {"scope": "plush"}},
+], ids=["other0", "other1", "other2"])
 def test_stale_delivery_does_not_hide_another_busy_worker(invoke, other):
-    data = ledger_data([item(1)], {"old": attempt(EXPIRY_MINUTES + 1), "other": other})
+    data = ledger_data([item(1)], {"old": attempt(EXPIRY_MINUTES + 1), "other": other()})
     code, _, _ = invoke(data, "--json")
     assert code == 0
 
