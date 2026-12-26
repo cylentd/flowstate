@@ -106,7 +106,9 @@ def set_link(path, current, wanted):
 
 
 def git(repo, *args, check=True):
-    return run(["git", "-C", str(repo), *args], check=check, capture_output=True,
+    # The nested wake checkout can exceed MAX_PATH even when the source fits.
+    options = ["-c", "core.longpaths=true"] if os.name == "nt" else []
+    return run(["git", "-C", str(repo), *options, *args], check=check, capture_output=True,
                encoding="utf-8", errors="replace")
 
 

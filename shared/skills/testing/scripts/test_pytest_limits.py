@@ -76,8 +76,21 @@ def test_a_backlog_entry_now_under_its_limit_draws_no_advice(pytester):
     assert "testing-backlog" not in result.stdout.str()
 
 
-def test_a_clean_repo_reports_nothing_over(pytester):
+def plant_clean_repo(pytester):
+    # Exercise a known under-limit report even if the scheduler preempts the empty test.
+    pytester.makeconftest("""
+        import pytest
+
+        @pytest.hookimpl(tryfirst=True)
+        def pytest_runtest_logreport(report):
+            if report.when == "call":
+                report.duration = 0.010
+    """)
     plant(pytester, source="def test_a():\n    pass\n", limits={"ms": {"unit": 20}})
+
+
+def test_a_clean_repo_reports_nothing_over(pytester):
+    plant_clean_repo(pytester)
     result = pytester.runpytest(*PLUGIN)
     result.assert_outcomes(passed=1)
     assert result.ret == 0
@@ -109,7 +122,7 @@ def test_enforce_fails_the_session_for_a_slow_test_and_names_it_with_the_numbers
 
 
 def test_enforce_passes_a_clean_repo(pytester):
-    plant(pytester, source="def test_a():\n    pass\n", limits={"ms": {"unit": 20}})
+    plant_clean_repo(pytester)
     result = pytester.runpytest(*ENFORCE)
     result.assert_outcomes(passed=1)
     assert result.ret == 0

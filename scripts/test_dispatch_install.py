@@ -64,7 +64,7 @@ def test_setup_runs_the_installer_when_the_checkout_was_already_updated_by_hand(
     publish(other, INSTALLER)
     git(live, "pull", "-q", "--ff-only", "origin", "main")
     code, output = prepare(live, capsys)
-    assert code == 0 and "already level" in output and (home / "ran").exists()
+    assert code == 0 and "already level" in output and (home / "ran").exists(), output
 
 
 def test_setup_runs_the_installer_when_the_checkout_path_is_relative(pair, home, monkeypatch, capsys):  # noqa: F811

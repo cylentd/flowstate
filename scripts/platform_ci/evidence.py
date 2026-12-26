@@ -3,7 +3,7 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from platform_ci.skip_ledger import windows_requirement
+from platform_ci.skip_ledger import POSIX_CAPABILITIES, windows_requirement
 
 REPORT_DIR = "FLOWSTATE_CI_REPORTS"
 
@@ -68,9 +68,11 @@ def case_result(suite, case):
 
 
 def expected_skip(row, platform):
+    suite, name, reason = (row[key] for key in ("suite", "name", "reason"))
+    if platform == "win32":
+        return reason == POSIX_CAPABILITIES.get(f"{suite}::{name}")
     if platform not in {"darwin", "linux"}:
         return False
-    suite, name, reason = (row[key] for key in ("suite", "name", "reason"))
     if suite == "scripts/test_install_portable.py" and name.startswith(
         "test_windows_shim_checks_and_captures_with_python_exit_status["
     ):

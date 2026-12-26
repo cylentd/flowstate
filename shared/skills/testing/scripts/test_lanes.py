@@ -231,3 +231,17 @@ def test_a_report_folder_is_left_behind_outside_the_tree(repo):
     status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True).stdout
     assert pathlib.PurePath(".testing.json").name in status
     assert len(status.splitlines()) == 1
+
+
+def test_lane_uses_python_selected_on_path(repo, tmp_path, monkeypatch):
+    import os
+    import venv
+    env = tmp_path / "private"
+    venv.create(env, with_pip=False)
+    scripts = env / ("Scripts" if os.name == "nt" else "bin")
+    monkeypatch.setenv("PATH", str(scripts), prepend=os.pathsep)
+    probe = ["python", "-c", "import sys; sys.exit(sys.prefix != sys.argv[1])", str(env)]
+    argv = fake_runner(repo, ONE_PASS)
+    argv[0] = "python"
+    config(repo, argv=argv, prerequisites=[probe])
+    assert lanes.run_lane(repo, "cheap")["status"] == "passed"
