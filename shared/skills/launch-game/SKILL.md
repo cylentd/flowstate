@@ -66,7 +66,8 @@ It can wait up to 10 minutes each on the deployment, DNS and the certificate, so
 | served by another Vercel project | If that project is this game, add `--project` with its name, now and on every later update. Otherwise ask for another name |
 | already serves | That project belongs to another game. Drop `--project` |
 | already points to | The name is in use outside Vercel. Ask for another name. Never delete or edit the record yourself |
-| run it again with | Do that, with the flags it names |
+| deployment limit | Follow [Deployment environments](../../instructions.md#deployment-environments) |
+| run it again with | Check the existing deployment, DNS and certificate first. Wait for pending work. Use the suggested flags only if another upload is needed. |
 | exists but does not serve | If your own earlier run created the project, add `--project`. Otherwise ask whether it is this game |
 | deploys from Git | Update it by landing in its repo, not with this skill |
 | grey cloud | Ask the user to switch the record to DNS only |
