@@ -6,6 +6,8 @@ import sys
 import pytest
 from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, WORKER, portfolio, rooted_under_ea  # noqa: F401
 from _fresh_helpers import FLOWSTATE, sandbox_env
+from flowstate_core.authority import bind_message
+from flowstate_core.conductor_registry import Fail
 from flowstate_core.self_pull import is_live_lead_token
 from flowstate_core.write_guard import EXIT_REFUSED
 
@@ -336,6 +338,17 @@ def test_a_new_candidate_invalidates_an_earlier_approval(portfolio):
     assert portfolio(*relay(item), thread="ea").code == 2
 
 
+@pytest.mark.parametrize("hard, second_hard", [(True, True), (True, False), (False, True), (False, False)])
+def test_owner_message_binds_once_per_item(hard, second_hard):
+    data = {}
+    bind_message(data, "msg-1", "#1", hard)
+    bind_message(data, "msg-1", "#2", second_hard)
+    with pytest.raises(Fail, match="message msg-1 was already used for #1"):
+        bind_message(data, "msg-1", "#1", hard)
+    with pytest.raises(Fail, match="message msg-1 was already used for #2"):
+        bind_message(data, "msg-1", "#2", second_hard)
+
+
 def test_one_owner_message_approves_one_commit_of_one_item(portfolio):
     item = portfolio.ask(*RELEASE)
     portfolio.ok(*relay(item), thread="ea")
@@ -343,7 +356,8 @@ def test_one_owner_message_approves_one_commit_of_one_item(portfolio):
     portfolio.ok("ask", item, "--question", "Now this one?", "--decision", "prod-release", "--candidate", OTHER_SHA,
                  thread="lead")
     assert "msg-1" in portfolio.refused(*relay(item, candidate=OTHER_SHA), thread="ea")
-    assert "msg-1" in portfolio.refused(*relay(second), thread="ea")
+    assert json.loads(portfolio.ok(*relay(second), thread="ea"))["message"] == "msg-1"
+    assert approval(portfolio, second) == 0
 
 
 def test_a_rejection_cannot_be_relayed_again_as_an_approval(portfolio):

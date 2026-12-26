@@ -190,13 +190,19 @@ def authorize_hello(data, scope, session, caller, root):
     require_scope_control(data, caller, scope, f"register a Lead for {scope}")
 
 
+def _message_conflicts(old, purpose, hard):
+    # Relay receipts identify items by "#<id>", including receipts already in the ledger.
+    if purpose.startswith("#") and old["for"].startswith("#"):
+        return old["for"] == purpose
+    return hard or old["hard"]
+
+
 def bind_message(data, message, purpose, hard, **details):
-    """One message from the user settles one hard gate, once. Any second use needs a new message; only
-    ordinary asks may share one."""
+    """Allow one relay per item per message. Other uses stay exclusive if either use is a hard gate."""
     if not message:
         return
     uses = data.setdefault("owner_messages", {}).setdefault(message.strip(), [])
-    if other := next((old for old in uses if hard or old["hard"]), None):
+    if other := next((old for old in uses if _message_conflicts(old, purpose, hard)), None):
         refuse(f"message {message.strip()} was already used for {other['for']}; ask the user again for {purpose}")
     uses.append({"for": purpose, "hard": hard, **details})
 
