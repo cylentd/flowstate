@@ -104,6 +104,24 @@ def test_AC_1279_1_transfer_updates_only_owned_routes_and_preserves_lead_chain(r
     assert after["items"] == before["items"]
 
 
+@pytest.mark.parametrize("bound", [False, True])
+def test_transfer_warns_only_for_missing_successor_wake(routed, tmp_path, bound):
+    call, path = routed
+    config = tmp_path / ".flowstate" / "config.json"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text(json.dumps({"looks_url": "https://example.test/looks/"}), encoding="utf-8")
+    if bound:
+        wake = path.parent / "wake"
+        wake.mkdir(exist_ok=True)
+        for suffix, value in (("thread", "new"), ("url", "https://relay.t3.codes/x"), ("task", "task-1")):
+            (wake / f"orchestrator-new.{suffix}").write_text(value, encoding="utf-8")
+    result = transfer(call, prepare(call))
+    assert saved(path)["coordinators"]["t3:new"]["predecessor"] == "t3:old"
+    assert stdout(call("coordinator-for", "--repo", "alpha")) == "coordinator: t3:new"
+    assert reply(result)["new"] == "t3:new"
+    assert ("rebind wake key orchestrator-new" in result.stderr) is not bound
+
+
 def test_AC_1279_1_transfer_respects_a_binding_changed_since_prepare(routed):
     call, _ = routed
     checkpoint = prepare(call)

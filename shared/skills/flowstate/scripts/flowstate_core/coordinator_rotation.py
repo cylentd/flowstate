@@ -1,5 +1,6 @@
 """Checkpoint a Coordinator and transfer its live role and report routes."""
 import json
+import sys
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
