@@ -15,6 +15,8 @@ from looks_browser_fixture import FIXTURE_ORIGIN, fixture_page, launch_fixture_b
 PAGE = FIXTURE_ORIGIN + "/flowstate/index.html"
 DESKTOP, PHONE = {"width": 1500, "height": 920}, {"width": 390, "height": 844}
 HOSTILE = '<img src=x onerror="window.pwned=1">'
+# The page hides its art when the computer asks for less transparency, which GitHub's Mac runner does.
+HOST_MEDIA = {"features": [{"name": "prefers-reduced-transparency", "value": "no-preference"}]}
 # Every visible control under the 44px touch target, by id.
 SMALL = """() => [...document.querySelectorAll('#dash :is(button,a,select,summary)')]
   .filter(e => e.offsetHeight && (e.offsetWidth < 44 || e.offsetHeight < 44)).map(e => e.id || e.outerHTML)"""
@@ -62,6 +64,7 @@ def opened(browser):
     with ExitStack() as pages:
         def make(query="?view=dashboard", bodies=None, viewport=DESKTOP, timezone_id=None):
             page = pages.enter_context(fixture_page(browser, viewport=viewport, timezone_id=timezone_id))
+            page.context.new_cdp_session(page).send("Emulation.setEmulatedMedia", HOST_MEDIA)
             page.bodies = copy.deepcopy(bodies or feeds())
             for name in page.bodies:
                 page.route(FIXTURE_ORIGIN + "/__looks/" + name, answering(page.bodies, name))
