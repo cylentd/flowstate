@@ -50,6 +50,8 @@ if case == "incomplete":
     raise RuntimeError("runner setup failed")
 if case == "changed":
     checkout(".", "HEAD^")
+if case == "leftover":
+    Path("leftover.txt").write_text("left by a suite", encoding="utf-8")
 if case == "lingering":  # a straggler child holds the checkout as its cwd for a few seconds
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)"], cwd=".",
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -196,6 +198,16 @@ def test_unverified_full_run_keeps_prior_receipt(run_job, case, exit_code, reaso
     assert status == exit_code
     assert contents == PRIOR
     assert reason in log
+
+
+@pytest.mark.parametrize(("case", "evidence"), [
+    ("leftover", "?? leftover.txt"),
+    ("transient", "checkout: moving from"),
+])
+def test_changed_checkout_log_names_what_changed(run_job, case, evidence):
+    log = run_job(case)[1]
+
+    assert evidence in log
 
 
 def test_child_summary_lookalike_cannot_publish_after_runner_aborts(run_job):
