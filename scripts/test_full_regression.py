@@ -144,12 +144,12 @@ def job_paths(tmp_path):
 def run_job(tmp_path, job_checkout, job_paths):
     home, logs, receipt = job_paths
 
-    def run(case, *, prior=PRIOR):
+    def run(case, *, prior=PRIOR, entry=JOB):
         receipt.write_bytes(prior)
         env = dict(os.environ, USERPROFILE=str(home), HOME=str(home), TEMP=str(tmp_path), TMP=str(tmp_path),
                    TMPDIR=str(tmp_path), FULL_REGRESSION_CASE=case, FULL_REGRESSION_JOBS=str(job_checkout),
                    LAND_SLOTS_HOME=str(tmp_path / "land slots"), PYTHONDONTWRITEBYTECODE="1")
-        done = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", JOB],
+        done = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", entry],
                               cwd=job_checkout, env=env, capture_output=True, text=True, timeout=JOB_TIMEOUT_S)
         log, = logs.glob("full-regression-*.txt")
         data = log.read_bytes()
@@ -169,6 +169,20 @@ def test_completed_full_run_records_first_parent_count(run_job, result, exit_cod
     assert receipt["result"] == result
     assert receipt["land_count"] == FIRST_PARENT_COUNT
     assert receipt["completed_at"].endswith("Z")
+
+
+@pytest.mark.parametrize(("result", "exit_code"), [("pass", 0), ("fail", 1)])
+def test_nested_job_preserves_runner_exit_and_publishes_receipt(run_job, tmp_path, result, exit_code):
+    parent = tmp_path / "parent.ps1"
+    parent.write_text(f"& './{JOB.as_posix()}' @args\nexit $LASTEXITCODE\n", encoding="utf-8")
+
+    status, log, contents = run_job(result, entry=parent)
+
+    assert f"full-regression: runner exit {exit_code}, marker '{exit_code}'" in log.splitlines()
+    assert status == exit_code
+    assert "receipt not published" not in log
+    assert json.loads(contents)["result"] == result
+    assert json.loads(contents)["land_count"] == FIRST_PARENT_COUNT
 
 
 def test_job_logs_runner_exit_and_marker_before_comparing_them(run_job):

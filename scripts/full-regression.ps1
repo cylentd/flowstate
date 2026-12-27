@@ -52,8 +52,9 @@ try {
 
     Push-Location -LiteralPath $snapshot -ErrorAction Stop
     try {
-        # Fall back to a nonzero status if Python cannot start and sets no native exit code.
-        $LASTEXITCODE = 1
+        # Seed the native exit code in case Python cannot start. A script-local
+        # assignment shadows subsequent native updates when run-job.ps1 calls us.
+        $global:LASTEXITCODE = 1
         # The suites take the machine-wide land slot, so a land and the nightly never overlap.
         & python (Join-Path $snapshot "shared/skills/testing/scripts/land_slot.py") run -- python (Join-Path $snapshot "scripts/run_suites.py") --full --completion-file $completion *>> $log
         $suiteExit = $LASTEXITCODE
