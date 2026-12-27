@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+import shlex
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .conductor_registry import Fail
@@ -31,6 +32,97 @@ def command(attempt: str, row: dict[str, Any]) -> str | None:
         return None
     assigned = " --assigned-checkout 'WORKTREE_PATH'" if row["isolated"] else ""
     return f"python {script} attempt-check {attempt} --checkout .{assigned} --scope {scope}"
+
+
+def require_assignment(request, assignment):
+    from . import remote_attempt
+    lines = [line.removeprefix('Assignment: ') for line in request['task'].splitlines()
+             if line.startswith('Assignment: ')]
+    if len(lines) != 1:
+        raise Fail('expected one Assignment: line with the remote assignment JSON', 2)
+    sent = remote_attempt.parse_document(lines[0].encode(), 'assignment', remote_attempt.ASSIGNMENT_FIELDS)
+    if sent != assignment or sent['environment'] != request.get('target', {}).get('environmentId'):
+        raise Fail('remote assignment differs from the receipt or target host', 2)
+
+
+def remote_path(value):
+    return re.fullmatch(r'(?:[A-Za-z]:)?/[A-Za-z0-9_./-]+', value) is not None
+
+
+CHECK_LINE = re.compile(r'^\s*python3?\s+.+?flowstate\.py[\x22\x27]?\s+attempt-(?:remote-)?check\b', re.I)
+
+
+def check_lines(task):
+    return [line for line in task.splitlines() if CHECK_LINE.match(line)]
+
+
+def same_path(value, expected):
+    if PureWindowsPath(str(expected)).drive:
+        return PureWindowsPath(value) == PureWindowsPath(str(expected))
+    return Path(value).is_absolute() and Path(value).resolve() == Path(expected).resolve()
+
+
+def local_script(script, expected):
+    if same_path(script, SCRIPT):
+        return True
+    candidate = Path(script)
+    if not candidate.is_absolute() or not candidate.is_file():
+        return False
+    if SCRIPT.is_file() and candidate.samefile(SCRIPT):
+        return True
+    relative = 'shared/skills/flowstate/scripts/flowstate.py'
+    tree = expected.get('tree')
+    return bool(tree and same_path(script, f'{tree}/{relative}'))
+
+
+def matches_command(line, attempt, row):
+    try:
+        lexer = shlex.shlex(line, posix=True)
+        lexer.whitespace_split = True
+        lexer.escape = lexer.commenters = ''
+        python, script, action, *flags = lexer
+    except ValueError:
+        return False
+    if python not in ('python', 'python3'):
+        return False
+    if row.get('remote'):
+        if not remote_path(script) or not script.endswith('/flowstate.py') or action != 'attempt-remote-check':
+            return False
+    else:
+        if not local_script(script, row['expected']) or action != 'attempt-check' or flags[:1] != [attempt]:
+            return False
+        flags = flags[1:]
+    expected = {'--scope': row['expected']['scope'], '--checkout': '.'}
+    if row['isolated']:
+        expected['--assigned-checkout'] = 'WORKTREE_PATH'
+    actual = dict(zip(flags[::2], flags[1::2]))
+    checkout = actual.get('--checkout', '')
+    if not row['isolated'] and checkout and same_path(checkout, row['expected']['tree']):
+        expected['--checkout'] = checkout
+    if row.get('remote'):
+        for key in ('--assignment', '--store'):
+            path = actual.get(key, '')
+            if not remote_path(path):
+                return False
+            expected[key] = path
+    return len(flags) == 2 * len(expected) and actual == expected
+
+
+def require_task(request, attempt, row):
+    if row.get('remote'):
+        require_assignment(request, row['remote']['assignment'])
+    lines = check_lines(request['task'])
+    if len(lines) != 1 or not matches_command(lines[0], attempt, row):
+        raise Fail('worker check-in missing or incorrect; put the check command on its own line', 2)
+
+
+def worker_tree(tree, *, require_cwd=True):
+    """Check the delegated process itself, even if --checkout points elsewhere."""
+    from . import git_metadata, remote_attempt
+    if require_cwd:
+        git_metadata.bound_tree('.', tree)
+    if remote_attempt.git(tree, 'rev-parse', '--symbolic-full-name', 'HEAD') in ('refs/heads/main', 'refs/heads/master'):
+        raise Fail('isolated worker checkout is on main or master; stop before work', 2)
 
 
 def differing(expected: dict[str, str], observed: dict[str, str]) -> list[str]:

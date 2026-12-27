@@ -164,12 +164,14 @@ def start(rows, args, pending_warnings=None, *, ledger=None, before_start=None):
                observed=None, outcome='open', tokens=None, started=now())
     mode = worker_routing.active_mode()
     route = route_verification.verify_start(args, rows, mode, row['expected'])
+    item_id = getattr(args, 'item', None)
+    if route is not None or item_id is not None:
+        row['item'] = verified_item(ledger, row, item_id)
     if route is not None:
-        check_owner_hold(ledger, row, args.item)
         row[route_verification.FIELD] = route
         row['host'] = route['host']
-    if getattr(args, 'item', None) is not None:  # A missing or closed item too: the task number must not stand in.
-        row['item'] = args.item
+    elif item_id is None and ledger is not None and (linked := dispatch_item(ledger, row, item_id)):
+        row['item'] = linked['id']
     if before_start is not None:
         before_start()
     expire_open(rows, row['started'])
@@ -238,11 +240,15 @@ def locate(row, args, expected):
     if row['isolated']:
         if not args.assigned_checkout:
             raise Fail(check_in.NEEDS_ASSIGNED, 2)
+        if not Path(args.assigned_checkout).is_absolute():
+            raise Fail('--assigned-checkout must be the absolute path the host assigned', 2)
         assigned = git_metadata.canonical(args.assigned_checkout)
         if assigned == expected['tree']:
             raise Fail(check_in.BASE_AS_WORKTREE, 2)
         expected['tree'] = assigned
-    return git_metadata.bound_tree(args.checkout, expected['tree']) if row.get(BASELINE_FIELD) is not None else None
+    if row['isolated'] or row.get(BASELINE_FIELD) is not None:
+        return git_metadata.bound_tree(args.checkout, expected['tree'])
+    return None
 
 
 def check_checkout(row, args):
@@ -257,6 +263,10 @@ def check_checkout(row, args):
         local = git_metadata.verify_baseline(baseline, tree, expected)
         if row['isolated'] and local['gitdir'] == expected['repo']:
             raise Fail('isolated worker checkout mismatch: expected a registered Git worktree', 2)
+    if row['isolated']:
+        if baseline is None and git_metadata.local_dir(tree, expected['repo']) == Path(expected['repo']):
+            raise Fail('isolated worker checkout mismatch: expected a registered Git worktree', 2)
+        check_in.worker_tree(expected['tree'])
     observed = snapshot(args.checkout, args.scope)
     if expected != observed:
         raise Fail(check_in.mismatch(expected, observed), 2)
@@ -327,10 +337,21 @@ def dispatch_item(data, row, item_id):
                  if item['id'] == item_id and item['repo'] == scope), None)
 
 
-def check_owner_hold(data, row, item_id):
-    item = dispatch_item(data, row, item_id) if data is not None else None
-    if item is not None and item.get('state') == 'needs-david':
+def verified_item(data, row, item_id):
+    if not isinstance(data, dict):
+        raise route_verification.refusal('receipt-mismatch.item', 'missing ledger for worker item')
+    try:
+        numeric = int(row['task'])
+    except ValueError:
+        numeric = None
+    if numeric is not None and item_id is not None and numeric != item_id:
+        raise route_verification.refusal('receipt-mismatch.item', 'numeric task and item must agree')
+    item = dispatch_item(data, row, item_id)
+    if item is None or type(item['id']) is not int or (item_id is not None and type(item_id) is not int):
+        raise route_verification.refusal('receipt-mismatch.item', 'pass a numeric --item in the receipt scope')
+    if item.get('state') == 'needs-david':
         raise route_verification.refusal('item-held', f"item #{item['id']} is needs-david")
+    return item['id']
 
 
 def mark_running(data, row, explicit_item):

@@ -9,8 +9,9 @@ import pytest
 SCRIPT = Path(__file__).with_name('conductor-ledger.py')
 
 
-def cmd(home, *args, ok=True):
-    result = subprocess.run([sys.executable, SCRIPT, *args], env=dict(os.environ, AGENT_CONDUCTOR_DIR=str(home)), capture_output=True, text=True)
+def cmd(home, *args, ok=True, cwd=None):
+    result = subprocess.run([sys.executable, SCRIPT, *args], cwd=cwd,
+                            env=dict(os.environ, AGENT_CONDUCTOR_DIR=str(home)), capture_output=True, text=True)
     if ok:
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
@@ -80,7 +81,7 @@ def isolated_assignment(tmp_path):
         '--brief', brief(tmp_path, 'worker'))
     def check(path, ok):
         return cmd(ledger, 'attempt-check', 'worker', '--scope', 'alpha', '--checkout', str(path),
-                   '--assigned-checkout', str(assigned), ok=ok)
+                   '--assigned-checkout', str(assigned), ok=ok, cwd=path)
     return sibling, assigned, check
 
 

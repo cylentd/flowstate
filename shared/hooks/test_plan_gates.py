@@ -14,6 +14,7 @@ AGENT_ADAPTER = Path(HERE).parents[1] / "claude" / "hooks" / "agent-gate.py"
 sys.path.insert(0, HERE)
 import agent_gate  # noqa: E402
 import t3_tool_gate  # noqa: E402
+from worker_request_fixture import worker_request  # noqa: E402
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 LEDGER = {"conductors": {"app": {"session": "t3:lead", "seen": NOW.isoformat()}}}
@@ -40,13 +41,14 @@ def plans(tmp_path, monkeypatch):
 
 
 def delegate(role, route, thread="lead", *, task="Do it", effort=None, effort_key="reasoningEffort"):
+    task, ledger = worker_request(task, LEDGER)
     provider, model = route
     target = {"providerInstanceId": provider, "model": model}
     if effort:
         target["options"] = {effort_key: effort}
     tool_input = {"role": role, "task": task, "target": target}
     call = {"tool_name": "mcp__t3-code__delegate_task", "tool_input": tool_input}
-    return t3_tool_gate.decide(call, thread, lambda: LEDGER, lambda: "", NOW.date(), NOW)
+    return t3_tool_gate.decide(call, thread, lambda: ledger, lambda: "", NOW.date(), NOW)
 
 
 @pytest.mark.parametrize("role, route", [

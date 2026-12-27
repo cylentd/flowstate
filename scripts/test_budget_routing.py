@@ -37,6 +37,8 @@ def budget_env(monkeypatch, tmp_path):
 
 
 def _t3_decide(t3_tool_gate, role, provider, model, task='Do work'):
+    from worker_request_fixture import worker_request
+    task, ledger = worker_request(task, _LEAD_STATE)
     payload = {
         'tool_name': 'mcp__t3-code__delegate_task',
         'tool_input': {'role': role, 'task': task, 'target': {'providerInstanceId': provider, 'model': model}},
@@ -44,7 +46,7 @@ def _t3_decide(t3_tool_gate, role, provider, model, task='Do work'):
     if provider == 'antigravity':
         payload['tool_input']['target']['options'] = {'thought_level': 'medium'}
     return t3_tool_gate.decide(
-        payload, 'mcp:launch:lead-1', lambda: _LEAD_STATE, lambda: '', today=_TODAY, now=_NOW
+        payload, 'mcp:launch:lead-1', lambda: ledger, lambda: '', today=_TODAY, now=_NOW
     )
 
 
