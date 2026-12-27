@@ -67,14 +67,16 @@ def test_p1_promotion_flags_root_causes_seen_twice_in_7d_and_ignores_older_or_si
     _write_verdict(verdicts_dir, "v2", timedelta(days=-4), "fail", ["missing-test"])
     report = daily_retro.build_report(data, NOW, offline=True, verdicts_dir=verdicts_dir)
     flagged = {row["root_cause"]: (row["count"], row["suggested_priority"]) for row in report["p1_promotion_flags"]}
-    assert flagged == {"attempt:quota wall": (2, 1), "review:missing-test": (2, 1)}
+    assert flagged == {"attempt:quota wall": (2, None), "review:missing-test": (2, None)}
+    assert [row["action"] for row in report["p1_promotion_flags"]] == ["triage", "triage"]
+    assert "PNone" not in daily_retro_format.format_report(report)
 
 
 def test_p1_promotion_flags_incidents_and_wake_stalls(tmp_path):
     data = _base_ledger()
     data["incidents"] = {
-        "inc-1": {"event_at": _iso(timedelta(days=-1)), "owning_issue": 42, "impact": "stall A"},
-        "inc-2": {"event_at": _iso(timedelta(days=-2)), "owning_issue": 42, "impact": "stall B"},
+        "inc-1": {"event_at": _iso(timedelta(days=-1)), "owning_issue": 42, "project": REPO, "impact": "stall A"},
+        "inc-2": {"event_at": _iso(timedelta(days=-2)), "owning_issue": 42, "project": REPO, "impact": "stall B"},
     }
     wake_log = _write_wake_log(tmp_path / "wake.log", [
         (timedelta(hours=-4), {"kind": "rotation", "scope": REPO, "session": "t3:lead-1", "id": "r1", "minutes": 8}),
@@ -83,6 +85,62 @@ def test_p1_promotion_flags_incidents_and_wake_stalls(tmp_path):
     report = daily_retro.build_report(data, NOW, offline=True, wake_log=wake_log)
     flagged = {row["root_cause"]: row["count"] for row in report["p1_promotion_flags"]}
     assert flagged == {"incident:issue-42": 2, "stall:rotation": 2}
+    assert [(r["action"], r["independent_count"]) for r in report["p1_promotion_flags"]] == [
+        ("promote-to-p1", 2), ("triage", None)]
+
+
+def test_linked_retries_and_unknown_attempt_remain_observations():
+    data = _base_ledger()
+    failed = {"closed": _iso(timedelta(hours=-1)), "expected": {"scope": REPO}, "stage": "build",
+              "outcome": "failed", "switch_cause": "limit"}
+    data["attempts"] = {"a": dict(failed, task="fix"), "b": dict(failed, task="fix"), "c": failed}
+    data["incidents"] = {"one": {"event_at": failed["closed"], "owning_issue": 42, "project": REPO,
+                                  "affected_ids": ["a", "a", "b"], "history": [{"affected_ids": ["a"]}]}}
+    report = daily_retro.build_report(data, NOW, offline=True)
+    row, = report["p1_promotion_flags"]
+    assert (row["count"], row["suggested_priority"], row["action"]) == (3, None, "triage")
+    assert row["examples"] == ["a (failed) fix/build", "b (failed) fix/build", "c (failed)"]
+    assert (row["linked_count"], row["linked_groups"], row["unattributed_count"]) == (2, 1, 1)
+    assert "2 linked / 1 group / 1 unknown" in daily_retro_format.format_report(report)
+
+
+def test_attempt_links_require_current_exact_ids_and_project_without_exporting_paths():
+    data = _base_ledger()
+    project = "/private/demo-app/.git"
+    failed = {"closed": _iso(timedelta(hours=-1)), "expected": {"scope": REPO, "repo": project},
+              "outcome": "failed", "reason": "limit", "task": "42"}
+    data["attempts"] = dict.fromkeys(["a", "b", "c", "d", "42"], failed)
+    event = {"event_at": failed["closed"], "owning_issue": 42, "project": project, "affected_ids": ["a", 42]}
+    data["incidents"] = {"one": event, "two": dict(event, affected_ids=["a", "b"]),
+                         "old": dict(event, affected_ids=["c"], event_at=_iso(timedelta(days=-8))),
+                         "other": dict(event, affected_ids=["d"], project="/other/demo-app/.git")}
+    attempts, incidents = daily_retro.build_report(data, NOW, offline=True)["p1_promotion_flags"]
+    assert (attempts["linked_count"], attempts["linked_groups"], attempts["unattributed_count"]) == (2, 2, 3)
+    assert (incidents["independent_count"], incidents["suggested_priority"]) == (2, 1)
+    assert "/private/" not in json.dumps(incidents)
+
+
+def test_held_wakes_remain_in_stall_rate_and_show_hold_at_observation(tmp_path):
+    data = _base_ledger()
+    data["holds"] = {"h1": {"scope": REPO, "item": None, "tier": "owner-constraint",
+                            "created_at": _iso(timedelta(hours=-3)), "lifted": {"at": _iso(timedelta(hours=-1))}}}
+    wake = _write_wake_log(tmp_path / "wake.log", [
+        (timedelta(hours=h), {"kind": "rotation", "scope": REPO, "session": "lead", "id": key})
+        for h, key in [(-4, "r1"), (-2, "r2")]])
+    report = daily_retro.build_report(data, NOW, wake_log=wake, github_prs=[_pr_node(1, timedelta(hours=-1), [])])
+    row, = report["p1_promotion_flags"]
+    assert report["windows"]["24h"]["stalls_per_landed_pr"]["value"] == 2.0
+    assert (row["action"], row["held_count"]) == ("triage", 1)
+    assert "triage" in daily_retro_format.format_report(report)
+
+
+def test_same_issue_number_in_different_projects_is_not_one_cause():
+    data = _base_ledger()
+    data["incidents"] = {name: {"project": name, "event_at": _iso(timedelta(hours=-1)), "owning_issue": 42}
+                         for name in ("app", "other")}
+    row, = daily_retro.build_report(data, NOW, offline=True)["p1_promotion_flags"]
+    assert row["action"] == "triage"
+    assert row["incidents_by_project"] == {"app": 1, "other": 1}
 
 
 def test_p1_count_from_an_incomplete_source_is_unknown_not_partial(tmp_path):

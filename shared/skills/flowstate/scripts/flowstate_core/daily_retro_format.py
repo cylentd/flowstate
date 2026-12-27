@@ -107,12 +107,23 @@ def _metric_rows(windows: dict[str, Any]) -> list[list[str]]:
     ]
 
 
+def _attempt_links(row):
+    if row.get("linked_count") is None:
+        return UNKNOWN_LABEL
+    groups = row["linked_groups"]
+    unit = "group" if groups == 1 else "groups"
+    return f"{row['linked_count']} linked / {groups} {unit} / {row['unattributed_count']} unknown"
+
+
 def _promotion_rows(flags: list[dict[str, Any]]) -> list[list[str]]:
     return [
         [
             _cap_text(row["root_cause"], MAX_DETAIL_TEXT),
             UNKNOWN_LABEL if row["count"] is None else str(row["count"]),
-            f"P{row['suggested_priority']}",
+            str(row["independent_count"]) if row.get("independent_count") is not None else UNKNOWN_LABEL,
+            str(row["held_count"]) if row.get("held_count") is not None else UNKNOWN_LABEL,
+            _attempt_links(row),
+            f"P{row['suggested_priority']}" if row["suggested_priority"] is not None else "triage",
             _cap_text("; ".join(" ".join(str(ex).split()) for ex in (row.get("examples") or [])), MAX_EXAMPLE_TEXT),
         ]
         for row in flags
@@ -130,7 +141,8 @@ def _promotion_lines(report: dict[str, Any]) -> list[str]:
     """Never says "none" while a source is incomplete."""
     rows = _promotion_rows(report["p1_promotion_flags"])
     missing = report.get("p1_promotion_missing")
-    lines = [] if missing and not rows else _render_table(["ROOT CAUSE", "COUNT (7D)", "SUGGESTED", "EXAMPLES"], rows)
+    headers = ["CLUSTER", "SEEN (7D)", "INCIDENTS", "HELD", "ATTEMPT LINKS", "SUGGESTED", "EXAMPLES"]
+    lines = [] if missing and not rows else _render_table(headers, rows)
     if missing:
         lines.append(f"{UNKNOWN_LABEL}: {missing}")
     return lines
@@ -159,7 +171,7 @@ def format_report(report: dict[str, Any]) -> str:
         "Metrics (24h vs 7d)",
         *_render_table(["METRIC", "LAST 24H", "LAST 7D", "NOTE"], _metric_rows(report["windows"])),
         SECTION_GAP,
-        "P1 Promotion Flags (seen >= 2x in 7d, read-only)",
+        "P1 Promotion Flags (P1 requires 2 independent incidents in 7d, read-only)",
         *_promotion_lines(report),
     ]
     return "\n".join(sections)
