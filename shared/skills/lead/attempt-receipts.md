@@ -55,7 +55,7 @@ The only exception is the approved pilot below.
 |---|---|---|
 | 1 | PC | `attempt-start ID ... --remote-environment ENV --compact` (atomically reserves the isolated attempt and a slot on ENV, skips local Git baseline hashing, and prints `assignment` JSON). Prefer it to the two-step `attempt-start --isolated` + `attempt-remote-assign ID --environment ENV`, which holds a slot on the PC until the assign moves it, so a full PC refuses it even when ENV has room |
 | 2 | Worker, before work | `attempt-remote-check --assignment A.json --store DIR --checkout . --scope KEY --assigned-checkout PATH` |
-| 3 | Worker, last step | `attempt-remote-deliver --assignment A.json --store DIR --checkout . --report R.txt`, then end the reply with the printed line. A launched worker also settles its own thread right after, as the host adapter describes (see [T3 remote receipts](reference/adapters/t3-remote-receipts.md)) |
+| 3 | Worker, last step | `attempt-remote-deliver --assignment A.json --store DIR --checkout . --report R.txt`, then end the reply with the printed line. Leave the thread open. After importing the receipt, the owner follows [T3 settlement](../flowstate/adapters/t3-settlement.md). |
 | 4 | PC | save that line, then run `attempt-remote-import` below (add `--reviewed --close accepted` for read-only/review/QA attempts that need no downstream code review) |
 | 5 | PC | review, then `attempt-close ID accepted --reviewed` (or separate `attempt-reviewed ID` and `attempt-close ID accepted`) |
 

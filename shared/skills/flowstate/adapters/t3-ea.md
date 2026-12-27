@@ -39,7 +39,7 @@ Only Owner starts this, by typing the command in their own terminal at the proje
 python <full path>/flowstate.py replace-orchestrator t3:<current Orchestrator>
 ```
 
-It prints an approval `id`: single use, 24 hours, naming that thread and project. Running it again supersedes the earlier one. Then run `fs launch-orchestrator prepare --path ROOT --replace ID` in place of step 1 above, and follow steps 2 and 3. `register` moves the routes to the new thread, which starts its own chain under the EA. Asks, holds, deliveries and ticket grants stay. Then settle the old thread.
+It prints an approval `id`: single use, 24 hours, naming that thread and project. Running it again supersedes the earlier one. Then run `fs launch-orchestrator prepare --path ROOT --replace ID` in place of step 1 above, and follow steps 2 and 3. `register` moves the routes to the new thread, which starts its own chain under the EA. Asks, holds, deliveries and ticket grants stay. After verified takeover the successor applies the [owner settlement check](t3-settlement.md).
 
 A refusal changes nothing: the named thread is not the live Orchestrator, another one is live for the project, it holds a second project (move that first), or the approval is used, superseded, expired, for another project, or was prepared by an earlier Executive Assistant. A Lead scope that named no project keeps naming none until an ordinary Lead launch.
 
@@ -54,3 +54,7 @@ For rotation, an active project Orchestrator checkpoints when due using `fs rota
 ## Enforcement
 
 The CLI checks role, project binding, receipt identity and decision class. The Claude T3 tool hook blocks worker dispatch and known stale recipients. It limits the EA to single Orchestrator or EA successor launches with matching prepared requests. The read hook caps inline reads for a registered EA. The host supplies current-turn provenance. A prepared row, alone, does not prove it came from the user. Outside a standing rotation, verify the direct turn in the host before calling a launch; always verify it before recording Owner's words. Hosts without these hooks still use the same CLI and preflight checks.
+
+## Daily tidy
+
+Use the [linked environment reconciliation procedure](t3-settlement.md#daily-ea-tidy) during the existing daily pass. Keep this thread open after tidy and retro.
