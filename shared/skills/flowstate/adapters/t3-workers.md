@@ -60,11 +60,7 @@ Run the reviewer on the machine that holds the item's ledger. Its permit and rec
 
 On a requested stall check, use [work checkpoint status](../reference/config.md#work-checkpoints) for the item and confirm current ownership in T3. Treat a running child as evidence for the item it owns. Leave a checkpoint pending when ownership is unverified.
 
-**Settle finished child threads.** On worker completion and after each land:
-1. `t3_thread_list` with `settled: false`, `includeSubagents: true`, `limit: 100`.
-2. `t3_thread_organize` with `action: "settle"` on every thread whose `parentThreadId` is this thread and whose status is `idle`, `completed`, `interrupted`, `failed` or `cancelled`, once its result is in the ledger note.
-
-That covers `delegate_task` workers and native `Agent` reviews and brief checks alike. A finished child is never messaged again (re-checks are a new `delegate_task`), so nothing is lost. Never settle a `running` or `waiting` child. (2026-11-21: 700 finished threads had piled up unsettled.)
+**Finished workers.** On completion and after each land, record the result and follow the [owner settlement check](t3-settlement.md) for each disposable child or linked launch. Leave unfinished, unverified and still-needed threads open for daily reconciliation.
 
 Never poll a delegated task: no `task_status` loop, no timer. T3 wakes this thread when a worker finishes. `/loop` wake-ups handle requests from other repos and new work only. A stall check runs only when the Orchestrator asks: new commits in the worker's checkout mean it is moving; otherwise `task_cancel <taskId>`, then re-dispatch one tier up once; a second stall is `needs-david`.
 

@@ -22,12 +22,7 @@ Used above the recycle threshold R, after a land with a queued ticket waiting, a
 
 ## Settle at exit
 
-| Wake state at exit | Settle this thread? |
-|---|---|
-| No worker it dispatched is running | Yes: `t3_thread_organize` with `action: "settle"` and no `threadId` (applies at turn end) |
-| A worker it dispatched is running | No. End the turn unsettled; the completion must reach it |
-
-Settle finished children first, as [t3-workers.md](t3-workers.md) "Waiting and stalls" says.
+Leave this wake open, including while a worker can still deliver. Check finished children through [t3-workers.md](t3-workers.md). Only the owning role may apply the [owner settlement check](t3-settlement.md).
 
 ## Messages
 

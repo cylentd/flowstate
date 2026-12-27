@@ -10,6 +10,8 @@ Owner sets direction and speaks to one Executive Assistant (EA). The EA steers t
 
 Enter from Owner's exact direct `/flowstate ea` in a top-level user-created thread or as a verified EA successor. Succession requires a direct Owner request or the standing rotation, and a host-confirmed launch and handoff from the live mapped EA.
 
+During the existing daily tidy, [reconcile linked threads](../flowstate/adapters/t3-settlement.md#daily-ea-tidy). Keep this EA open during tidy and retro.
+
 ## When work arrives
 
 Use `fs` for `python <skills>/flowstate/scripts/flowstate.py`. Read `fs portfolio` for the project map and `fs owner-vision` for what Owner has delegated. Use a project's `GOALS.md` for approved direction when needed. If neither covers a decision, ask Owner. Use bounded CLI summaries from each relevant store: `ea-inbox`, `ea-brief`, `questions` and `brief --repo KEY`. Raw ledgers, transcripts, diffs and captures stay with the roles that own the work.

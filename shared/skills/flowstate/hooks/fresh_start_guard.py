@@ -218,8 +218,8 @@ def conductor_note(session, ctx, running, rotate=None, lead=False, compacted=0, 
                 f'`python "{BUNDLED_CLI}" handoff --from {rotate} --to t3:<new id> '
                 f"--note <handoff or path>` (legacy: conductor-ledger.py handoff) yourself, "
                 f"retire only legacy interval heartbeat tasks and keep wake tasks, including paused wakes. "
-                f"Settle this thread with "
-                f't3_thread_organize action "settle" and no threadId, and end the reply with the '
+                f"Only the verified successor may use adapters/t3-settlement.md and "
+                f't3_thread_organize action "settle" on the retired ID. Leave this open and end with the '
                 f"successor link. The successor never takes the key itself.")
     if lead:
         # Item (c), 2026-11-26: a Lead that is not a chain root has no line to Owner. It records

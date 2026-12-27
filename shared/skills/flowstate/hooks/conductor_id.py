@@ -60,7 +60,7 @@ def retired_notice(data):
     owner = (data.get('conductors', {}).get(scope) or {}).get('session') or 'not registered'
     return (f'Retired Lead for {scope}; current owner: {owner}. Forward worker completions and late briefs or questions: '
             'resolve the task scope and verify its current owner with who --json --all before sending. '
-            'Ignore queued wakes, do no other work, and re-settle this thread.')
+            'Ignore queued wakes and do no other work. Leave settlement to the verified successor.')
 
 
 def conductor_repo(data):

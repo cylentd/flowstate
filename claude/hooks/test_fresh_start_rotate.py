@@ -36,6 +36,8 @@ def test_rotating_conductor_is_told_to_settle_its_own_thread_and_title_the_succe
     # successor "demo-app Lead (successor of demo-app-19)", because the note named neither.
     text = hook_note(tmp_path, BIG, registered())
     assert 't3_thread_organize action "settle"' in text
+    assert "Only the verified successor" in text
+    assert "no threadId" not in text
     assert "Lead · <scope> #<n+1>" in text
     assert "continuous.md" in text
 

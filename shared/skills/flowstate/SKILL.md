@@ -22,6 +22,8 @@ An independent project's Orchestrator talks to Owner directly. Under an EA, the 
 - **One outcome:** act as Lead in this thread. Use the [Lead playbook](../lead/SKILL.md), including its startup and ownership checks. Use the repo key, or the declared scope that owns the paths. If that key already has a different live owner, send the request to it instead of replacing it.
 - **Independent outcomes:** use the [Orchestrator playbook](../coordinator/SKILL.md) to split briefs along declared ownership boundaries and combine their status. Before splitting, name each outcome, its declared owner, and an acceptance check it can pass without the other outcome shipping. If you cannot name all three for each, keep one Lead and use workers as needed. Do not invent persistent scope keys to get parallelism.
 
+During retro, tidy or exit, never automatically self-settle. Protect every current role and user conversation. Follow the [owner settlement check](adapters/t3-settlement.md) for disposable work.
+
 ## UI scope
 
 Before splitting UI work, state the scope in the brief. For a targeted feature or bug, fix the requested task and preserve the surrounding UX. A clipped Save button calls for a working Save button, not a new settings layout. No workshop is needed for a clear fix.
