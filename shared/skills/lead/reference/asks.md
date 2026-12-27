@@ -16,3 +16,9 @@ Open ledger asks appear in `brief`. Send any deviation from an approved look or 
 5. **Name an open ask with its link (#1499).** Any Orchestrator or Lead reply that names an open ask by number (`#123`) carries that ask's full link, `<link_url or looks_url>#<id>` from `~/.flowstate/config.json`. `questions` prints it on every line, and `--json` has a `link` field. The Stop hook (`looks_links.py`, run by the Lead reply guard) blocks the reply and lists the missing links. With neither key set, it blocks and says to set one.
 
 Use `--status-summary` on `ask` to give Status a short decision label. Add `--status-why` and `--status-cost` when those lines belong in Status too. Write this copy for the monitoring view and keep private paths and details in Questions. With no summary, Status links by decision ID.
+
+## Release evidence
+
+Before requesting a release, including a private release, give Owner the full candidate SHA, target and a walkthrough link. Compare the candidate with the live build. Name the changes Owner will see and the features excluded. Identify who tested what, how they tested it and the exact build each tester used. List known bugs and untested paths. State explicitly when nothing was excluded or no bugs are known. If evidence is missing, hold the request and name the next check.
+
+Visual acceptance and playtest feedback never authorize release. Use a separate typed `prod-release` ask for the exact candidate and verify `owner-approval` immediately before release.

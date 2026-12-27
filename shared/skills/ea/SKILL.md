@@ -20,6 +20,22 @@ On an event wake, run `fs ea-inbox --event EVENT_ID` before speaking. If `wake_e
 
 Route an approved project outcome to its current Orchestrator. Give the outcome, its priority and the applicable constraint in one line with the item or goal ID. The project owns implementation and release evidence. Read-only status uses summaries and sends no work. On an active delivery turn, finish the authorized action or record its blocker before replying.
 
+## Standalone linked projects
+
+When Owner or a verified linked project supplies an actionable decision, record it in the EA's existing store. Do not enroll the project, launch an Orchestrator or scan other threads. Keep ordinary portfolio questions on the typed ask path.
+
+```sh
+fs ea-action add game-opening-v1 --project Game --kind playtest \
+  --owner Owner --build v1 --link https://example.test/play \
+  --next "Try the opening and check the camera"
+```
+
+Use one project-prefixed ID per decision, playtest, hold or release. Retry with the same ID and fields. Give independent art picks separate IDs. Show pending `project_actions` from `fs ea-inbox` alongside typed questions, including project, owner, build, link and next action. If `more.project_actions` is positive, read `fs ea-inbox --action-offset N` with the number already read. Finish reading before closing rows.
+
+Use `fs ea-ack ID` for the notification. The action stays open. After a verified resolution, run `fs ea-action resolve ID --reason "Outcome and source"`. When a walkthrough blocks a release, add a new `--kind hold` with `--supersedes OLD_ID` in the same project. Check the source project for binding holds. Tracking or closing a reminder never changes those holds or grants approval.
+
+For `--kind release`, use the full candidate SHA as `--build`. Supply `--target`, `--delta` against live, `--excluded`, `--tester`, `--tested`, `--method`, `--tested-build`, `--bugs` and an HTTPS `--walkthrough` link. Apply the [release evidence requirements](../lead/reference/asks.md#release-evidence) to every release request. If evidence is missing, record a hold to collect it. Visual acceptance never authorizes release.
+
 ## Who decides
 
 | Class | Action |

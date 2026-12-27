@@ -7,6 +7,7 @@ in the ledger.
 """
 import json
 
+from . import ea_actions
 from .aliases import canon
 from .authority import (
     EA, EA_STEERABLE, LOCAL, ORCHESTRATOR, OWNER_HARD_GATE, decision_class, ea_manages, identify, require_role)
@@ -32,6 +33,8 @@ def queue(data, event, kind, text, caller, stamp, *, duplicate_of=None):
         raise Fail("--event must be a stable ID without spaces", EXIT_INVALID_ITEM)
     source = caller.entry.get("project_binding") or caller.token
     rows = data.setdefault("ea_events", {})
+    if event in (data.get("ea_actions") or {}):
+        raise Fail(f"{event} already names a project action", EXIT_INVALID_ITEM)
     if event in rows and rows[event]["project"] != source:
         raise Fail(f"event {event} belongs to another project; prefix the ID with this project's name", EXIT_INVALID_ITEM)
     if duplicate_of is not None:
@@ -87,7 +90,7 @@ def wake_disposition(events, event, waiting):
     return {"id": event, "state": "pending", "quiet_noop": False}
 
 
-def inbox(data, caller, event=None):
+def inbox(data, caller, event=None, action_offset=0):
     """Everything waiting for the EA in this ledger, bounded, without notes, reports or transcripts."""
     require_role(caller, (LOCAL, EA), "read the Executive Assistant inbox")
 
@@ -105,6 +108,11 @@ def inbox(data, caller, event=None):
         "ea_may_answer": [ask_row(item, base) for item in asks if decision_class(item) == EA_STEERABLE],
         "ask_the_user": [ask_row(item, base) for item in asks if decision_class(item) in (OWNER_HARD_GATE, None)],
     }
+    actions = [row for row in (data.get("ea_actions") or {}).values() if row["status"] == "pending"]
+    if action_offset < 0:
+        raise Fail("--action-offset must be nonnegative", EXIT_INVALID_ITEM)
+    if actions:
+        waiting["project_actions"] = actions[action_offset:]
     result = {**{name: rows[:EA_INBOX_ROWS] for name, rows in waiting.items()},
               "more": {name: len(rows) - EA_INBOX_ROWS for name, rows in waiting.items() if len(rows) > EA_INBOX_ROWS}}
     if event is not None:
@@ -143,6 +151,8 @@ def brief(data, done, caller):
 
 
 def register(sub, locked, load, save, now):
+    ea_actions.register(sub, locked, load, save, now)
+
     def run_report(args):
         stamp = now()
         with locked():
@@ -157,7 +167,7 @@ def register(sub, locked, load, save, now):
 
     def run_inbox(args):
         data = load()
-        print(json.dumps(inbox(data, identify(data), args.event), indent=2, ensure_ascii=False))
+        print(json.dumps(inbox(data, identify(data), args.event, args.action_offset), indent=2, ensure_ascii=False))
 
     def run_ack(args):
         with locked():
@@ -183,6 +193,7 @@ def register(sub, locked, load, save, now):
 
     incoming = sub.add_parser("ea-inbox", help="what waits for the Executive Assistant in this ledger, as JSON")
     incoming.add_argument("--event", metavar="EVENT_ID", help="include the disposition of this wake")
+    incoming.add_argument("--action-offset", type=int, default=0, help="skip this many open standalone actions")
     incoming.set_defaults(func=run_inbox)
 
     ack = sub.add_parser("ea-ack", help="mark events handled")
