@@ -9,11 +9,13 @@ import subprocess
 from typing import Any
 
 from .conductor_registry import Fail
-from .daily_retro_checks import connection_truncated
+from .daily_retro_checks import GraphQLPR, connection_truncated
 from .self_pull import _parse_utc
 
 GITHUB_PR_LIMIT = 100  # Max merged PRs fetched per GraphQL page.
-GITHUB_COMMIT_LIMIT = 20  # Initial commits per PR; keeps 100 * 20 * 50 under GitHub's 500k node cap.
+GITHUB_COMMIT_LIMIT = 20  # Initial commits per PR.
+GITHUB_SUITE_LIMIT = 5  # 100 PRs * 20 commits * (50 contexts + 5 suites * 21 nodes) < 500k.
+GITHUB_RUN_LIMIT = 20  # Larger histories are explicitly incomplete.
 GITHUB_CONTEXT_LIMIT = 50  # Max check contexts per commit GraphQL page.
 GITHUB_MAX_PR_PAGES = 10  # Cap sequential PR pages before reporting truncated/unknown.
 GITHUB_MAX_SUB_PAGES = 20  # Cap sequential commit/context follow-up pages per PR or commit.
@@ -26,13 +28,25 @@ CONTEXT_FIELDS = """
   pageInfo { hasNextPage endCursor }
   nodes {
     __typename
-    ... on CheckRun { name conclusion status }
+    ... on CheckRun { id name conclusion status }
     ... on StatusContext { context state }
   }
 """
 COMMIT_FIELDS = f"""
   pageInfo {{ hasNextPage endCursor }}
-  nodes {{ commit {{ oid statusCheckRollup {{ state contexts(first: $contexts) {{ {CONTEXT_FIELDS} }} }} }} }}
+  nodes {{ commit {{
+    oid
+    statusCheckRollup {{ state contexts(first: $contexts) {{ {CONTEXT_FIELDS} }} }}
+    checkSuites(first: {GITHUB_SUITE_LIMIT}) {{
+      pageInfo {{ hasNextPage }}
+      nodes {{
+        allRuns: checkRuns(first: {GITHUB_RUN_LIMIT}, filterBy: {{checkType: ALL}}) {{
+          pageInfo {{ hasNextPage }}
+          nodes {{ id name conclusion status }}
+        }}
+      }}
+    }}
+  }} }}
 """
 
 MERGED_PRS_QUERY = f"""
@@ -142,7 +156,7 @@ def _follow_pages(conn: dict[str, Any], query: str, variables: dict[str, Any], p
         if payload.get("errors") or not isinstance(next_conn, dict) or not isinstance(next_conn.get("nodes"), list):
             return
         conn["nodes"].extend(next_conn["nodes"])
-        conn["pageInfo"] = next_conn.get("pageInfo") or {"hasNextPage": False}
+        conn["pageInfo"] = next_conn.get("pageInfo")
 
 
 def _paginate_contexts(owner: str, name: str, commit: dict[str, Any], runner) -> None:
@@ -192,11 +206,13 @@ def _extract_payload(payload: Any) -> GitHubPRs:
         conn = repo_obj.get("pullRequests") if isinstance(repo_obj, dict) else None
         if isinstance(conn, dict) and isinstance(conn.get("nodes"), list):
             nodes, dropped = _merged_prs(conn["nodes"])
+            info = conn.get("pageInfo")
+            invalid_page = not isinstance(info, dict) or type(info.get("hasNextPage")) is not bool
             return GitHubPRs(
-                nodes,
+                [GraphQLPR(node) for node in nodes],
                 repo_name=_repo_name_from_obj(repo_obj) or extract_pr_repo(nodes),
                 truncated=connection_truncated(conn, conn["nodes"]),
-                incomplete=dropped or bool(payload.get("errors")),
+                incomplete=dropped or invalid_page or bool(payload.get("errors")),
                 oldest_updated_at=_oldest_updated(nodes),
             )
     raise Fail("GitHub PR payload must be a GraphQL response or a list of PR objects", 2)

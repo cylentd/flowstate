@@ -26,11 +26,12 @@ def test_github_fetch_uses_single_batched_graphql_request():
 
 
 def test_github_fetch_paginates_prs_and_contexts_sequentially():
-    pr1 = _pr_node(1, timedelta(hours=-2), ["SUCCESS"])
+    pr1, runs = _history_pr(1)
     pr1["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"] = {
         "hasNextPage": True, "endCursor": "ctx1"}
-    late = {"__typename": "CheckRun", "name": "ci-late", "conclusion": "FAILURE"}
-    run = _replay(_page([pr1], next_cursor="p1"), _page([_pr_node(2, timedelta(hours=-1), ["SUCCESS"])]),
+    late = {"__typename": "CheckRun", "id": "late", "name": "ci-late", "conclusion": "FAILURE"}
+    runs["nodes"].append(late)
+    run = _replay(_page([pr1], next_cursor="p1"), _page([_history_pr(2)[0]]),
                   {"data": {"repository": {"object": {"statusCheckRollup": {"contexts": {
                       "pageInfo": {"hasNextPage": False}, "nodes": [late]}}}}}})
     w24 = _window(daily_retro.fetch_github_prs(f"org/{REPO}", cutoff=CUTOFF, runner=run))
@@ -39,9 +40,10 @@ def test_github_fetch_paginates_prs_and_contexts_sequentially():
 
 
 def test_github_fetch_paginates_pr_commits_sequentially():
-    pr1 = _pr_node(1, timedelta(hours=-2), ["SUCCESS"])
+    pr1, _ = _history_pr(1)
     pr1["commits"]["pageInfo"] = {"hasNextPage": True, "endCursor": "cm1"}
-    later = _pr_node(1, timedelta(hours=-2), ["FAILURE"])["commits"]["nodes"]
+    later = _history_pr(1, "FAILURE")[0]["commits"]["nodes"]
+    later[0]["commit"]["oid"] = "head"
     run = _replay(_page([pr1]), {"data": {"repository": {"pullRequest": {"commits": {
         "pageInfo": {"hasNextPage": False}, "nodes": later}}}}})
     w24 = _window(daily_retro.fetch_github_prs(f"org/{REPO}", cutoff=CUTOFF, runner=run))
@@ -50,7 +52,7 @@ def test_github_fetch_paginates_pr_commits_sequentially():
 
 
 def test_follow_up_page_that_reports_errors_leaves_failed_check_rate_unknown():
-    pr1 = _pr_node(1, timedelta(hours=-2), ["SUCCESS"])
+    pr1, _ = _history_pr(1)
     pr1["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"] = {
         "hasNextPage": True, "endCursor": "ctx1"}
     partial = {"data": {"repository": {"object": {"statusCheckRollup": {"contexts": {
@@ -107,6 +109,99 @@ def test_head_commit_without_checks_makes_failed_check_rate_unknown():
     pr = _pr_node(1, timedelta(hours=-1), ["SUCCESS"])
     pr["commits"]["nodes"].append({"commit": {"oid": "head", "statusCheckRollup": None}})
     assert _window([pr])["failed_check_rate_per_landed_pr"]["status"] == "unknown"
+
+
+def _history_pr(number=4, conclusion="SUCCESS"):
+    pr = _pr_node(number, timedelta(hours=-1), [conclusion])
+    pr["commits"]["pageInfo"] = {"hasNextPage": False}
+    commit = pr["commits"]["nodes"][0]["commit"]
+    commit["statusCheckRollup"]["contexts"]["pageInfo"] = {"hasNextPage": False}
+    latest = commit["statusCheckRollup"]["contexts"]["nodes"][0]
+    latest["id"] = f"{number}-{conclusion}"
+    runs = {"pageInfo": {"hasNextPage": False}, "nodes": [latest]}
+    commit["checkSuites"] = {"pageInfo": {"hasNextPage": False}, "nodes": [{"allRuns": runs}]}
+    return pr, runs
+
+
+def test_overlapping_commit_pages_count_run_once():
+    pr, _ = _history_pr(1, "FAILURE")
+    pr["commits"]["pageInfo"] = {"hasNextPage": True, "endCursor": "cm1"}
+    run = _replay(_page([pr]), {"data": {"repository": {"pullRequest": {
+        "commits": _history_pr(1, "FAILURE")[0]["commits"]}}}})
+    prs = daily_retro.fetch_github_prs(f"org/{REPO}", runner=run)
+    assert _window(prs)["failed_check_rate_per_landed_pr"]["failed_checks"] == 1
+
+
+def test_missing_graphql_commit_page_info_cannot_prove_zero():
+    pr, _ = _history_pr()
+    del pr["commits"]["pageInfo"]
+    prs = daily_retro.fetch_github_prs(f"org/{REPO}", runner=_replay(_page([pr])))
+    assert _window(prs)["failed_check_rate_per_landed_pr"]["value"] is None
+
+
+def test_missing_graphql_pr_page_info_cannot_prove_zero():
+    payload = _page([])
+    del payload["data"]["repository"]["pullRequests"]["pageInfo"]
+    prs = daily_retro.fetch_github_prs(f"org/{REPO}", runner=_replay(payload))
+    assert _window(prs)["landed_prs"]["value"] is None
+
+
+def test_history_counts_distinct_attempts_once_across_overlapping_pages():
+    pr, runs = _history_pr()
+    earlier = _history_pr(4, "FAILURE")[0]["commits"]["nodes"][0]
+    earlier["commit"]["oid"] = "earlier"
+    pr["commits"]["nodes"].insert(0, earlier)
+    failed = dict(runs["nodes"][0], id="first", conclusion="FAILURE")
+    runs["nodes"].extend([failed, failed, dict(failed, id="retry")])
+    old = _pr_node(9, timedelta(days=-2), ["FAILURE"], updated_delta=timedelta(0))
+    run = _replay(_page([pr, old], next_cursor="next"), _page([pr]))
+    window = _window(daily_retro.fetch_github_prs(f"org/{REPO}", runner=run))
+    metric = window["failed_check_rate_per_landed_pr"]
+    assert window["landed_prs"]["value"] == 1
+    assert (metric["failed_checks"], metric["value"]) == (3, 3.0)
+    assert "checkType: ALL" in run.calls[0][4]
+
+
+@pytest.mark.parametrize("problem", [
+    None, {"pageInfo": {"hasNextPage": True}}, {"nodes": []},
+    {"nodes": [{"id": "4-SUCCESS", "name": "ci-0", "conclusion": "SUCCESS"},
+               {"id": "other", "name": "ci-0", "conclusion": "INVALID"}]},
+    {"nodes": [{"id": "4-SUCCESS", "name": "ci-0", "conclusion": "FAILURE"}]},
+], ids=["latest-only", "truncated", "missing-latest", "invalid", "conflict"])
+def test_partial_run_history_keeps_landed_count_but_cannot_prove_zero(tmp_path, problem):
+    pr, runs = _history_pr()
+    if problem is None:
+        del pr["commits"]["nodes"][0]["commit"]["checkSuites"]
+    else:
+        runs.update(problem)
+    path = tmp_path / "github.json"
+    path.write_text(json.dumps(_page([pr])))
+    window = _window(daily_retro.load_github_prs(path))
+    assert window["landed_prs"]["value"] == 1
+    metric = window["failed_check_rate_per_landed_pr"]
+    assert (metric["status"], metric["value"], metric["failed_checks"]) == ("unknown", None, None)
+    assert "history" in metric["missing"]
+
+
+def test_update_without_merge_time_does_not_establish_window():
+    pr, _ = _history_pr()
+    del pr["mergedAt"]
+    assert _window([pr])["landed_prs"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("bad", [{"conclusion": "BOGUS"}, {"status": "COMPLETED"}, {"state": "UNKNOWN"}])
+def test_invalid_exported_verdict_cannot_prove_zero(bad):
+    pr = _pr_node(1, timedelta(hours=-1), [])
+    pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"].append(bad)
+    assert _window([pr])["failed_check_rate_per_landed_pr"]["status"] == "unknown"
+
+
+def test_export_deduplicates_context_ids_without_combining_retries():
+    pr = _pr_node(1, timedelta(hours=-1), ["FAILURE"])
+    contexts = pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]
+    failed = dict(contexts["nodes"][0], id="a")
+    contexts["nodes"] = [failed, failed, dict(failed, id="b")]
+    assert _window([pr])["failed_check_rate_per_landed_pr"]["failed_checks"] == 2
 
 
 @pytest.mark.parametrize("commits_trunc,contexts_trunc", [(True, False), (False, True)])
