@@ -1,5 +1,6 @@
 """`daily-retro` stall counting: each stall once, and unknown when observations are missing."""
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -7,7 +8,7 @@ from _daily_retro_helpers import (  # noqa: F401  (isolate_land_home is an autou
     NOW, REPO, _base_ledger, _iso, _pr_node, _write_wake_log, isolate_land_home,
 )
 
-from flowstate_core import daily_retro
+from flowstate_core import daily_retro, daily_retro_sources as sources
 
 
 def _delivered(age: timedelta, minutes: int) -> dict:
@@ -19,6 +20,61 @@ def _window(data, wake_log) -> dict:
     prs = [_pr_node(1, timedelta(hours=-5), ["SUCCESS"]), _pr_node(2, timedelta(hours=-1), ["SUCCESS"])]
     report = daily_retro.build_report(data, NOW, repo=REPO, github_prs=prs, wake_log=wake_log)
     return report["windows"]["24h"]
+
+
+@pytest.fixture
+def sent_note(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / "scripts"))
+    import coordinator_idle_wake as wake
+
+    monkeypatch.setattr(wake, "send_wake", lambda recipient, text: ("sent", ""))
+    row = {"kind": "idle", "scope": REPO, "session": "t3:lead", "queued": 1, "items": []}
+    due = {"stall": [(row, "t3:orch")]}
+
+    def send(role, age):
+        return wake.send_claimed(tmp_path / "state.json", {}, role, "t3:thread-1", due, _iso(age))[1]
+
+    return send
+
+
+@pytest.mark.parametrize("window", ["24h", "7d"])
+def test_successful_sends_leave_wake_evidence_and_stall_metrics_unchanged(tmp_path, sent_note, window):
+    path = _write_wake_log(tmp_path / "wake.log", [])
+    before = sources.read_wake_log(path)
+    notes = [sent_note("orchestrator", timedelta(hours=-2)), sent_note("ea", timedelta(days=-3))]
+    _write_wake_log(path, [], extra_lines=notes)
+    assert sources.read_wake_log(path) == before
+    data = _base_ledger()
+    data["attempts"]["a-1"] = _delivered(timedelta(hours=-4), 30)
+    prs = [_pr_node(1, timedelta(hours=-1), ["SUCCESS"])]
+    report = daily_retro.build_report(data, NOW, repo=REPO, github_prs=prs, wake_log=path)
+    metrics = report["windows"][window]
+    assert metrics["stalls_per_landed_pr"]["value"] == 1.0
+    assert metrics["median_time_to_unstick_minutes"]["value"] == 30
+
+
+@pytest.mark.parametrize("since, silent, age, issue", [
+    (-1420, (0, 0), -1440, sources.MISSING_WAKE_COVERAGE),
+    (-1440, (-120, -40), -80, sources.MISSING_WAKE_GAP),
+])
+def test_send_cannot_supply_missing_detector_history(tmp_path, sent_note, since, silent, age, issue):
+    path = _write_wake_log(tmp_path / "wake.log", [], since=timedelta(minutes=since),
+                           silent=tuple(timedelta(minutes=m) for m in silent),
+                           extra_lines=[sent_note("ea", timedelta(minutes=age))])
+    assert sources.wake_window_issue(sources.read_wake_log(path), NOW - timedelta(days=1), NOW) == issue
+
+
+@pytest.mark.parametrize("body", [
+    "wake-sent: lead t3:id rows=1", "wake-sent: ea t3: rows=1", "wake-sent: ea id rows=1",
+    "wake-sent: ea t3:id rows=0", "wake-sent: ea t3:id rows=-1", "wake-sent: ea t3:id rows=1 extra",
+    "wake-uncertain: ea t3:id rows=1", "wake-failed: ea t3:id rows=1",
+])
+def test_invalid_send_still_marks_window_unknown(tmp_path, sent_note, body):
+    notes = [sent_note("ea", timedelta(hours=-3)), f"{_iso(timedelta(hours=-2))} {body}"]
+    path = _write_wake_log(tmp_path / "wake.log", [], extra_lines=notes)
+    log = sources.read_wake_log(path)
+    assert log.malformed == [NOW - timedelta(hours=2)]
+    assert sources.wake_window_issue(log, NOW - timedelta(days=1), NOW) == sources.MISSING_WAKE_MALFORMED
 
 
 @pytest.mark.parametrize("bad_line", [
