@@ -4,6 +4,36 @@ Read this when a drive is low on space or Owner asks to clear captures, worktree
 
 Report sizes first. Delete only what Owner has approved in this conversation.
 
+## Keep big jobs off the home drive
+
+Choose a private folder on a drive with room. Create it first. Use a real directory with no symbolic links or junctions in its path. In `~/.flowstate/config.json`, add an `agent_storage` object alongside your other settings. Set `scratch_root` to the absolute path on this machine. Replace the placeholder below.
+
+```json
+{
+  "agent_storage": {
+    "scratch_root": "<absolute path to the scratch folder>"
+  }
+}
+```
+
+Use Python 3.11 or newer. On macOS and Linux, choose a file system that supports hard links for the asset cache.
+
+Run `python -B scripts/agent_storage.py status` from the Flowstate checkout. Use `python3` if that is your Python command. The helper checks both volumes before it creates a job folder, starts a tool or stages an asset. It warns below 100 GiB and refuses those operations below 50 GiB or if it cannot check either volume. It does not monitor running programs.
+
+Use the same command with one of these arguments in place of `status`.
+
+| Command | What to do |
+| --- | --- |
+| `start render-2` | Pass the printed folder to the tool as its output directory. Use a new folder for each job. |
+| `run render-2 -- COMMAND ...` | Run an executable with private temp settings. Read `AGENT_SCRATCH` inside the child for bulky outputs. Explicit paths still control where a tool writes. |
+| `sample 120` | Generate only the listed frame numbers for a routine preview. Number frames from zero. Keep requested media and evidence needed to diagnose a failure. |
+| `asset FILE` | Use the returned copy as read-only input. The cache verifies the bytes on reuse. Keep originals and use a separate working copy for edits. |
+| `review` | Read the last sweep report. Check its age and completion before investigating held copies. A listing never authorizes removal. |
+
+The report defaults to `~/.agent-jobs/worktree-sweep.json`. Override it with an absolute `sweep_report` path in `agent_storage`. Sampling and review work without a scratch folder. For an isolated run, put the storage keys at the top level of a separate JSON file and supply `--config FILE` before the command.
+
+Keep scratch and its cache out of capture cleanup. At weekly review, check their sizes separately and ask before removing anything.
+
 ## Captures: save a timeline, then clear
 
 Owner's decision, 2026-12-23: keep a small set that shows how each project progressed. Do not keep every screenshot, and do not move the full store to another drive.
