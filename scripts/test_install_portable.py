@@ -303,6 +303,33 @@ def test_lead_domain_packs_point_to_existing_reference_shelves():
     assert missing == []
 
 
+def test_install_exposes_build_humanoid_skill(home, repo):
+    installed(home, "--extras", "none")
+    skill = home / ".agents/skills/build-humanoid/SKILL.md"
+    assert skill.is_file()
+    assert skill.samefile(repo / "shared/skills/build-humanoid/SKILL.md")
+    header = skill.read_text(encoding="utf-8").split("---", 2)[1]
+    assert "name: build-humanoid" in header.splitlines()
+    assert "description:" in header
+
+
+def test_installed_humanoid_separates_cached_replay_from_guarded_build(home, repo):
+    installed(home, "--extras", "none")
+    guide = (home / ".agents/skills/build-humanoid/SKILL.md").read_text(encoding="utf-8")
+    replay, heading, build = guide.partition("## Build a fresh rig")
+    assert heading and "BUILD_HUMANOID.md" in replay
+    command = "python -B -m studio.recipe"
+    assert replay.index("explicit private author permission") < replay.index(command)
+    assert [line for line in replay.splitlines() if command in line] == [
+        f"{command} run-a --author-permission --credits 0",
+        f"{command} run-b --author-permission --credits 0 --match run-a",
+    ]
+    required = ("inputs.json", "result.json", "matched", "take.json", "clearance.json", "ticks", "SHA-256")
+    assert all(term in replay for term in required)
+    assert "host-approved guard" in build and "CPU queue" in build and "Stop if" in build
+    assert "--python build_character.py" not in guide
+
+
 def test_installed_game_paths_require_entry_checks_before_publish(home, repo):
     installed(home, "--extras", "none")
     skills = home / ".agents/skills"
