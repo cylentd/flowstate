@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 from .self_pull import _parse_utc
@@ -14,6 +15,7 @@ OBSERVATION_MARKER = "ledger-observation (not a confirmed missed delivery): "
 LOOKUP_FAILED_MARKER = "lookup-unavailable: "
 RUN_MARKER = "run: "
 STATE_RESET_MARKER = "state-reset: "
+WAKE_SENT = re.compile(r"wake-sent: (?:orchestrator|ea) t3:\S+ rows=[1-9][0-9]*")
 # Three runs of the 20-minute coordinator-idle-wake job (scripts/jobs.ps1); longest real gap: 22 min, 2026-12-26.
 MAX_RUN_GAP = timedelta(minutes=60)
 
@@ -58,6 +60,7 @@ def read_wake_log(wake_log: Path | None) -> WakeLog | None:
     failed_lookups: list[datetime | None] = []
     malformed: list[datetime | None] = []
     stamps: list[datetime] = []
+    seen_stamp = False
     runs: list[datetime] = []
     for line in lines:
         if not line.strip():
@@ -66,8 +69,12 @@ def read_wake_log(wake_log: Path | None) -> WakeLog | None:
         stamp = _parse_utc(stamp_text) if sep else None
         if stamp is None:
             # Send mode wrote bare lines; in an append-only log, those before the first stamp predate its coverage.
-            if stamps:
+            if seen_stamp:
                 malformed.append(None)
+            continue
+        seen_stamp = True
+        # send_claimed records a send attempt. Only the separate run line proves detector coverage.
+        if WAKE_SENT.fullmatch(body):
             continue
         stamps.append(stamp)
         if body.startswith(LOOKUP_FAILED_MARKER):
