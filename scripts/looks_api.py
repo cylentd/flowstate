@@ -294,6 +294,7 @@ def build_item(item, data, now):
     note = note_text(item.get("note", ""), item.get("title", ""))
     lead, rest = note_parts(note)
     points = visible_note_points(item.get("note"))
+    ledger()  # Load the same playtest contract used by ask before reading stored options.
     options = options_of(item, question)
     return {
         "id": item["id"], "repo": item["repo"], "project": project_of(item["repo"], data),

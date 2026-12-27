@@ -80,4 +80,6 @@ Then load the live address the way you loaded the local build. If it fails there
 
 ## 5. Finish
 
-Give the user the link. If `launch.showcase` is set and the game is new, offer to add it to that site, following that repo's own rules for a new game.
+For both first launch and `--update`, give the verified live link with its [playtest brief](../lead/reference/playtest.md). Use the actual deployed build and checks. Keep the playtest request focused.
+
+If `launch.showcase` is set and the game is new, offer to add it to that site, following that repo's own rules for a new game.

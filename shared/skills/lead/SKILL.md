@@ -11,6 +11,8 @@ One Lead per ledger key. A key is a repo, or a scope the repo declares (section 
 
 Park Owner decisions and mandatory approvals in the ledger with a typed `ask` (section 10). The project Orchestrator routes those asks to its EA when one is registered or directly to Owner in standalone mode. For a routine engineering decision, test disclosure or bounded fix, record a one-line ledger note with the decision and reason and proceed. Report material operational blocks and narrowed scope to the project Orchestrator. A single-scope standalone thread speaks to Owner in its Orchestrator role.
 
+Pair every direct or relayed player link with its [playtest brief](reference/playtest.md). Include it with each playable ask option.
+
 ## Host adapters
 
 The core needs only a shell, the ledger CLI and a way to start workers. Host steps live in `../flowstate/adapters/`:

@@ -4,6 +4,9 @@ above the options, labelled captures, priority and goal order, and the stale fla
 Run: python -m pytest scripts/test_looks_decision.py
 """
 import os
+from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -15,6 +18,9 @@ from test_looks_api import NOW, home, item, make_pngs, put, stamp  # noqa: F401 
 
 HOURS_PER_DAY = 24
 PLAY_URL = FIXTURE_ORIGIN.replace("http:", "https:", 1) + "/warmer-light"
+BRIEF = dict(environment="Preview", build="v17", baseline="Staging unknown", changes="Brighter door",
+             excluded="No audio", issues="Flicker", device="Phone", tested="Desktop only",
+             checks=[dict(action="Open the door", expect="Hall lights up")])
 PARKED_NOTE = (
     "Cost: Another lighting pass.\n"
     "Evidence: scripts/lighting.py:33 ran on attempt 1167-a1 and passed 88% of checks.\n"
@@ -35,6 +41,23 @@ def test_structured_options_replace_the_parsed_ones_and_carry_effect_cost_and_wh
         opts[0], {"key": "b", "text": "keep", "effect": "", "cost": "", "recommended": False, "why": ""}]
 
 
+def test_option_of_validates_without_api_bootstrap():
+    code = ("import sys; sys.path.insert(0, 'scripts'); from looks_text import option_of; "
+            f"print(option_of(dict(key='a', text='Try', play={PLAY_URL!r}, brief={BRIEF!r}))['brief']['build'])")
+    result = subprocess.run([sys.executable, "-I", "-c", code], cwd=Path(__file__).resolve().parents[1],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "v17"
+
+
+def test_invalid_stored_brief_does_not_leak_extra_fields(home):
+    opt = dict(key="a", text="Try", play=PLAY_URL, brief=dict(BRIEF, private="secret"))
+    put(home, [item(1, options=[opt])])
+    option = first_open(home)["options"][0]
+    assert option["play"] == PLAY_URL
+    assert "brief" not in option
+
+
 def test_an_item_with_no_options_field_still_gets_options_parsed_from_its_question(home):
     put(home, [item(1, question="Land it? a) yes b) no")])
     assert [o["text"] for o in first_open(home)["options"]] == ["yes", "no"]
@@ -44,8 +67,11 @@ def test_an_item_with_no_options_field_still_gets_options_parsed_from_its_questi
 def parked_ask(home, request):  # shape: allow fixture ledger, browser routes and browser lifetime
     options = [{"key": "a", "text": "Try warmer light", "play": PLAY_URL},
                {"key": "b", "text": "Keep the current light"}]
-    second_play, question = getattr(request, "param", (None, "Which light reads better?"))
+    second_play, question, *extra = getattr(request, "param", (None, "Which light reads better?"))
     if second_play:
+        options[0]["brief"] = BRIEF
+        options[1]["brief"] = extra[0] if extra else dict(reversed(BRIEF.items()))
+        options.extend(extra[1:])
         options[1]["play"] = second_play
     put(home, [item(1, title="Pick the hallway light", question=question,
                     note=PARKED_NOTE, options=options)])
@@ -58,6 +84,37 @@ def parked_ask(home, request):  # shape: allow fixture ledger, browser routes an
                 page.goto(FIXTURE_ORIGIN + "/index.html")
                 expect(page.get_by_role("heading", name="Pick the hallway light")).to_be_visible()
                 yield page
+
+
+@pytest.mark.parametrize("parked_ask,last_detail", [
+    ((PLAY_URL, "Choose", dict(BRIEF, build="v18")), "Keep"),
+    ((PLAY_URL.replace("/warmer", "/./warmer"), "Choose", dict(BRIEF, environment="Live"),
+      dict(key="c", text="Third", play=PLAY_URL + "?other", brief=dict(BRIEF, build="v19"))), "v19"),
+], indirect=["parked_ask"])
+def test_historical_conflict_warns_without_claiming_a_build(parked_ask, last_detail):
+    card = parked_ask.locator("article")
+    expect(card).to_contain_text("Conflicting playtest details")
+    expect(card).not_to_contain_text("v17")
+    expect(card).not_to_contain_text("v18")
+    expect(card.locator(f'a[href="{PLAY_URL}"]')).to_have_count(1)
+    expect(card.locator(".answer-choice").last).to_contain_text(last_detail)
+
+
+@pytest.mark.parametrize("parked_ask", [(PLAY_URL, "Choose", dict(BRIEF, checks=[dict(action="Turn", expect="Dark")]))],
+                         indirect=True)
+def test_shared_build_keeps_choice_specific_checks(parked_ask):
+    briefs = parked_ask.locator("article .links .play-brief")
+    expect(briefs).to_contain_text(["Try warmer light", "Keep the current light"])
+    expect(briefs).to_contain_text(["Open the door", "Turn"])
+    expect(parked_ask.locator("article a.go")).to_have_count(1)
+
+
+@pytest.mark.parametrize("parked_ask", [("http://example.test", "Choose", BRIEF,
+                                         dict(key="c", text="Third", play=PLAY_URL + "/other", brief=BRIEF))],
+                         indirect=True)
+def test_invalid_legacy_play_has_no_orphan_brief(parked_ask):
+    row = parked_ask.locator("article .answer-choice").nth(1)
+    expect(row.locator("a, .play-brief")).to_have_count(0)
 
 
 def test_options_have_one_bullet_per_choice_and_the_play_link_opens(parked_ask):
@@ -79,6 +136,8 @@ def test_AC_1307_1_repeated_preview_has_one_link_before_choices(parked_ask):
     page = parked_ask
     link = page.locator(f'article a[href="{PLAY_URL}"]')
     expect(link).to_have_count(1)
+    expect(page.locator("article .links")).to_contain_text("v17")
+    expect(page.locator("article .links .play-brief")).to_have_count(1)
     link.focus()
     page.keyboard.press("Tab")
     choice = page.get_by_role("button", name="a Try warmer light")
@@ -98,12 +157,20 @@ def test_AC_1307_1_equivalent_preview_urls_keep_the_first_card_link(parked_ask):
     expect(links).to_have_attribute("href", PLAY_URL)
 
 
-@pytest.mark.parametrize("parked_ask", [(PLAY_URL + "/cool", "Which light reads better?")], indirect=True)
+@pytest.mark.parametrize("parked_ask", [(PLAY_URL + "/cool", "Which light reads better?",
+                                           dict(BRIEF, build="v18", changes="Cooler light"))], indirect=True)
 def test_distinct_previews_stay_with_their_choices(parked_ask):
     rows = parked_ask.locator("article .answer-choice")
     expect(rows.nth(0).get_by_role("link", name="Play Try warmer light")).to_have_attribute("href", PLAY_URL)
     expect(rows.nth(1).get_by_role("link", name="Play Keep the current light")).to_have_attribute("href", PLAY_URL + "/cool")
     expect(parked_ask.locator("article .links a")).to_have_count(0)
+    expect(rows.nth(0)).to_contain_text("Brighter door")
+    expect(rows.nth(0)).not_to_contain_text("v18")
+    expect(rows.nth(1)).to_contain_text("Cooler light")
+    expect(rows.nth(1)).not_to_contain_text("v17")
+    for detail in ("Preview", "Staging unknown", "No audio", "Flicker", "Phone", "Desktop only",
+                   "Open the door", "Hall lights up", "Other feedback"):
+        expect(rows.nth(0)).to_contain_text(detail)
 
 
 @pytest.mark.parametrize("note, lead, rest", [

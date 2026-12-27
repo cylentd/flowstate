@@ -10,6 +10,9 @@ from test_ea_event_dedupe import inbox
 EVIDENCE = dict(target="private", delta="New track vs live", excluded="Online mode", tester="Sam",
                 tested="Opening lap", method="Played on phone", tested_build=SHA, bugs="Camera clips",
                 walkthrough="https://example.test/lap")
+BRIEF = dict(environment="Preview", build=SHA, baseline="Staging unknown", changes="Brighter door",
+             excluded="No audio", issues="Flicker", device="Phone", tested="Desktop only",
+             checks=[dict(action="Open the door", expect="Hall lights up")])
 ART = ("circuit-sky", "circuit-road", "circuit-car", "circuit-menu")
 PLAY = ("orchard-opening", "orchard-camera")
 
@@ -22,6 +25,39 @@ def action(key, kind="decision", project="Circuit", **extra):
 
 def pending(world):
     return [row["id"] for row in inbox(world).get("project_actions", [])]
+
+
+def test_decision_refuses_playtest_brief(mapped):
+    result = mapped(*action("demo", "decision", brief=json.dumps(BRIEF)), thread="ea")
+    assert (result.code, "--brief requires --kind playtest" in result.err) == (2, True)
+    assert pending(mapped) == []
+
+
+def test_playtest_brief_survives_retry_and_ack(mapped):
+    args = action("demo", "playtest", brief=json.dumps(BRIEF))
+    first = mapped.ok(*args, thread="ea")
+    mapped.ok("ea-ack", "demo", thread="ea")
+    assert mapped.ok(*args, thread="ea") == first
+    assert inbox(mapped)["project_actions"][0]["brief"] == BRIEF
+    changed = action("demo", "playtest", brief=json.dumps(dict(BRIEF, changes="Different")))
+    assert "different details" in mapped(*changed, thread="ea").err
+
+
+@pytest.mark.parametrize("extra", [{}, {"brief": "broken"}, {"brief": json.dumps(dict(BRIEF, build="other"))},
+                                   {"brief": json.dumps(dict(BRIEF, checks=[]))}])
+def test_invalid_playtest_cannot_supersede_hold(mapped, extra):
+    mapped.ok(*action("blocked", "hold"), thread="ea")
+    result = mapped(*action("demo", "playtest", supersedes="blocked", **extra), thread="ea")
+    assert (result.code, "brief" in result.err) == (2, True)
+    assert pending(mapped) == ["blocked"]
+
+
+def test_legacy_playtest_can_retry_without_rewriting_history(mapped):
+    row = dict(id="legacy", project="Circuit", kind="playtest", owner="Owner", build=SHA,
+               link=LOOKS, next="Review legacy", status="pending")
+    mapped.edit(lambda data: data.update(ea_actions={"legacy": row}))
+    assert json.loads(mapped.ok(*action("legacy", "playtest"), thread="ea")) == row
+    assert "brief" in mapped(*action("new", "playtest"), thread="ea").err
 
 
 def test_ack_does_not_hide_a_stored_playtest(mapped):
@@ -39,7 +75,7 @@ def waiting(mapped):
     for key in ART:
         mapped.ok(*action(key), thread="ea")
     for key in PLAY:
-        mapped.ok(*action(key, "playtest", "Orchard"), thread="ea")
+        mapped.ok(*action(key, "playtest", "Orchard", brief=json.dumps(BRIEF)), thread="ea")
     mapped.ok("ea-ack", "circuit-release", *ART, *PLAY, thread="ea")
     return mapped
 

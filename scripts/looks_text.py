@@ -1,6 +1,8 @@
 """Pure text helpers for the look page: option parsing and the question and note a card shows under its title."""
 import os
 import re
+import sys
+from pathlib import Path
 
 # Lookarounds, not consumed spaces: a stray mark like `round 5. ` must not eat the space the next `a)` needs.
 _OPTION = re.compile(r"(?<!\S)([a-z]|\d{1,2})[.)](?=\s)", re.IGNORECASE)
@@ -140,6 +142,19 @@ def option_of(stored):
               "recommended": stored.get("recommended") is True, "why": str(stored.get("why") or "")}
     if stored.get("play"):
         option["play"] = str(stored["play"])
+        if "brief" in stored:
+            # Standalone callers may never load the ledger entry point.
+            core = Path(__file__).resolve().parents[1] / "shared/skills/flowstate/scripts"
+            if core.is_dir() and str(core) not in sys.path:
+                sys.path.insert(0, str(core))
+            from flowstate_core.ledger_decision import Fail, absolute_https, check_brief
+            if not absolute_https(stored["play"]):
+                return option
+            try:
+                check_brief(stored["brief"], "play")
+            except Fail:
+                return option  # Older or malformed metadata cannot hide the original choice.
+            option["brief"] = stored["brief"]
     return option
 
 

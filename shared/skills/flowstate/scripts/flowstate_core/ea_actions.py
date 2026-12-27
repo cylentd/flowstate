@@ -6,7 +6,7 @@ from .challenges import flag, one_line
 from .conductor_registry import Fail
 from .constants import EXIT_INVALID_ITEM
 from .coordinator_handoffs import HANDOFF_ID_CHARS, ID_CHARS
-from .ledger_decision import absolute_https
+from .ledger_decision import absolute_https, check_brief
 from .owner_relay import FULL_SHA
 
 FIELDS = ("project", "owner", "build", "link", "next")
@@ -27,6 +27,16 @@ def details(args):
         row["evidence"] = evidence
     elif any(getattr(args, key) is not None for key in EVIDENCE):
         raise Fail("release evidence requires --kind release", EXIT_INVALID_ITEM)
+    if args.brief is not None:
+        if args.kind != "playtest":
+            raise Fail("--brief requires --kind playtest", EXIT_INVALID_ITEM)
+        try:
+            row["brief"] = json.loads(args.brief)
+        except ValueError:
+            raise Fail("--brief must be JSON", EXIT_INVALID_ITEM)
+        check_brief(row["brief"], "--brief")
+        if row["brief"]["build"] != row["build"]:
+            raise Fail("--brief build must match --build", EXIT_INVALID_ITEM)
     return row
 
 
@@ -49,7 +59,12 @@ def record(data, args, caller, stamp):
     fields = details(args)
     actions = data.setdefault("ea_actions", {})
     events = data.setdefault("ea_events", {})
-    if old := actions.get(args.id):
+    old = actions.get(args.id)
+    if args.kind == "playtest" and "brief" not in fields:
+        # An exact retry of a pre-brief record is a read, never a new playtest.
+        if not old or "brief" in old:
+            raise Fail("--kind playtest requires --brief JSON", EXIT_INVALID_ITEM)
+    if old:
         if all(old.get(key) == value for key, value in fields.items()):
             return old, False
         raise Fail(f"{args.id} already recorded with different details", EXIT_INVALID_ITEM)
@@ -89,6 +104,8 @@ def register(sub, locked, load, save, now):
         add.add_argument(flag(field), required=True)
     for field in EVIDENCE:
         add.add_argument(flag(field), help="required for release")
+    add.add_argument("--brief", help="playtest JSON with matching build, environment, baseline, changes, "
+                                      "excluded, issues, device, tested and 1-3 checks (action, expect)")
     add.add_argument("--supersedes")
     resolve = operations.add_parser("resolve", help="close a reminder without granting approval")
     resolve.add_argument("id")
