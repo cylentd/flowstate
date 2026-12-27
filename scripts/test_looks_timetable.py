@@ -783,6 +783,21 @@ def test_a_joining_line_stays_while_its_item_is_open(opened, now):
     joined(page, "")
 
 
+def test_a_late_dialog_close_keeps_focus_on_refresh_and_the_joining_line_off(opened, now):
+    page = opened(snapshot=made.light(now))
+    page.locator(".row[data-id='14']").press("Enter")
+    page.mouse.move(0, 0)
+    expect(page.locator("dialog")).to_be_visible()
+    joined(page, "14")
+    # Force the order where focus moves after Escape but before the sheet handles close.
+    refresh_button = page.locator("#refresh")
+    refresh_button.evaluate("""button => document.addEventListener('close',
+        () => button.focus(), {capture: true, once: true})""")
+    page.keyboard.press("Escape")
+    joined(page, "")
+    expect(refresh_button).to_be_focused()
+
+
 # Item 14's joining line: a point each px, its filing mark if it has one, and the height of its row, all in chart px.
 ROUTE = """() => { const group = document.querySelector('#chart .trail[data-id="14"]'), path = group.querySelector('path')
   const mark = group.querySelector('circle'), row = document.querySelector('.row[data-id="14"]').getBoundingClientRect()

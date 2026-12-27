@@ -92,9 +92,12 @@
 
   sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close() })
   sheet.addEventListener('close', () => {
-    // A refresh or a new width may have replaced the row that opened this, so find it by key.
     window.Timetable.light('open', null)
-    if (opener) window.Timetable.refocus(opener)
+    // A redraw can remove the opener. Restore it by key only if focus is still
+    // stranded when the queued close event runs. Another control may already have it.
+    if (opener && (document.activeElement === document.body || sheet.contains(document.activeElement))) {
+      window.Timetable.refocus(opener)
+    }
     sheet.replaceChildren()
   })
 
