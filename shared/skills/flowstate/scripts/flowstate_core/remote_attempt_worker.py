@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 
-from . import git_metadata, remote_attempt
+from . import check_in, git_metadata, remote_attempt
 from .attempt_delivery import REPORT_MAX_LINES
 from .attempt_receipts import snapshot
 from .conductor_registry import Fail
@@ -40,6 +40,7 @@ def starting_checkout(assignment, args):
         raise Fail('this is not the assigned checkout; stop before work', 2)
     if git_metadata.local_dir(here['tree'], here['repo']) == Path(here['repo']):
         raise Fail('remote work needs a registered Git worktree, not the main checkout', 2)
+    check_in.worker_tree(here['tree'])
     if remote_attempt.repo_roots(args.checkout, here['revision']) != assignment['repo_roots']:
         raise Fail('this checkout belongs to another repository; stop before work', 2)
     if here['revision'] != assignment['revision']:

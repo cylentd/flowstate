@@ -14,12 +14,13 @@ from test_budget_routing import budget_env  # noqa: F401 - pytest fixture
 MODEL = 'gpt-6.2-sol'
 HOST = 'mac-worker'
 ATTEMPT = 'worker'
+CHECK = f'python "{CLI.as_posix()}" attempt-check worker --checkout . --scope alpha'
 
 
 @pytest.fixture
 def route(budget_env, dispatch, tmp_path):
     policy = tmp_path / '.flowstate' / 'routing.json'
-    request = dict(role='implementation', task='Worker attempt: worker', target=dict(
+    request = dict(role='implementation', task=f'Worker attempt: worker\n{CHECK}', target=dict(
         providerInstanceId='codex', model=MODEL, environmentId=HOST, options={'reasoningEffort': 'medium'}))
     rule = dict(models=[MODEL], roles=['implementation'], reasoningEffort='medium', hosts=[HOST])
     policy.write_text(json.dumps({'modes': {'budget': {'allow': {'codex': rule}}}}), encoding='utf-8')
@@ -267,4 +268,111 @@ def test_verified_dispatch_refuses_new_owner_hold_without_writing(route, budget_
     before = route[2].read_bytes()
     kind, message = decide(budget_env, route)
     assert (kind, message.split(' — ')[0]) == ('deny', 'routing: item-held')
+    assert route[2].read_bytes() == before
+
+
+@pytest.mark.parametrize('line', ['', 'echo ' + CHECK, CHECK.replace('check worker', 'check other'),
+                                  CHECK.replace('alpha', 'other'), CHECK + '\n' + CHECK])
+def test_final_task_requires_one_executable_check(route, budget_env, line):
+    assert reserve(route).returncode == 0
+    route[1]['task'] = 'Worker attempt: worker\n' + line
+    before = route[2].read_bytes()
+    kind, reason = decide(budget_env, route)
+    assert kind == 'deny' and 'check-in' in reason
+    assert route[2].read_bytes() == before
+
+
+def test_dispatch_cannot_change_shared_to_worktree(route, budget_env):
+    assert reserve(route).returncode == 0
+    route[1]['isolation'] = 'worktree'
+    assert 'isolation' in decide(budget_env, route)[1]
+
+
+def test_dispatch_with_ledger_items_cannot_use_an_unbound_start(route, budget_env):
+    route[0].unlink()
+    route[1]['target']['model'] = 'gpt-6.3-astra'
+    result = reserve(route, '--task', 'slice', '--model', 'gpt-6.3-astra', verified=False)
+    assert result.returncode == 0, result.stderr
+    assert 'item' in decide(budget_env, route)[1]
+
+
+def test_verified_review_binds_item_and_rechecks_scope(route, budget_env):
+    result = reserve(route, '--kind', 'review')
+    assert result.returncode == 0, result.stderr
+    ledger = json.loads(route[2].read_bytes())
+    assert ledger['attempts'][ATTEMPT].get('item') == 1
+    ledger['items'][0]['repo'] = 'elsewhere'
+    route[2].write_text(json.dumps(ledger), encoding='utf-8')
+    assert 'item' in decide(budget_env, route)[1]
+
+
+def test_verified_start_cannot_reserve_a_missing_item(route):
+    before = route[2].read_bytes()
+    result = reserve(route, '--task', 'slice', '--item', '99')
+    assert result.returncode == 2 and 'item' in result.stderr
+    assert route[2].read_bytes() == before
+
+
+@pytest.fixture
+def remote_route(route):
+    result = reserve(route, '--remote-environment', HOST, '--base-ref', 'HEAD', '--compact')
+    assert result.returncode == 0, result.stderr
+    issued = json.loads(result.stdout)['assignment']
+    route[1].update(isolation='worktree', task="Worker attempt: worker\npython3 /tmp/flowstate.py "
+                    "attempt-remote-check --assignment /tmp/a.json --store /tmp/store --checkout . "
+                    "--scope alpha --assigned-checkout 'WORKTREE_PATH'")
+    return issued
+
+
+def test_final_remote_task_must_include_issued_assignment(route, budget_env, remote_route):
+    issued = remote_route
+    assert 'assignment' in decide(budget_env, route)[1]
+    route[1]['task'] += '\nAssignment: ' + json.dumps(issued)
+    assert decide(budget_env, route) == ('allow', '')
+    route[1].update(isolation='shared')
+    assert 'isolation' in decide(budget_env, route)[1]
+    route[1]['task'] = 'First run t3_worktree_status then t3_worktree_handoff before check-in.\n' + route[1]['task']
+    assert decide(budget_env, route) == ('allow', '')
+    route[1]['task'] = route[1]['task'].replace(issued['correlation'], 'wrong')
+    assert 'assignment' in decide(budget_env, route)[1]
+
+
+@pytest.mark.parametrize('mode', ['plans', 'normal', 'budget'])
+@pytest.mark.parametrize('task', ['Build this', 'Worker attempt: unknown'])
+def test_registered_delegate_needs_worker_check_in(route, budget_env, mode, task):
+    _, hook, routing = budget_env
+    route[0].unlink()
+    routing.set_mode(mode)
+    route[1]['target']['model'] = 'gpt-6.3-astra'
+    route[1]['task'] = task
+    ledger = dict(json.loads(route[2].read_bytes()), conductors={'alpha': {'session': 't3:lead'}})
+    payload = dict(tool_name='mcp__t3-code__delegate_task', tool_input=route[1])
+    kind, message = hook.decide(payload, 'lead', lambda: ledger, lambda: '', _TODAY, _NOW)
+    assert kind == 'deny' and 'receipt-unavailable' in message
+    assert hook.decide(payload, 'unrelated', lambda: ledger, lambda: '', _TODAY, _NOW) == ('allow', '')
+
+
+def test_remote_handoff_ignores_prose(route, budget_env, remote_route):
+    task = ('Read about flowstate.py attempt-remote-check here.\n'
+            'First run t3_worktree_status then t3_worktree_handoff before check-in.\n'
+            + route[1]['task'] + '\nAssignment: ' + json.dumps(remote_route))
+    route[1].update(isolation='shared', task=task)
+    assert decide(budget_env, route) == ('allow', '')
+
+
+def test_shared_check_accepts_absolute_checkout_and_prose(route, budget_env):
+    assert reserve(route).returncode == 0
+    route[1]['task'] = route[1]['task'].replace('--checkout .', f'--checkout "{CLI.parents[4]}"')
+    route[1]['task'] += '\nThe flowstate.py attempt-check command must pass.'
+    assert decide(budget_env, route) == ('allow', '')
+
+
+@pytest.mark.parametrize('task, item_id, state', [('2', '1', 'queued'), ('job', '9', 'queued'),
+                                                 ('job', '1', 'needs-david')])
+def test_explicit_binding_without_route(route, dispatch, task, item_id, state):
+    route[0].unlink()
+    item(dispatch, state)
+    before = route[2].read_bytes()
+    result = reserve(route, '--task', task, '--item', item_id, verified=False)
+    assert result.returncode == 2 and 'item' in result.stderr
     assert route[2].read_bytes() == before

@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from . import fable_grant, owner_named, worker_routing
+from . import check_in, fable_grant, owner_named, worker_routing
 from .conductor_registry import Fail
 from .model_fallback import instance_of
 
@@ -223,7 +223,28 @@ def unverified_dispatch(request, attempt, row, mode):
             check_effort(route, rule)
 
 
-def dispatch_problem(request, load, mode):
+def verify_worker(request, data, attempt, row):
+    from .attempt_receipts import verified_item
+    if worker_routing.ATTEMPT_LINE.findall(request['task']) != [attempt]:
+        raise refusal('malformed-request', 'expected one Worker attempt line')
+    if row.get('outcome') != 'open' or row.get('observed'):
+        raise refusal('receipt-unavailable', 'dispatch requires an open start receipt')
+    if type(row.get('item')) is not int:
+        raise refusal('receipt-mismatch.item', 'start a worker attempt bound to a numeric ledger item')
+    verified_item(data, row, row['item'])
+    isolation = 'worktree' if row['isolated'] else 'shared'
+    actual = request.get('isolation', 'shared')
+    # A linked host can require T3's worktree handoff before the worker checks in.
+    commands = check_in.check_lines(request['task'])
+    before_check = request['task'].partition(commands[0])[0] if commands else ''
+    handoff = (row.get('remote') and actual == 'shared' and
+               'First run t3_worktree_status then t3_worktree_handoff before check-in.' in before_check.splitlines())
+    if actual != isolation and not handoff:
+        raise refusal('receipt-mismatch.isolation', f'expected {isolation} isolation')
+    check_in.require_task(request, attempt, row)
+
+
+def dispatch_problem(request, load, mode, *, registered=False):
     """Recheck the actual hook input before a dispatch can claim anything."""
     try:
         if (not isinstance(request, dict) or
@@ -238,12 +259,13 @@ def dispatch_problem(request, load, mode):
         row = rows.get(attempt)
         if not row or FIELD not in row:
             unverified_dispatch(request, attempt, row, mode)
+            if registered and attempt and not row:
+                raise refusal('receipt-unavailable', 'registered workers need an open Worker attempt and check-in')
+            if row and (registered or (row.get('expected', {}).get('revision') and (
+                    data.get('items') or 'item' in row or row.get('remote')))):
+                verify_worker(request, data, attempt, row)
             return ''
-        if row.get('outcome') != 'open' or row.get('observed'):
-            raise refusal('receipt-unavailable', 'dispatch requires an open start receipt')
         route = request_route(request)
-        if worker_routing.ATTEMPT_LINE.findall(request['task']) != [attempt]:
-            raise refusal('malformed-request', 'expected one Worker attempt line')
         stored = row[FIELD]
         if not isinstance(stored, dict):
             raise refusal('receipt-unavailable', 'the start receipt has invalid routing evidence')
@@ -253,10 +275,9 @@ def dispatch_problem(request, load, mode):
         compare(route, recorded, RECEIPT_FIELDS)
         policy_check(route, mode)
         fallback_check(rows, route, row, current_attempt=attempt)
-        from .attempt_receipts import check_owner_hold
-        check_owner_hold(data, row, row.get('item'))
+        verify_worker(request, data, attempt, row)
     except Fail as err:
         return str(err)
-    except (OSError, ValueError, AttributeError, TypeError):
+    except (OSError, ValueError, AttributeError, TypeError, KeyError):
         return str(refusal('receipt-unavailable', 'could not read the start receipt'))
     return ''

@@ -125,7 +125,10 @@ def test_marked_review_of_the_reviewers_own_vendor_is_refused(sandbox, capsys):
 
 def request(folder, model, role, *, named, provider="claudeAgent"):
     task = (f"{line(named)}\n" if named else "") + f"Worker attempt: {ATTEMPT}\nDo it"
-    tool_input = dict(role=role, task=task, target=dict(
+    script = SHARED / "skills/flowstate/scripts/flowstate.py"
+    task += (f"\npython '{script.as_posix()}' attempt-check {ATTEMPT} --checkout . "
+             "--assigned-checkout 'WORKTREE_PATH' --scope app")
+    tool_input = dict(role=role, task=task, isolation="worktree", target=dict(
         providerInstanceId=provider, model=model, environmentId="host-1", options=dict(effort="medium")))
     path = folder / "request.json"
     path.write_text(json.dumps(tool_input), encoding="utf-8")

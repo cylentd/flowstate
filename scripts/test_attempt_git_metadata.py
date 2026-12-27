@@ -54,7 +54,7 @@ def reservation(base_repo, tmp_path, request):
 
 def check_in(tree, *, isolated=True):
     return cli(SCRIPT, 'attempt-check', ATTEMPT, '--scope', 'alpha', '--checkout', tree,
-               *(['--assigned-checkout', tree] if isolated else []))
+               *(['--assigned-checkout', tree] if isolated else []), cwd=tree if isolated else None)
 
 
 def verify(tree, attempt=ATTEMPT):

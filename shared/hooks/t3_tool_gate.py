@@ -312,15 +312,17 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
                     return RESERVE_RULE, worker_routing.UNAVAILABLE
                 if problem := _owner_problem(tool_input, data_fn):
                     return RESERVE_RULE, problem
-                if problem := route_verification.dispatch_problem(tool_input, data_fn, active):
+                registered = bool(thread and worker_routing.attempt_id(tool_input.get('task'))
+                                  and _is_registered(data_fn(), THREAD_PREFIX + thread))
+                if problem := route_verification.dispatch_problem(tool_input, data_fn, active, registered=registered):
                     return RESERVE_RULE, problem
+            missing = (not free and thread and tool_input and
+                       not worker_routing.attempt_id(tool_input.get('task')))
             mode = mode_problem()
             if mode is not None:
                 problem = MODEL_UNNAMED if free else mode or t3_problem(tool_input, data_fn, nested=bool(nested))
                 if problem:
                     return RESERVE_RULE, problem
-                if not nested and not _named(tool_input) and (note := t3_plan_advice(tool_input)):
-                    return ADVICE_RULE, note
             else:
                 if not _named(tool_input):
                     target = tool_input.get("target") or {}
@@ -330,6 +332,11 @@ def check(payload: dict, thread: str, data_fn, read_first, now: datetime, today:
                         return RULE_ROUTING, problem
                 if problem := t3_fable_problem(tool_input, nested=bool(nested)):
                     return RESERVE_RULE, problem
+            if missing and _is_registered(data_fn(), THREAD_PREFIX + thread):
+                return RESERVE_RULE, str(route_verification.refusal(
+                    'receipt-unavailable', 'registered workers need a Worker attempt and check-in'))
+            if mode is not None and not nested and not _named(tool_input) and (note := t3_plan_advice(tool_input)):
+                return ADVICE_RULE, note
         if nested:
             return "nested_dispatch", NESTED_DISPATCH.format(tool=tool)
         return "", ""

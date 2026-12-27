@@ -11,6 +11,9 @@ import pytest
 
 from test_attempt_receipts import SCRIPT, brief
 
+FLOWSTATE_CLI = SCRIPT.parents[1] / 'shared/skills/flowstate/scripts/flowstate.py'
+WORKER_TASK = f"Worker attempt: worker\npython '{FLOWSTATE_CLI.as_posix()}' attempt-check worker --checkout . --scope fixture"
+
 DESIGN = 'claude-fable-5-2'
 OPUS = 'claude-opus-5-5'
 ART_LINE = 'Art direction: spec: the lighthouse look, done when the spec file lists its keyframes.'
@@ -323,7 +326,7 @@ def test_t3_adapter_allows_only_matching_reserve_targets(reserve, role, kind, mo
     assert start(reserve, 'worker', kind, provider, model).returncode == 0
     target = {'providerInstanceId': instance, 'model': model}
     request = {'tool_name': 'mcp__t3-code__delegate_task', 'tool_input': {
-        'role': role, 'task': 'Worker attempt: worker', 'target': target}}
+        'role': role, 'task': WORKER_TASK, 'target': target}}
 
     assert hook('t3-tool-gate', request) == {}
     target['model'] = 'unsupported'
@@ -388,7 +391,7 @@ def test_t3_fable_target_mismatch_leaves_grant_available(offline, mode, instance
     assert start(offline, 'worker', 'design', 'claude', DESIGN).returncode == 0
     target = dict(providerInstanceId=instance, model=model)
     request = {'tool_name': 'mcp__t3-code__delegate_task', 'tool_input': {
-        'role': 'design', 'task': 'Worker attempt: worker', 'target': target}}
+        'role': 'design', 'task': WORKER_TASK, 'target': target}}
 
     assert 'requires the exact Claude provider and model' in denied(hook('t3-tool-gate', request))
     target.update(providerInstanceId='claudeAgent', model=DESIGN)
@@ -434,7 +437,7 @@ def dispatch_fable(route):
             'subagent_type': 'designer', 'model': 'fable', 'prompt': prompt}})
     else:
         outcome = hook('t3-tool-gate', {'tool_name': 'mcp__t3-code__delegate_task', 'tool_input': {
-            'role': 'design', 'task': prompt,
+            'role': 'design', 'task': WORKER_TASK,
             'target': {'providerInstanceId': 'claudeAgent', 'model': DESIGN}}})
     return denied(outcome) if outcome else ''
 

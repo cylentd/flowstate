@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent_gate  # noqa: E402
 import t3_tool_gate  # noqa: E402
+from worker_request_fixture import worker_request  # noqa: E402
 
 NOW = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
 LEDGER = {"conductors": {"app": {"session": "t3:lead", "seen": NOW.isoformat()}}}
@@ -43,6 +44,10 @@ def line(name, task=17):
 
 
 def delegate(role, route, task, thread="lead", ledger=LEDGER):
+    if ledger is LEDGER:
+        task, ledger = worker_request(task, ledger)
+    elif "check" in ledger.get("attempts", {}):
+        task, ledger = worker_request(task, ledger, "check")
     provider, model = route
     tool_input = {"role": role, "task": task, "target": {"providerInstanceId": provider, "model": model}}
     call = {"tool_name": "mcp__t3-code__delegate_task", "tool_input": tool_input}

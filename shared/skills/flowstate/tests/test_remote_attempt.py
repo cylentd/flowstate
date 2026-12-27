@@ -323,6 +323,12 @@ def test_worker_refuses_another_repository(assigned, tmp_path):
     assert done.returncode == 2 and "another repository" in done.stderr
 
 
+def test_remote_worker_cannot_check_another_directory_from_main(assigned):
+    done = assigned.check(cwd=assigned.mac_clone, checkout=assigned.worktree)
+    assert done.returncode == 2 and "checkout" in done.stderr
+    assert not assigned.store.exists()
+
+
 def test_worker_refuses_the_main_checkout(assigned):
     done = assigned.check(cwd=assigned.mac_clone, assigned=assigned.mac_clone)
 
@@ -440,6 +446,7 @@ def test_worker_commands_never_open_a_ledger_even_through_batch(assigned, thread
 
 
 def test_a_successful_worker_command_skips_lease_renewal(assigned, monkeypatch, capsys):
+    monkeypatch.chdir(assigned.worktree)
     calls = []
     monkeypatch.setattr(flowstate.coordinator_seen, "renew", lambda *args, **kwargs: calls.append(args))
     monkeypatch.setenv("T3CODE_THREAD_ID", THREAD)

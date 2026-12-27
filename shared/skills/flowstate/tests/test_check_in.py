@@ -82,6 +82,29 @@ def test_printed_command_checks_in_an_isolated_worker_once_its_path_is_filled_in
     assert (python, script, done.returncode) == ("python", PLAIN_SCRIPT, 0), done.stderr
 
 
+@pytest.mark.parametrize("wrong", ["relative", "cwd", "main"])
+def test_isolated_worker_proves_current_worktree(start, repo, worktree, tmp_path, wrong):
+    if wrong == "main":
+        subprocess.run(["git", "switch", "--ignore-other-worktrees", "-C", "main"], cwd=worktree,
+                       env=sandbox_env(tmp_path), check=True)
+    start("--isolated")
+    env = dict(sandbox_env(tmp_path), T3CODE_THREAD_ID="thread:delegated-task:worker")
+    done = run([SCRIPT, "attempt-check", ATTEMPT, "--checkout", worktree, "--assigned-checkout",
+                "." if wrong == "relative" else worktree, "--scope", "app"], env,
+               repo if wrong == "cwd" else worktree)
+    assert done.returncode == 2 and "checkout" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_isolated_check_refuses_linked_main_outside_t3(start, call, worktree, tmp_path):
+    subprocess.run(["git", "switch", "--ignore-other-worktrees", "-C", "main"], cwd=worktree,
+                   env=sandbox_env(tmp_path), check=True)
+    start("--isolated")
+    done = call("attempt-check", ATTEMPT, "--checkout", ".", "--assigned-checkout", worktree,
+                "--scope", "app", cwd=worktree)
+    assert done.returncode == 2 and "main" in done.stderr
+
+
 def test_remote_start_prints_no_local_check_in_command(start):
     assert "worker_check" not in start("--remote-environment", "env-1")
 
@@ -157,3 +180,47 @@ def test_isolated_attempt_run_in_its_own_base_says_to_restart_without_isolated(s
 
     assert done.returncode == 2
     assert "restart without --isolated to work in this checkout" in done.stderr
+
+
+@pytest.mark.parametrize("script, tree, valid", [
+    (r"C:\Two Words\FLOWSTATE.PY", r"D:\Other Tree", True),
+    (r"C:\Wrong\flowstate.py", r"D:\Other Tree", False),
+    (r"C:\Two Words\flowstate.py", r"D:\Wrong", False),
+])
+def test_windows_shared_command(monkeypatch, script, tree, valid):
+    monkeypatch.setattr(check_in, "SCRIPT", Path("c:/two words/flowstate.py"))
+    row = dict(expected=dict(scope="app", tree="d:/other tree"), isolated=False)
+    line = f'python "{script}" attempt-check a1 --checkout "{tree}" --scope app'
+    assert check_in.matches_command(line, "a1", row) is valid
+
+
+def test_missing_ledger_refuses_item_binding():
+    from flowstate_core import attempt_receipts
+    with pytest.raises(check_in.Fail, match="item"):
+        attempt_receipts.verified_item(None, dict(task="1", expected=dict(scope="app")), 1)
+
+
+def test_legacy_isolated_check_requires_worker_cwd(repo, worktree, monkeypatch):
+    from argparse import Namespace
+    from flowstate_core import attempt_receipts
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("T3CODE_THREAD_ID", "thread:delegated-task:legacy")
+    row = dict(isolated=True, expected=attempt_receipts.snapshot(repo, "app"), observed=None)
+    args = Namespace(checkout=worktree, assigned_checkout=worktree, scope="app")
+    with pytest.raises(check_in.Fail, match="checkout"):
+        attempt_receipts.check_checkout(row, args)
+
+
+def test_installed_alias_and_checkout_script_are_equivalent(tmp_path, monkeypatch):
+    installed = tmp_path / "installed/flowstate.py"
+    checkout = tmp_path / "repo/shared/skills/flowstate/scripts/flowstate.py"
+    for script in (installed, checkout):
+        script.parent.mkdir(parents=True)
+        script.touch()
+    monkeypatch.setattr(check_in, "SCRIPT", installed)
+    expected = dict(tree=str(tmp_path / "repo"), scope="app")
+    assert check_in.local_script(str(checkout), expected)
+    alias = tmp_path / "alias/flowstate.py"
+    alias.parent.mkdir()
+    alias.hardlink_to(installed)
+    assert check_in.local_script(str(alias), expected)
