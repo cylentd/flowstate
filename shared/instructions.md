@@ -118,6 +118,16 @@ When landing or revising a landing pipeline, follow <FLOWSTATE_HOME>/shared/land
 
 Keep personal-tool ignores in the global ignore. Store test captures outside Git in ~/.agent-land/captures; commit only receipts and shipped assets. Captures are temporary. When disk space runs low or Owner asks for a cleanup, read <FLOWSTATE_HOME>/claude/docs/reference/disk-cleanup.md: save a small dated timeline set to Google Drive first, then clear the old captures. Refresh clean checkouts by fast-forward only; leave dirty or diverged ones alone.
 
+## Large jobs and temporary files
+
+Use `python -B <FLOWSTATE_HOME>/scripts/agent_storage.py` for the commands below. Configure an existing private scratch folder on each machine as described in `<FLOWSTATE_HOME>/claude/docs/reference/disk-cleanup.md`.
+
+- Before a large render, export, test build or recording, run `status`. Warn the user below 100 GiB free on either the home or scratch volume. Pause new large jobs below 50 GiB or if either reading fails. Never stop running jobs or silently fall back to the home drive.
+- Use `run JOB -- COMMAND ...` for child-only temp settings or `start JOB` for a fresh folder. Direct bulky outputs explicitly to the folder (`AGENT_SCRATCH` in the child). Keep source, final outputs and required receipts in their usual locations.
+- Before rendering optional test frames, run `sample COUNT` and keep at most 12 per sequence, including both endpoints. Preserve requested media, failures and required QA evidence. Put selected evidence in the captures store.
+- Reuse read-only inputs in place. When staging is needed, share the verified path from `asset FILE`. Give tools that edit inputs their own writable copy.
+- At handoff, identify completed worktrees and run `review` to check what the hourly sweep held. Follow the cleanup guide. Treat missing, stale or incomplete reports as inconclusive. Manual cleanup requires the user's approval. Never override a hold.
+
 ## Architecture: build it so it can be changed
 
 - Before opening or changing source or style files, read `~/.claude/rules/architecture.md`. Use the `build-right` skill for a new app, module or repo.

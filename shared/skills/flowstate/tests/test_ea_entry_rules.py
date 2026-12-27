@@ -86,7 +86,7 @@ def isolated_ea_install(tmp_path_factory):
     home, checkout = temp / "home", temp / "flowstate"
     home.mkdir()
     env = sandbox_env(home)
-    subprocess.run(["git", "clone", "--quiet", "--local", str(SKILLS.parents[1]), str(checkout)],
+    subprocess.run(["git", "clone", "--quiet", "--local", "--no-hardlinks", str(SKILLS.parents[1]), str(checkout)],
                    env=env, check=True)
     for entry in EA_FILES:
         copyfile(SKILLS / entry, checkout / "shared/skills" / entry)

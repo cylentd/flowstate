@@ -73,7 +73,7 @@ def git(*args):
 def isolated_assignment(tmp_path):
     base, sibling, assigned = (tmp_path / name for name in ('base', 'sibling', 'assigned'))
     ledger = tmp_path / 'ledger'
-    git('clone', '--local', '--no-checkout', str(SCRIPT.parents[1]), str(base))
+    git('clone', '--local', '--no-hardlinks', '--no-checkout', str(SCRIPT.parents[1]), str(base))
     for path in (sibling, assigned):
         git('-C', str(base), 'worktree', 'add', '--detach', str(path))
     cmd(ledger, 'attempt-start', 'worker', '--task', 'job', '--stage', 'build', '--model', 'fixture',
