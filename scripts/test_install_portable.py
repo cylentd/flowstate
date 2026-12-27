@@ -303,6 +303,48 @@ def test_lead_domain_packs_point_to_existing_reference_shelves():
     assert missing == []
 
 
+def test_installed_game_paths_require_entry_checks_before_publish(home, repo):
+    installed(home, "--extras", "none")
+    skills = home / ".agents/skills"
+    pack = skills / "lead/reference/domains/game.md"
+    game = pack.read_text(encoding="utf-8")
+    day_one = game.split("## Day-one requirements")[1].split("## ")[0]
+    launch = (skills / "launch-game/SKILL.md").read_text(encoding="utf-8")
+    build = launch.split("## 2. Build")[1].split("## 3. Plan")[0]
+    assert "first playable" in day_one.lower()
+    assert "~/.agents/references/domains/game-brief.md" in day_one
+    assert "(#player-entry-checks)" in day_one and "## Player entry checks" in game
+    assert "(../lead/reference/domains/game.md#player-entry-checks)" in build
+    assert "--update" in build and "stop" in build.lower()
+
+
+@pytest.mark.parametrize("terms", [
+    ("first playable", "title scene", "quick play", "explicit", "start"),
+    ("multiplayer", "customization", "invite", "join"),
+    ("controls", "help", "audio", "graphics", "accessibility", "remember", "reduced motion"),
+    ("loading", "retry", "pause", "resume", "results", "replay", "menu"),
+])
+def test_copied_game_brief_includes_player_journey(terms):
+    brief = ROOT / "packages/agent-framework/references/domains/game-brief.md"
+    template = brief.read_text(encoding="utf-8").split("```text")[1].split("```")[0].lower()
+    assert not [term for term in terms if term not in template]
+
+
+@pytest.mark.parametrize(("visit", "terms"), [
+    ("first visit", ("title", "quick play", "idle", "help", "controls")),
+    ("return", ("reload", "audio", "graphics", "accessibility", "reduced motion")),
+    ("invite", ("room", "join", "settings", "retry")),
+    ("play", ("loading", "retry", "pause", "resume", "results", "replay", "menu")),
+])
+def test_game_release_checks_cover_both_devices_and_expected_outcomes(visit, terms):
+    pack = ROOT / "shared/skills/lead/reference/domains/game.md"
+    checks = pack.read_text(encoding="utf-8").lower().split("## player entry checks")[1].split("## ")[0]
+    scope = checks.split("- **")[0]
+    assert all(word in scope for word in ("phone", "desktop", "release", "update"))
+    scenario = checks.split(f"- **{visit}**")[1].split("- **")[0]
+    assert not [term for term in terms if term not in scenario]
+
+
 def test_game_domain_pack_points_to_game_dev_without_inlining_tables():
     packs = sorted((ROOT / "shared/skills/lead/reference/domains").glob("*.md"))
     inlined = [p.name for p in packs if "| Repo | What it is for |" in p.read_text(encoding="utf-8")]
