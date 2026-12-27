@@ -39,6 +39,8 @@ Pass the built folder, the one holding `index.html` (often `dist/`), never the s
 
 Then open that folder locally in a headless browser at phone size (390x844) and check that the first screen draws with no console errors. Don't publish a build that fails this.
 
+For both a first launch and `--update`, run the [player entry checks](../lead/reference/domains/game.md#player-entry-checks) on this local build at phone and desktop sizes. Stop before publishing if any applicable check fails or remains unverified.
+
 ## 3. Plan
 
 ```

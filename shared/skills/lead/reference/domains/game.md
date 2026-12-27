@@ -6,11 +6,21 @@ Read with [proof.md](../proof.md) when the repo's `flowstate.json` lists `"game"
 
 Check these exist before the first feature Epic. A missing one is its own Story, ahead of features.
 
+- **First playable.** Include the player journey from `~/.agents/references/domains/game-brief.md` in the first Story. Run the [player entry checks](#player-entry-checks) before handing it over and again before each release or update.
 - **Seeded gameplay randomness.** All gameplay rolls go through seeded generators; rendering may use plain random. A new roll goes at the end of a sequence or gets its own generator, never in the middle.
 - **One step function.** Tests, tools and bots call the game's own step, never a copy of the loop.
 - **Reset on new game.** Each module has a reset hook. One test plays a busy game, starts two new games, and fails if they differ.
 - **Versioned saves.** Real save files from every format stay in the repo as fixtures, with a test that loads them all. A format change gets a migration, never a refusal.
 - **Tuning in one file.** Balance numbers live in one tuning file, game data in data files.
+
+## Player entry checks
+
+Run every applicable check on both phone (touch) and desktop (mouse and keyboard) on the first playable and before deploying any release or update. Record the build, device and observed outcome for each check. Fix failures and repeat before publishing.
+
+- **First visit** Open with fresh storage and wait through loading. The title scene shows the game's signature detail and an obvious Quick Play action. Open help, inspect controls and dismiss it. Try customization and multiplayer setup if offered. Gameplay stays idle until an explicit Start or Join. No tap or key carries into play.
+- **Return** Change audio, graphics and accessibility settings, enable reduced motion and reload. Confirm the saved choices apply on the title screen and in play. With system reduced motion enabled on a fresh visit, no nonessential motion plays even on the first frame. Returning never starts a run.
+- **Invite** Where supported, open a room link, visit settings and simulate a connection failure. Retry must restore the intended room. Join only on confirmation. Decline or open an expired link and verify a clear exit to the menu without starting another match.
+- **Play** Choose Quick Play. Interrupt loading and retry after restoring access. Exactly one run starts. Pause and resume at the same state (in live matches, verify the stated online pause behavior). Finish, check results, replay with a fresh run, then return to the menu and verify play stops.
 
 ## Evidence rows (added to proof.md)
 

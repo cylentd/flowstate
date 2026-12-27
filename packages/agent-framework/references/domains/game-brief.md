@@ -23,6 +23,15 @@ LOOP
 Every 30 seconds the player <does what, against what, for what reward>.
 A run lasts <minutes> and ends when <condition>.
 
+PLAYER JOURNEY FROM THE FIRST PLAYABLE
+Open on a title scene unique to this game through <signature detail or action>.
+Make Quick Play obvious. Wait for an explicit Start or Join. Never play on load.
+Show controls and help before play. Offer multiplayer and customization where supported.
+Keep an invite's room through setup and retry until the player joins or declines.
+Remember audio, graphics and accessibility choices. Respect reduced motion from launch.
+Show loading progress and retry on failure. Support pause and resume during play.
+Show results with replay and back to menu.
+
 UNITS (one row each, with numbers)
 Name | role | strength | weakness | beaten by | speed, health, damage
 
@@ -51,7 +60,7 @@ Keep progress, known faults and decisions in TODO.md, so a fresh session can con
 
 ORDER
 1. One or two target images at game size. Stop. The owner approves the look.
-2. One playable minute with plain shapes. Stop. The owner plays it.
+2. One playable minute with plain shapes and the player journey above. Stop. The owner plays it.
 3. Fix the feel until the owner says yes.
 4. Art and sound to match the images, one asset or area per worker, each with its own files.
 5. More content.
