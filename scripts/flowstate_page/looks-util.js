@@ -114,6 +114,18 @@
     const url = safeUrl(option.play);
     return url?.startsWith("https://") ? url : null;
   }
+  function playBrief(option, named = false) {
+    const b = option.brief;
+    if (!b || !playUrl(option)) return null;
+    const line = (label, value) => el("span", {}, el("b", {}, label + " "), value);
+    return el("span", { class: "play-brief" },
+      el("strong", {}, named ? option.text + " / " : "", b.environment, " / ", b.build),
+      line("Baseline", b.baseline), line("Changed", b.changes),
+      line("Excluded", b.excluded), line("Known issues", b.issues),
+      line("Try on", b.device), line("Tested", b.tested),
+      b.checks.map(check => line(check.action, check.expect)),
+      el("span", {}, "Other feedback is welcome."));
+  }
   function playLink(option) {
     const url = playUrl(option);
     return url ? el("a", {
@@ -132,5 +144,5 @@
   }
 
   window.Looks = { el, age, ageParts, clock, safeUrl, linksOf, shortLabel, shortText, parseHash, buildHash, idTag, sentRows, optBody, staleFlag,
-    playUrl, playLink, pointList };
+    playUrl, playLink, playBrief, pointList };
 })();

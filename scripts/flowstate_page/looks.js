@@ -26,7 +26,7 @@
   };
   const $ = (id) => document.getElementById(id);
 
-  const { el, age, linksOf, shortLabel, shortText, parseHash, buildHash, idTag, sentRows, optBody, staleFlag, playUrl, playLink,
+  const { el, age, linksOf, shortLabel, shortText, parseHash, buildHash, idTag, sentRows, optBody, staleFlag, playUrl, playLink, playBrief,
     pointList } = window.Looks;
   const Cart = window.LooksCart;
   const Viewer = window.LooksViewer;
@@ -204,14 +204,48 @@
     return [paired.length ? Viewer.pair(paired) : null, rest.length ? Viewer.shots(rest, renderCard) : null];
   }
 
-  function renderLinks(links) {
+  function sharedBriefs(options) {
+    if (!options) return null;
+    const unique = new Map();
+    const identities = new Set();
+    for (const option of options) {
+      const b = option.brief;
+      if (!b) continue;
+      identities.add(JSON.stringify([b.environment, b.build]));
+      const key = JSON.stringify(b, [...Object.keys(b).sort(), "action", "expect"]);
+      if (!unique.has(key)) unique.set(key, { ...option, text: [] });
+      unique.get(key).text.push(option.text);
+    }
+    if (identities.size > 1) {
+      return el("strong", { class: "play-brief" }, "Conflicting playtest details. Confirm the build before testing.");
+    }
+    return [...unique.values()].map(o => playBrief({ ...o, text: o.text.join(" / ") }, unique.size > 1));
+  }
+
+  function previewLinks(links, options) {
+    const groups = new Map();
+    for (const option of options) {
+      const url = playUrl(option);
+      if (!url) continue;
+      if (!groups.has(url)) groups.set(url, []);
+      groups.get(url).push(option);
+    }
+    const shared = new Map([...groups].filter(([, choices]) => groups.size === 1 || choices.length > 1));
+    const missing = new Set(shared.keys());
+    const cardLinks = links.filter(link => !groups.has(link.url) || missing.delete(link.url));
+    for (const url of missing) cardLinks.push({ url, raw: url });
+    return { cardLinks, shared };
+  }
+
+  function renderLinks(links, shared) {
     if (!links.length) return null;
     return el("div", { class: "links" }, links.map((l) => el("span", { class: "link" },
       el("a", { class: "go", href: l.url, target: "_blank", rel: "noopener" }, `Open ${l.label || shortLabel(l.raw, [])}`),
-      l.local_only ? el("span", { class: "pc" }, "PC only") : null)));
+      l.local_only ? el("span", { class: "pc" }, "PC only") : null,
+      sharedBriefs(shared.get(l.url)))));
   }
 
-  function renderOptions(item, links, cardPreview) {
+  function renderOptions(item, links, shared) {
     const box = el("div", { class: "answers" });
     const opts = item.options || [];
     const chosen = (draftOf(item) || {}).text;
@@ -220,7 +254,7 @@
       onclick: () => pick(item, text) }, ...kids);
     if (opts.length) {
       box.append(el("ul", { class: "answer-list" }, opts.map((o) => el("li", {},
-        el("div", { class: "answer-choice" }, optBtn(optText(o), el("kbd", {}, o.key), optBody(o, links)), cardPreview ? null : playLink(o))))));
+        el("div", { class: "answer-choice" }, optBtn(optText(o), el("kbd", {}, o.key), optBody(o, links)), shared.has(playUrl(o)) ? null : [playLink(o), playBrief(o)])))));
     } else box.append(optBtn("Approve", el("span", {}, "Approve")));
     const own = chosen != null && !fixed.includes(chosen) ? chosen : null;   // a typed answer, shown in the box
     if (!state.otherOpen) {
@@ -265,14 +299,7 @@
     const pos = list.indexOf(item);
     const g = gameOf(item);
     const links = linksOf(item);
-    const previews = new Set((item.options || []).map(playUrl).filter(Boolean));
-    const cardPreview = previews.size === 1 ? [...previews][0] : null;
-    const firstPreview = cardPreview ? links.findIndex(link => link.url === cardPreview) : -1;
-    if (cardPreview && firstPreview === -1) {
-      links.push({ url: cardPreview, raw: cardPreview });
-    }
-    const cardLinks = firstPreview === -1 ? links
-      : links.filter((link, index) => link.url !== cardPreview || index === firstPreview);
+    const { cardLinks, shared } = previewLinks(links, item.options || []);
     const long = String(item.title || "").length > TITLE_LONG;
     const q = String(item.question_text ?? item.question ?? "").trim();
     const ask = q && q !== String(item.title || "").trim();
@@ -286,11 +313,11 @@
         el("a", { class: "q-id", href: viewHash(item.id), "aria-label": `Link to item ${item.id}` }, `#${item.id}`)),
       el("h1", { class: long ? "long" : false }, shortText(item.title, links)),
       ask ? el("p", { class: "question" }, shortText(q, links)) : null,
-      renderLinks(cardLinks),   // above the choices: Owner plays the build before he picks (2026-11-21)
+      renderLinks(cardLinks, shared),   // above the choices: Owner plays the build before he picks (2026-11-21)
       item.lead_points?.length ? pointList(item.lead_points, links, "lead") : null,
       renderShots(item),
       item.approve_hint ? el("p", { class: "approve-hint" }, item.approve_hint) : null,
-      renderOptions(item, links, cardPreview),
+      renderOptions(item, links, shared),
       Notices.lines(item),
       renderDraftLine(item),
       state.error ? el("p", { class: "error", role: "alert" }, state.error) : null,

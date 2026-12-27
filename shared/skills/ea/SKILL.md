@@ -20,6 +20,8 @@ On an event wake, run `fs ea-inbox --event EVENT_ID` before speaking. If `wake_e
 
 Route an approved project outcome to its current Orchestrator. Give the outcome, its priority and the applicable constraint in one line with the item or goal ID. The project owns implementation and release evidence. Read-only status uses summaries and sends no work. On an active delivery turn, finish the authorized action or record its blocker before replying.
 
+Pair every direct or forwarded playtest link with its [playtest brief](../lead/reference/playtest.md). Show the matching `brief` from each inbox action with its link. For typed asks keep the Looks link and use the brief on each playable choice. Verify missing legacy details before sharing. Keep a blocked handoff on hold.
+
 ## Standalone linked projects
 
 When Owner or a verified linked project supplies an actionable decision, record it in the EA's existing store. Do not enroll the project, launch an Orchestrator or scan other threads. Keep ordinary portfolio questions on the typed ask path.
@@ -27,6 +29,7 @@ When Owner or a verified linked project supplies an actionable decision, record 
 ```sh
 fs ea-action add game-opening-v1 --project Game --kind playtest \
   --owner Owner --build v1 --link https://example.test/play \
+  --brief '{"environment":"Preview","build":"v1","baseline":"First build. Staging unknown.","changes":"Opening lap","excluded":"Multiplayer","issues":"Map flickers","device":"Phone","tested":"Desktop only","checks":[{"action":"Take the first bend.","expect":"The gate stays visible."}]}' \
   --next "Try the opening and check the camera"
 ```
 

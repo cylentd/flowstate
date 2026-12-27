@@ -10,6 +10,10 @@ import pytest
 
 from test_conductor_ledger import _add, _items, _ok, _run
 
+BRIEF = dict(environment="Preview", build="v17", baseline="Staging unknown", changes="Brighter door",
+             excluded="No audio", issues="Flicker", device="Phone", tested="Desktop only",
+             checks=[dict(action="Open the door", expect="Hall lights up")])
+
 OPTIONS = [
     {"key": "a", "text": "land the tuned numbers", "effect": "waves end sooner", "cost": "3 tests rewritten",
      "recommended": True, "why": "the bot wins 100%"},
@@ -83,10 +87,61 @@ def test_ask_requires_a_play_link_for_the_option_named_by_a_capture(tmp_path, la
 
 def test_ask_accepts_a_play_link_and_leaves_the_other_option_optional(tmp_path):
     play = "https://play.example/preview?a=1#scene"
-    options = [dict(OPTIONS[0], test=True, play=play), OPTIONS[1]]
+    options = [dict(OPTIONS[0], test=True, play=play, brief=BRIEF), OPTIONS[1]]
     result = _park(tmp_path, "--capture-as", "a", "/c/a.png", "--options", json.dumps(options))
     assert result.returncode == 0, result.stderr
     assert [option.get("play") for option in _items(tmp_path)[0]["options"]] == [play, None]
+    assert _items(tmp_path)[0]["options"][0]["brief"] == BRIEF
+
+
+@pytest.mark.parametrize("bad", [None, {}, dict(BRIEF, baseline=" "), dict(BRIEF, tested=False),
+                                 dict(BRIEF, checks=[]), dict(BRIEF, checks=BRIEF["checks"] * 4),
+                                 dict(BRIEF, checks=[{"action": "Run"}]), dict(BRIEF, private="secret")])
+def test_each_play_link_requires_its_own_valid_brief(tmp_path, bad):
+    options = [dict(OPTIONS[0], play="https://example.test/a", brief=BRIEF),
+               dict(OPTIONS[1], play="https://example.test/b", test=False, brief=bad)]
+    result = _park(tmp_path, "--options", json.dumps(options))
+    assert (result.returncode, "option b" in result.stderr, "brief" in result.stderr) == (2, True, True)
+    assert "options" not in _items(tmp_path)[0]
+
+
+@pytest.mark.parametrize("change", [dict(build="another"), dict(environment="Production")])
+@pytest.mark.parametrize("alias", ["example.test/a", "EXAMPLE.test:443/./a", "example.test/b/%2e./a"])
+def test_shared_play_rejects_conflicting_identity(tmp_path, alias, change):
+    options = [dict(OPTIONS[0], play="https://example.test/a", brief=BRIEF),
+               dict(OPTIONS[1], play="https://" + alias, brief=dict(BRIEF, **change))]
+    result = _park(tmp_path, "--options", json.dumps(options))
+    assert (result.returncode, "conflicting" in result.stderr) == (2, True)
+    assert "options" not in _items(tmp_path)[0]
+
+
+@pytest.mark.parametrize("suffix", ["", "?version=2", "/more", "/"])
+def test_play_choices_keep_their_checks(tmp_path, suffix):
+    play = "https://example.test/a"
+    other = dict(BRIEF, build="another" if suffix else BRIEF["build"], checks=[dict(action="Turn", expect="Light")])
+    options = [dict(OPTIONS[0], play=play, brief=BRIEF), dict(OPTIONS[1], play=play + suffix, brief=other)]
+    result = _park(tmp_path, "--options", json.dumps(options))
+    assert result.returncode == 0, result.stderr
+    assert [o["brief"] for o in _items(tmp_path)[0]["options"]] == [BRIEF, other]
+
+
+@pytest.mark.parametrize("left,right", [
+    ("example.test", "example.test/"),
+    ("%65xample.test/a", "example.test/a"),
+    ("[0:0:0:0:0:0:0:1]/a", "[::1]/a"),
+    ("example.test/caf\u00e9?q=\u00e9", "example.test/caf%C3%A9?q=%C3%A9"),
+])
+def test_browser_url_aliases_cannot_disagree(tmp_path, left, right):
+    options = [dict(OPTIONS[0], play="https://" + left, brief=BRIEF),
+               dict(OPTIONS[1], play="https://" + right, brief=dict(BRIEF, build="another"))]
+    result = _park(tmp_path, "--options", json.dumps(options))
+    assert (result.returncode, "conflicting" in result.stderr) == (2, True)
+
+
+def test_play_without_brief_is_refused(tmp_path):
+    option = dict(OPTIONS[0], play="https://example.test/a")
+    result = _park(tmp_path, "--options", json.dumps([option]))
+    assert (result.returncode, "brief" in result.stderr) == (2, True)
 
 
 @pytest.mark.parametrize("length, exit_code", [(80, 0), (81, 2)])

@@ -330,6 +330,18 @@ def test_installed_humanoid_separates_cached_replay_from_guarded_build(home, rep
     assert "--python build_character.py" not in guide
 
 
+def test_installed_playtest_handoffs(home, repo):
+    installed(home, "--extras", "none")
+    skills = home / ".agents/skills"
+    guide = (skills / "lead/reference/playtest.md").read_text(encoding="utf-8")
+    for role in ("ea", "lead", "coordinator", "launch-game"):
+        text = (skills / role / "SKILL.md").read_text(encoding="utf-8")
+        assert "reference/playtest.md" in text
+    assert "--update" in text.split("## 5. Finish")[1]
+    assert all(word in guide for word in ("environment", "build", "baseline", "unknown", "changes",
+                                          "excluded", "issues", "device", "tested", "checks", "expect"))
+
+
 def test_installed_game_paths_require_entry_checks_before_publish(home, repo):
     installed(home, "--extras", "none")
     skills = home / ".agents/skills"

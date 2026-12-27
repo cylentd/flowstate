@@ -4,17 +4,22 @@ Options carry what Owner will see (effect), what it costs, and one recommendatio
 so the look page can show the consequence of each choice. Captures can carry a label (now, a, b)
 so a before/after renders side by side.
 """
+from ipaddress import IPv6Address
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from .conductor_registry import Fail
 from .constants import ASK_TITLE_LIMIT
 
 PRIORITIES = (1, 2, 3)          # 1 is answered first; an item without one sorts as 2 on the look page
 OPTION_FIELDS = ("key", "text", "effect", "cost", "recommended", "why")
-PLAY_FIELDS = ("test", "play")
+PLAY_FIELDS = ("test", "play", "brief")
+BRIEF_FIELDS = {"environment", "build", "baseline", "changes", "excluded", "issues", "device", "tested"}
+HTTPS_PORT = 443  # Browsers omit the default port when serializing HTTPS links.
+MAX_CHECKS = 3  # One to three things to try per build.
+BRIEF_LINE_LIMIT = 160  # Keep each point short enough to scan on a phone.
 STATUS_FIELDS = ("question", "why", "cost")
 LABEL_CAP = 12                  # a capture label is a word like "now", "a" or "after", shown under the image
 
@@ -34,7 +39,7 @@ def add_decision_args(parser):
     """Decision options, captures and optional Status copy for ask."""
     parser.add_argument("--capture-as", nargs=2, action="append", metavar=("LABEL", "PATH"),
                         help="a capture with a label (now, a, b); labelled ones show side by side; repeatable")
-    parser.add_argument("--options", help="JSON list (or a .json file) of {key, text, effect, cost, recommended, why, test, play}")
+    parser.add_argument("--options", help="JSON list (or a .json file) of {key, text, effect, cost, recommended, why, test, play, brief} (play requires a playtest brief)")
     parser.add_argument("--status-summary", help="question label safe to show on Status")
     parser.add_argument("--status-why", help="optional reason safe to show on Status")
     parser.add_argument("--status-cost", help="optional cost safe to show on Status")
@@ -120,17 +125,71 @@ def absolute_https(url):
     return bool(parts.hostname and port != 0)
 
 
+def check_brief(brief, label):
+    """Validate only player-facing fields. Never copy arbitrary metadata into Looks."""
+    def line(value):
+        return isinstance(value, str) and value.strip() and value.isprintable() and len(value) <= BRIEF_LINE_LIMIT
+
+    if not isinstance(brief, dict) or set(brief) != BRIEF_FIELDS | {"checks"}:
+        raise Fail(f"{label} needs a brief with {', '.join(sorted(BRIEF_FIELDS))} and checks", 2)
+    for field in sorted(BRIEF_FIELDS):
+        if not line(brief[field]):
+            raise Fail(f"{label} brief.{field} needs one short line (max {BRIEF_LINE_LIMIT})", 2)
+    checks = brief["checks"]
+    if not isinstance(checks, list) or not 1 <= len(checks) <= MAX_CHECKS:
+        raise Fail(f"{label} brief needs 1 to {MAX_CHECKS} checks", 2)
+    for check in checks:
+        if (not isinstance(check, dict) or set(check) != {"action", "expect"}
+                or not all(map(line, check.values()))):
+            raise Fail(f"{label} brief checks need short action and expect lines", 2)
+
+
+def _play_key(url):
+    """Match browser HTTPS links, preserving path case, repeated slashes, query and fragment."""
+    parts = urlsplit(url)
+    host = unquote(parts.hostname, errors="strict")
+    host = str(IPv6Address(host)) if ":" in host else host.encode("idna").decode("ascii").lower()
+    path = []
+    segments = parts.path.split("/")
+    for index, segment in enumerate(segments):
+        dot = segment.lower().replace("%2e", ".")
+        if dot not in (".", ".."):
+            path.append(segment)
+            continue
+        if dot == ".." and len(path) > 1:
+            path.pop()
+        if index == len(segments) - 1:
+            path.append("")
+    # Preserve existing percent escapes and empty delimiters as URL.href does.
+    safe = "!$%&()*+,-./:;=@[]_|~"
+    return (parts.username, parts.password, host, parts.port or HTTPS_PORT,
+            quote("/".join(path) or "/", safe + "'"),
+            quote(parts.query, safe + "?^`{}"), "?" in url.partition("#")[0],
+            quote(parts.fragment, safe + "?'#^{}"), "#" in url)
+
+
 def check_ask(title, options, capture_labels):
     if len(title) > ASK_TITLE_LIMIT:
         raise Fail(f"ask title must be {ASK_TITLE_LIMIT} characters or fewer", 2)
+    identities = {}
     capture_keys = {label.casefold() for label in capture_labels}
     for option in options:
         key = option["key"]
-        if not (option.get("test") or key.casefold() in capture_keys or "play" in option):
+        if not (option.get("test") or key.casefold() in capture_keys or "play" in option or "brief" in option):
             continue
         if not absolute_https(option.get("play")):
             label = " ".join(key.splitlines())
             raise Fail(f"option {label} needs an absolute https:// URL in play", 2)
+        label = " ".join(key.splitlines())
+        check_brief(option.get("brief"), f"option {label}")
+        brief = option["brief"]
+        identity = (brief["environment"], brief["build"])
+        try:
+            url = _play_key(option["play"])
+        except ValueError:
+            raise Fail(f"option {label} needs a valid play hostname", 2)
+        if identities.setdefault(url, identity) != identity:
+            raise Fail(f"option {label} has a conflicting environment or build for the same play URL", 2)
 
 
 def record_ask(item, stamp, asked, **optional):
