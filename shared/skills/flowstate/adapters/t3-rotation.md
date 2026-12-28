@@ -8,6 +8,8 @@ Owner's standing request covers a Lead rotating at its context threshold, includ
 
 ## Orchestrator and EA standing rotation
 
+On ordinary active turns, read the verified current thread's `runCount` with `t3_thread_read` and check its plan. Run `flowstate.py rotate-orchestrator status --run-count RUNS --quiet` in the registered checkout. Add `--plan-low` when low. Use `--busy` instead of `--quiet` while anything in step 2 is in flight or uncertain. Recheck at the next quiet point before taking on more work. Missing host evidence never authorizes a launch. This read-only command advises the calling role. It cannot verify host activity, lift a hold, transfer a role or confirm takeover.
+
 Owner approved this on 2026-12-26: an Orchestrator or the EA rotates to a fresh thread of its own role without asking. Pass `standing-rotation-2026-12-26` as `--authorized-by` to `launch-ea prepare`, `ea --replace --from-ea` and `rotate-orchestrator transfer`. It authorizes nothing else: replacing a role for any other reason, changing routing settings and exceeding a limit still need Owner.
 
 1. **Due** at 200 host runs in the thread (`runCount`), or when the thread's plan is running low.

@@ -12,10 +12,10 @@ from .aliases import canon
 from .authority import (
     EA, EA_STEERABLE, LOCAL, ORCHESTRATOR, OWNER_HARD_GATE, decision_class, ea_manages, identify, require_role)
 from .challenges import OPEN, one_line
-from .conductor_registry import Fail
+from .conductor_registry import Fail, is_coordinator, is_stale
 from .constants import EA_INBOX_ROWS, EXIT_INVALID_ITEM
 from .coordinator_handoffs import ID_CHARS, claim, send_automated as send_handoff
-from .executive import live_ea
+from .executive import live_ea, live_orchestrator
 from .ledger_brief import one_line as normalize_text
 from .ledger_brief import open_questions
 from .looks_links import looks_base, looks_link
@@ -90,6 +90,24 @@ def wake_disposition(events, event, waiting):
     return {"id": event, "state": "pending", "quiet_noop": False}
 
 
+def due_rotations(data, caller):
+    """Acknowledgment belongs to the wake. Work follows the current reporting line."""
+    ea = caller.token if caller.role == EA else live_ea(data)
+    if not ea:
+        return
+    for key, row in (data.get("coordinator_rotations") or {}).items():
+        if (row.get("status") != "prepared" or not row.get("due") or row.get("abandoned")
+                or row.get("new") or row.get("id") != key or not row.get("launch_request_id")):
+            continue
+        old, project = row.get("old"), row.get("project")
+        if not project or not is_coordinator(data, old) or old in (data.get("settled") or {}):
+            continue
+        entry = data["coordinators"][old]
+        if (entry.get("reports_to") == ea and entry.get("project_binding") == project
+                and not is_stale(entry.get("seen")) and not live_orchestrator(data, project, but=old)):
+            yield {field: row[field] for field in ("id", "old", "project", "due", "launch_request_id")}
+
+
 def inbox(data, caller, event=None, action_offset=0):
     """Everything waiting for the EA in this ledger, bounded, without notes, reports or transcripts."""
     require_role(caller, (LOCAL, EA), "read the Executive Assistant inbox")
@@ -108,6 +126,8 @@ def inbox(data, caller, event=None, action_offset=0):
         "ea_may_answer": [ask_row(item, base) for item in asks if decision_class(item) == EA_STEERABLE],
         "ask_the_user": [ask_row(item, base) for item in asks if decision_class(item) in (OWNER_HARD_GATE, None)],
     }
+    if event is None and (rotations := list(due_rotations(data, caller))):
+        waiting["due_rotations"] = rotations
     actions = [row for row in (data.get("ea_actions") or {}).values() if row["status"] == "pending"]
     if action_offset < 0:
         raise Fail("--action-offset must be nonnegative", EXIT_INVALID_ITEM)
