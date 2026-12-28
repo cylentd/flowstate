@@ -1,5 +1,37 @@
 # Weekly test audit
 
+## December 28, 2026 (#2406)
+
+Nine missing dependencies affected seven single-file changes. The counts below use the same 366 runnable suites on both sides, including the mandatory core. Each selection stayed scoped.
+
+| Changed input | Suites before → after | Reader added |
+| --- | --- | --- |
+| `looks_public.py` or `looks_api.py` | 21 → 22 each | `test_looks_public.py` imports both modules. It now runs across the Looks API area. |
+| `t3_tool_gate.py` | 47 → 50 | The EA entry, owner naming and standing rotation tests import the gate. |
+| `flowstate_core/git_metadata.py` | 113 → 114 | `test_attempt_git_metadata.py` exercises snapshots and verification through the attempt CLI. |
+| Testing framework `strategy.md` or `policy_check.py` | 68 → 69 each | The framework installer tests read the installed strategy and load the policy checker. |
+| `shared/skills/lead/SKILL.md` | 6 → 7 | `test_lead_instruction_refs.py` reads the Lead instructions. |
+
+On Windows, all nine new cases and five tightened Looks expectations failed before the map edit. All 166 selector tests then passed, including unknown and empty diff fallback. Both JUnit imports (`audit-2406-red` and `audit-2406-green`) came from uncommitted changes on `c091c631b74b`. The importer records no tree identity. These checks measure selection only. They did not run the selected suites or measure time savings.
+
+### Eight more dependencies
+
+Starting from the first fix, these seven single-file changes kept the mandatory core and left testsched out. The counts use the same 366 suites.
+
+| Changed input | Suites before → after | Reader added |
+| --- | --- | --- |
+| looks_snapshot.py | 22 → 23 | test_looks_timetable_feeds.py builds a real snapshot to check its mock feed. |
+| worker_role.py | 47 → 48 | test_standing_rotation.py calls the tool gate for a successor launch. |
+| worker_routing_hook.py | 48 → 49 | test_owner_named.py checks named model dispatch through the gate. |
+| git_metadata_receipt.py | 113 → 114 | test_attempt_git_metadata.py exercises the verification command. |
+| attempt_receipts.py | 113 → 114 | test_attempt_dispatch.py starts and checks worker attempts. |
+| Testing skill verdict.py | 68 → 69 | test_land_review_rebase.py records a verdict through the CLI. |
+| devserver.py | 29 → 31 | test_devserver_keeper.py reads the server version and test_worktree_sweep_mac.py checks the mounts path. |
+
+On Windows, the eight added cases failed on the missing readers. All 174 selector tests passed after the map change. The JUnit imports audit-2406-extension-red and audit-2406-extension-green cover uncommitted changes on 296397c67d41. These runs checked selection only.
+
+## December 21, 2026
+
 Flowstate’s December 21 audit found six failing cases for three live behaviors and four missing impact edges. The patch fixes those cases and adds checks for checkout settings and the dashboard’s Answer link. The 307-case Windows run below is from the original audit. The [follow-up](TEST-AUDIT-FOLLOWUP.md) records the narrower delivery and the authority work moved to #2022.
 
 ## What changed in the audit patch
