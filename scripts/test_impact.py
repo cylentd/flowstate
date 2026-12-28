@@ -329,7 +329,7 @@ def test_looks_api_diffs_run_its_python_readers_and_devserver_hash(paths):
         "test_devserver.py", "test_looks_api.py", "test_looks_dashboard.py", "test_looks_decision.py",
         "test_looks_labels.py", "test_looks_no_text.py", "test_looks_points.py", "test_looks_snapshot.py", "test_looks_store.py", "test_looks_text.py",
         "test_looks_ttl.py", "test_looks_usage.py", "test_looks_viewport.py", "test_looks_wake.py", "test_looks_wake_repo_store.py",
-        "test_looks_wake_store.py", "test_looks_delivery.py",
+        "test_looks_wake_store.py", "test_looks_delivery.py", "test_looks_public.py",
     ]
 
     assert not pick["all"], pick["why"]
@@ -892,3 +892,32 @@ def test_mac_full_lane_regressions_are_selected_from_their_implementation_paths(
     assert (pick["all"], pick["fallback"]) == (False, None), pick["why"]
     assert suite in REAL_SUITES
     assert impact.chosen(suite, pick)
+
+
+@pytest.mark.parametrize("path, reader", [
+    ("scripts/looks_public.py", "scripts/test_looks_public.py"),
+    ("scripts/looks_api.py", "scripts/test_looks_public.py"),
+    ("shared/hooks/t3_tool_gate.py", "shared/skills/flowstate/tests/test_ea_entry_rules.py"),
+    ("shared/hooks/t3_tool_gate.py", "shared/skills/flowstate/tests/test_owner_named.py"),
+    ("shared/hooks/t3_tool_gate.py", "shared/skills/flowstate/tests/test_standing_rotation.py"),
+    ("shared/skills/flowstate/scripts/flowstate_core/git_metadata.py", "scripts/test_attempt_git_metadata.py"),
+    ("shared/skills/testing/framework/strategy.md", "packages/agent-framework/tests/test_framework_installer.py"),
+    ("shared/skills/testing/scripts/policy_check.py", "packages/agent-framework/tests/test_framework_installer.py"),
+    ("shared/skills/lead/SKILL.md", "scripts/test_lead_instruction_refs.py"),
+    ("scripts/looks_snapshot.py", "scripts/test_looks_timetable_feeds.py"),
+    ("shared/hooks/worker_role.py", "shared/skills/flowstate/tests/test_standing_rotation.py"),
+    ("shared/hooks/worker_routing_hook.py", "shared/skills/flowstate/tests/test_owner_named.py"),
+    ("shared/skills/flowstate/scripts/flowstate_core/git_metadata_receipt.py", "scripts/test_attempt_git_metadata.py"),
+    ("shared/skills/flowstate/scripts/flowstate_core/attempt_receipts.py", "scripts/test_attempt_dispatch.py"),
+    ("shared/skills/testing/scripts/verdict.py", "scripts/test_land_review_rebase.py"),
+    ("scripts/devserver.py", "scripts/test_devserver_keeper.py"),
+    ("scripts/devserver.py", "scripts/test_worktree_sweep_mac.py"),
+])
+def test_weekly_audit_readers_run_with_core(path, reader):
+    pick = impact.select([path])
+    selected = {name for name in REAL_SUITES if impact.chosen(name, pick)}
+
+    assert (pick["all"], pick["fallback"]) == (False, None), pick["why"]
+    assert selected < set(REAL_SUITES)
+    assert set(impact.load()["core"]) <= selected
+    assert reader in selected
