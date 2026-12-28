@@ -41,6 +41,14 @@ At the reviewed head `b12b4260`, the tracked tree has 7,055 freeze entries. The 
 
 The [freeze gate](../shared/skills/testing/scripts/freeze.py) now uses the base tree's current hashes and its own trusted configuration for landed tests. A previously frozen entry that remains absent on both sides creates no new finding. Reintroducing a manifest entry still checks its previous hash. Per-entry disclosures, ratchets, opt-in approval tokens and the PR-gate checks remain in force. The audit leaves the manifest on disk and records historical gaps individually. It grants no retroactive reapproval.
 
+## Ticket wake cost, December 28, 2026 (#2407)
+
+From December 21 through 28, 13 stored reports recorded 94.797 seconds for the [wake budget test](../shared/skills/flowstate/tests/test_ticket.py), including seven landing reports. The test already checked for “more” and enforced the 25-line and 2,000-character limits. The long acceptance criteria alone could produce “more” even if the inbox was empty.
+
+The test now checks that wake reports 30 inbox events and ends with 25 more. It keeps both CLI wakes and one successful CLI event. The other 29 distinct tasks go through the same `ticket.add_event` logic in one ledger edit. This preserves note clipping and duplicate handling while removing 29 repeated CLI launches and saves.
+
+On the same Windows checkout at base `c091c631`, the single-test JUnit times were 10.755 seconds for `audit-2407-red` and 2.308 seconds for `audit-2407-green`. Only the process count failed on the old setup. The test counts real subprocess launches during event setup and requires exactly one. These two runs show the local change in elapsed time. They do not establish a timing threshold, a weekly savings estimate or results on macOS or Linux.
+
 ## Verification
 
 Two reviews of the combined candidate identified gaps in authority renewal. Issue #2022 retains that policy change and the proposed tests. The audit commit branches directly from landed Cleanup (`2ac4f591`). The CLI dispatcher and registration module have the same Git blobs as that base.

@@ -4,6 +4,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from _fresh_helpers import FLOWSTATE, run, sandbox_env
@@ -255,13 +256,21 @@ def test_an_open_worker_attempt_is_listed_as_running(tk, tid):
 
 
 def test_wake_output_stays_within_the_line_and_char_budget(tk, tid):
+    def fill_wake_budget(data):
+        item = data["items"][0]
+        for number in range(1, 30):
+            ticket.add_event(item, f"w{number}", "done", LONG_TEXT)
+        item.update(acs=[{"text": LONG_TEXT, "done": False}] * 30, next=LONG_TEXT)
     wake(tk, tid, SESSION_A)
-    for number in range(30):
-        tk("event", tid, "--task", f"w{number}", "--kind", "done", "--note", LONG_TEXT)
-    tk.edit(lambda d: d["items"][0].update(acs=[{"text": LONG_TEXT, "done": False}] * 30, next=LONG_TEXT))
+    with patch.object(subprocess, "Popen", wraps=subprocess.Popen) as launches:
+        event = tk("event", tid, "--task", "w0", "--kind", "done", "--note", LONG_TEXT)
+        assert event.returncode == 0, event.stderr
+        tk.edit(fill_wake_budget)
     out = wake(tk, tid, SESSION_A).stdout
     assert len(out.splitlines()) <= WAKE_MAX_LINES and len(out) <= WAKE_MAX_CHARS
     assert "more" in out
+    assert "inbox 30" in out.splitlines() and out.endswith("  ... 25 more\n")
+    assert launches.call_count == 1
 
 
 def test_authority_passes_for_the_live_holder_with_a_live_root(tk, tid):
