@@ -18,6 +18,7 @@ COMMON_FILES = {
 }
 LOCAL_CONFIG = 'worktree config'
 UNVERIFIED = 'Git metadata unverified'
+VERIFIED = 'Git metadata verified against the builder receipt'
 T3_CONFIG_DIGEST = 'without T3 merge-base entries'
 T3_CONFIG_KEYS = (b't3-merge-base', b'gh-merge-base')
 SHARED_CONFIG_DIGEST = 'without branch tracking entries'
@@ -411,4 +412,4 @@ def verify_receipt(rows, attempt, checkout):
         verify_baseline(baseline, bound_tree(checkout, identity['tree']), identity)
     if 'local' not in baseline:
         return f'{UNVERIFIED}: builder worktree baseline requires check-in'
-    return 'Git metadata verified against the builder receipt'
+    return VERIFIED

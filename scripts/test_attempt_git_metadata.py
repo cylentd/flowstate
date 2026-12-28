@@ -61,6 +61,60 @@ def verify(tree, attempt=ATTEMPT):
     return cli(SCRIPT, 'attempt-verify', '--checkout', tree, '--builder-attempt', attempt)
 
 
+def strict_verify(tree, attempt=ATTEMPT):
+    return cli(SCRIPT, 'attempt-verify', '--checkout', tree, '--builder-attempt', attempt, '--strict')
+
+
+def test_strict_requires_existing_builder_receipt(base_repo):
+    diagnostic = verify(base_repo, 'missing')
+    assert diagnostic.returncode == 0 and 'Git metadata unverified' in diagnostic.stdout
+    result = strict_verify(base_repo, 'missing')
+    assert result.returncode == 2
+    assert 'no builder Git metadata baseline' in result.stderr
+
+
+@pytest.mark.parametrize('reservation', [True, False], indirect=True)
+def test_strict_requires_worker_check_in(reservation):
+    result = strict_verify(reservation[-1])
+    assert result.returncode == 2
+    assert 'check-in' in result.stderr
+
+
+def test_strict_accepts_delivered_local_descendant(reservation, delivery_report):
+    tree = reservation[-1]
+    assert check_in(tree).returncode == 0
+    git('-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+        'commit', '--allow-empty', '-m', 'work')
+    delivered = cli(SCRIPT, 'attempt-deliver', ATTEMPT, '--checkout', tree, '--report', delivery_report)
+    assert delivered.returncode == 0, delivered.stderr
+    result = strict_verify(tree)
+    assert result.returncode == 0, result.stderr
+    assert 'Git metadata verified against the builder receipt' in result.stdout
+    assert 'HEAD contains the starting revision' in result.stdout
+
+
+def test_strict_rejects_unrelated_head_despite_matching_metadata(reservation):
+    tree = reservation[-1]
+    assert check_in(tree).returncode == 0
+    other = subprocess.check_output(['git', '-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                                     'commit-tree', 'HEAD^{tree}', '-m', 'unrelated'], text=True).strip()
+    git('-C', tree, 'update-ref', 'HEAD', other)
+    assert 'Git metadata verified' in verify(tree).stdout
+    result = strict_verify(tree)
+    assert result.returncode == 2
+    assert 'starting revision' in result.stderr
+
+
+def test_strict_rejects_tampering_before_git(reservation):
+    common, _, tree = reservation
+    assert check_in(tree).returncode == 0
+    (common / 'config').write_text(f'malformed {SECRET}', encoding='utf-8')
+    result = strict_verify(tree)
+    assert result.returncode == 2
+    assert INVALID_CONFIG in result.stderr
+    assert SECRET not in result.stderr + result.stdout
+
+
 @pytest.fixture
 def branch_reservation(base_repo, request):
     git('-C', base_repo, 'config', '--local', 'branch.worker.v1.merge', 'refs/heads/main')
