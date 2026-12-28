@@ -19,6 +19,10 @@ Preflight both checks for all affected stores before registering. From a mapped 
 
 After entry, emit `Flowstate role: Executive Assistant` as a standalone assistant message. On authorized work turns, renew with `fs ea --session "EA t3:<this thread>"` when needed. Inspect each relevant store once per event. A status question reads the existing state.
 
+**Active-turn safe point.** On each ordinary work turn after entry, before starting more work, read `fs ea-inbox` in each mapped store and run `fs rotate-orchestrator status --run-count RUNS --quiet` for your own thread using the [standing rotation checks](t3-rotation.md#orchestrator-and-ea-standing-rotation). Use `--busy` instead if quiet is unverified and add `--plan-low` for a low plan. When due and quiet, follow **Launch a successor** above. Keep status requests read-only and handle event wakes under the quiet rule below.
+
+Each `due_rotations` row remains open until the Orchestrator moves or loses its binding, even after event acknowledgment or EA succession. Match `old` and `project` against the current portfolio and verify that thread is quiet before following the rotation procedure below with the existing `id` and `launch_request_id`. If busy, leave it for the next safe point. Never resend the event or treat acknowledgment as takeover.
+
 Add a project with `fs portfolio-add --path ROOT --environment-id ENV --project-id PROJECT` after checking the local Git root and host project mapping. For an unmapped repo with its own store, use the direct entry route to register from that checkout before adding its mapping. Use `fs owner-vision --init` only when setting up the portfolio with Owner.
 
 ## Start a project's Orchestrator

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
 from .aliases import canon
-from .authority import EA, bind_message, identify, refuse, require_role
+from .authority import EA, ORCHESTRATOR, bind_message, identify, refuse, require_role
 from .conductor_registry import (
     KEPT_ON_TRANSFER, Fail, bound_coordinator, current_t3_thread, is_coordinator, is_stale, one_thread_token,
     registration,
@@ -84,10 +84,29 @@ def prepare(data, project, caller, summary, now):
     return row, True
 
 
+def rotation_due(args):
+    return args.run_count >= ROTATE_HOST_RUNS or args.plan_low
+
+
+def guidance(data, args):
+    """Advise the active role using host observations, without preparing a launch."""
+    caller = identify(data)
+    require_role(caller, (EA, ORCHESTRATOR), "check standing rotation")
+    if caller.role == ORCHESTRATOR:
+        require_project(caller.entry, project_identity())
+    if args.run_count < 0:
+        raise Fail("--run-count must be nonnegative", 2)
+    if not rotation_due(args):
+        return {"status": "below-threshold"}
+    if args.busy:
+        return {"status": "wait-for-quiet"}
+    return {"status": "due", "next": "launch-ea prepare" if caller.role == EA else "rotate-orchestrator check"}
+
+
 def check(data, project, caller, args, now):
     """At a threshold, checkpoint with a fresh summary and queue one event for the EA. Nothing stops:
     the Orchestrator keeps working until its successor takes over."""
-    if args.run_count < ROTATE_HOST_RUNS and not args.plan_low:
+    if not rotation_due(args):
         return {"status": "below-threshold"}, False
     row, created = prepare(data, project, caller, args.summary, now)
     row["due"] = now.isoformat()  # The standing authorization transfers only a checkpoint that came due.
@@ -223,6 +242,9 @@ def transition(data, args, project, caller, now, observed=None):
 
 
 def command(args, locked, load, save):
+    if args.action == "status":
+        print(json.dumps(guidance(load(), args)))
+        return
     caller = current_t3_thread()
     project = project_identity(getattr(args, "path", None))
     observed = None
@@ -264,8 +286,13 @@ def register(sub, locked, load, save):
                        ("--project-id", "as the host reports it for the successor")):
         move.add_argument(flag, help=f"{what}; the Executive Assistant must pass it")
     due = actions.add_parser("check", help="checkpoint when rotation is due; work continues either way")
-    due.add_argument("--run-count", type=int, required=True, help="runCount from the host's thread read")
-    due.add_argument("--plan-low", action="store_true", help="the thread's plan is running low")
+    status = actions.add_parser("status", help="read-only standing rotation guidance for the current EA or Orchestrator")
+    for action in (due, status):
+        action.add_argument("--run-count", type=int, required=True, help="runCount from the host's thread read")
+        action.add_argument("--plan-low", action="store_true", help="the thread's plan is running low")
+    activity = status.add_mutually_exclusive_group(required=True)
+    activity.add_argument("--busy", action="store_true", help="work in flight or quiet not verified")
+    activity.add_argument("--quiet", action="store_true", help="no delegated run, landing or background command")
     due.add_argument("--summary", required=True, help="next action, pending decisions and deliveries")
     actions.add_parser("claim")
     actions.add_parser("resume").add_argument("id")
