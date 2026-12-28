@@ -197,6 +197,17 @@ def test_import_records_the_remote_path_without_a_pc_checkout_claim(delivered):
     assert (row["outcome"], row["delivered_thread"], "git_metadata" in row) == ("open", THREAD, False)
 
 
+def test_import_cannot_supply_local_builder_proof(delivered):
+    assert delivered.import_receipt().returncode == 0
+    args = ("attempt-verify", "--builder-attempt", ATTEMPT, "--checkout", ".")
+    diagnostic = delivered.pc(*args)
+    assert diagnostic.returncode == 0 and "Git metadata unverified" in diagnostic.stdout
+    result = delivered.pc(*args, "--strict")
+    assert result.returncode == 2
+    assert "no builder Git metadata baseline" in result.stderr
+    assert "git_metadata" not in delivered.row()
+
+
 def test_remote_host_keeps_no_ledger(delivered):
     assert not (delivered.mac_home / ".agent-conductor").exists()
 
