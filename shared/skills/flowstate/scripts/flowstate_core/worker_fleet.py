@@ -25,6 +25,8 @@ MAX_PLACEMENTS = 500  # Bounds the --placements window.
 CLOUD_ENVIRONMENT = "cloud"  # remote_cloud.CLOUD; that module imports this one
 UNLABELLED = "unlabelled"
 PLACEMENT_COUNTS = ("assigned", "delivered", "accepted")
+CHECKOUT_FIELDS = ("repo", "tree", "revision", "scope")  # attempt_receipts.snapshot
+DELIVERY_FIELDS = ("report", "delivered", "delivered_thread")  # attempt_delivery.deliver writes them together
 ALIAS_SYSTEMS = ("darwin", "linux", "windows")  # the only config text an alias may repeat
 PLACEMENTS_UNREADABLE = ("cannot report placements: check worker_environments in the user config "
                          "and that the ledger is readable")
@@ -436,6 +438,8 @@ def _remote_delivery_recorded(attempt: str, row: dict[str, Any]) -> bool:
     head = row["remote"].get("head")
     if not (isinstance(head, str) and remote_attempt.OBJECT_ID.fullmatch(head)):
         return False
+    if assignment["environment"] == CLOUD_ENVIRONMENT and head == assignment["revision"]:
+        return False  # remote_cloud.pushed refuses it; a linked review may end where it started
     started, delivered = started_at(row), started_at(row, "delivered")
     if not (delivered and started <= delivered <= started_at(assignment, "expires")):
         return False
@@ -449,19 +453,69 @@ def _remote_delivery_recorded(attempt: str, row: dict[str, Any]) -> bool:
     return _linked_identity_recorded(row)
 
 
+def _filled(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _checkout_shape(value: Any) -> bool:
+    """A checkout as attempt-start and attempt-check record it, judged without reading it."""
+    if not isinstance(value, dict) or set(value) != set(CHECKOUT_FIELDS):
+        return False
+    return all(map(_filled, value.values())) and bool(remote_attempt.OBJECT_ID.fullmatch(value["revision"]))
+
+
+def _observation_recorded(row: dict[str, Any]) -> bool:
+    """attempt-check keeps the expected checkout; an isolated worker's tree is its own, never the starting one."""
+    expected, observed = row.get("expected"), row.get("observed")
+    if not (_checkout_shape(expected) and _checkout_shape(observed)):
+        return False
+    if any(observed[key] != expected[key] for key in ("repo", "revision", "scope")):
+        return False
+    return (observed["tree"] != expected["tree"]) == bool(row.get("isolated"))
+
+
+def _aware(row: dict[str, Any], field: str) -> datetime | None:
+    """A stamp with its zone, as the writers record it, or None."""
+    try:
+        stamp = datetime.fromisoformat(row.get(field))
+    except (TypeError, ValueError):
+        return None
+    return stamp if stamp.tzinfo else None
+
+
+def _local_delivery_recorded(row: dict[str, Any]) -> bool:
+    started, delivered = _aware(row, "started"), _aware(row, "delivered")
+    if not (_observation_recorded(row) and _filled(row.get("report")) and started and delivered):
+        return False
+    if delivered < started:
+        return False
+    if row.get("closed") is None:
+        return True
+    closed = _aware(row, "closed")
+    # An expired attempt still takes its report, after the time it was closed.
+    return bool(closed) and (row.get("outcome") == "expired" or delivered <= closed)
+
+
 def _delivery_recorded(attempt: str, row: dict[str, Any]) -> bool:
     if "remote" in row:
         return _remote_delivery_recorded(attempt, row)
-    return bool(row.get("observed") and row.get("report") and started_at(row, "delivered"))
+    return _local_delivery_recorded(row)
 
 
 def _accepted(row: dict[str, Any], delivered: bool) -> bool:
-    if row.get("outcome") != "accepted" or not started_at(row, "closed"):
+    if row.get("outcome") != "accepted":
         return False
     if "remote" in row:
-        return delivered
+        return delivered and bool(started_at(row, "closed"))
+    started, closed = _aware(row, "started"), _aware(row, "closed")
+    if not (started and closed and started <= closed):
+        return False
+    if any(row.get(field) is not None for field in DELIVERY_FIELDS):
+        return delivered  # broken delivery evidence earns nothing
+    if row.get("observed") is not None:
+        return _observation_recorded(row)
     # attempt-close accepts a local landing whose worktree is gone without a checked-in checkout.
-    return bool(row.get("observed")) or row.get("stage") == "land"
+    return row.get("stage") == "land" and _checkout_shape(row.get("expected"))
 
 
 def placement_report(

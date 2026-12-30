@@ -1,5 +1,6 @@
 """`worker-hosts --placements N`: where the latest recorded attempts actually ran."""
 import json
+import subprocess
 from argparse import Namespace
 from pathlib import Path
 
@@ -7,7 +8,8 @@ import pytest
 from test_worker_fleet import run_cli, write_config
 
 from flowstate_core import remote_attempt_ledger, remote_cloud
-from flowstate_core.attempt_receipts import now
+from flowstate_core.attempt_delivery import deliver
+from flowstate_core.attempt_receipts import check_checkout, now, snapshot as observe
 from flowstate_core.worker_fleet import placement_report
 
 ZERO = {"assigned": 0, "delivered": 0, "accepted": 0}
@@ -15,6 +17,8 @@ ZERO = {"assigned": 0, "delivered": 0, "accepted": 0}
 
 HEAD = "a" * 40
 SECRETS = ("env-", "private", "claude/", "cloud-accepted", HEAD)
+# What attempt-start records as expected, and attempt-check as observed.
+CHECKOUT = dict(repo="/private/repo", tree="/private/tree", revision="c" * 40, scope="/private/scope")
 
 
 def stamp(minute: int) -> str:
@@ -24,11 +28,11 @@ def stamp(minute: int) -> str:
 def attempt(minute: int, *, host=None, delivered=False, outcome="open", **extra):
     """One synthetic local ledger row in the shape the attempt writers record."""
     row = {"task": "private-task", "stage": "build", "kind": "build", "observed": None,
-           "outcome": outcome, "started": stamp(minute), "expected": {"tree": "/private/tree"}}
+           "outcome": outcome, "started": stamp(minute), "expected": dict(CHECKOUT), "isolated": False}
     if host:
         row.update(host=host, routing_verification={"host": host})
     if delivered:
-        row.update(observed={"tree": "/private/tree"}, report="private report", delivered=stamp(minute))
+        row.update(observed=dict(CHECKOUT), report="private report", delivered=stamp(minute), delivered_thread="")
     if outcome != "open":
         row["closed"] = stamp(minute)
     return row | extra
@@ -158,22 +162,41 @@ BROKEN_CLOUD = {
     "created-text": ("remote.cloud.created", "soon"),
     "created-late": ("remote.cloud.created", "2026-01-01T11:00:00Z"),
     "cloud-thread": ("observed.thread", "mcp:launch:private"),
+    "head-is-start": ("remote.head", "c" * 40),
+    "head-is-start-upper": ("remote.head", "C" * 40),
 }
 BROKEN = [pytest.param(env, *change, id=f"{env}-{name}")
           for env, own in (("env-mac", BROKEN_LINKED), ("cloud", BROKEN_CLOUD))
           for name, change in (BROKEN_PROOF | own).items()]
 
 
+DROP = object()
+
+
+def change(row: dict, changes: dict) -> dict:
+    """Set, or with DROP remove, each dotted path."""
+    for path, value in changes.items():
+        *parents, key = path.split(".")
+        target = row
+        for parent in parents:
+            target = target[parent]
+        if value is DROP:
+            del target[key]
+        else:
+            target[key] = value
+    return row
+
+
+def tallies(result: dict) -> list:
+    return [tuple(row[key] for key in ZERO) for row in result["placements"]]
+
+
 @pytest.mark.parametrize("env, path, value", BROKEN)
 def test_contradictory_remote_proof_is_not_a_delivery(home: Path, env: str, path: str, value):
     row = remote_row("one", 1, env, cloud_run=env == "cloud", delivered=True, outcome="accepted")
-    *parents, key = path.split(".")
-    target = row
-    for parent in parents:
-        target = target[parent]
-    target[key] = value
+    change(row, {path: value})
     write_ledger(home, {"one": row})
-    assert [(r["assigned"], r["delivered"], r["accepted"]) for r in report(home, 1)["placements"]] == [(1, 0, 0)]
+    assert tallies(report(home, 1)) == [(1, 0, 0)]
 
 
 BAD_REMOTE = [None, {}, "private", [], {"assignment": {}}, {"assignment": "private"},
@@ -324,3 +347,120 @@ def test_help_states_the_limits(home: Path):
     text = " ".join(run_cli(home, "worker-hosts", "--help").stdout.split())
     for phrase in ("--placements N", "1 to 500", "archived attempts are not read", "unlabelled", "alias"):
         assert phrase in text
+
+
+def test_a_linked_review_delivered_at_its_starting_commit_still_counts():
+    row = remote_row("one", 1, "env-mac", delivered=True, outcome="accepted")
+    row["remote"]["head"] = row["remote"]["assignment"]["revision"]
+    assert tallies(placement_report({"one": row}, [], 1)) == [(1, 1, 1)]
+
+
+BAD_VALUES = {"missing": DROP, "blank": "  ", "type": 7, "other": "/private/other"}
+BROKEN_LOCAL = {f"{field}-{name}": {f"observed.{field}": value}
+                for field in CHECKOUT for name, value in BAD_VALUES.items()} | {
+    "observed-none": {"observed": None},
+    "observed-empty": {"observed": {}},
+    "observed-text": {"observed": "private"},
+    "observed-extra": {"observed.environment": "private"},
+    "revision-form": {"observed.revision": "private", "expected.revision": "private"},
+    "expected-none": {"expected": None},
+    "expected-blank-scope": {"expected.scope": "", "observed.scope": ""},
+    "report-none": {"report": DROP},
+    "report-empty": {"report": ""},
+    "report-blank": {"report": " \n\t"},
+    "report-type": {"report": ["private"]},
+    "delivered-missing": {"delivered": DROP},
+    "delivered-text": {"delivered": "yes"},
+    "delivered-type": {"delivered": 7},
+    "delivered-naive": {"delivered": "2026-01-01T10:01:00"},
+    "delivered-impossible": {"delivered": "2026-02-30T10:00:00Z"},
+    "delivered-early": {"delivered": "2025-12-31T10:00:00Z"},
+    "started-naive": {"started": "2026-01-01T10:01:00"},
+    "closed-missing-zone": {"closed": "2026-01-01T10:01:00"},
+    "closed-text": {"closed": "private"},
+    "closed-first": {"closed": "2026-01-01T10:00:00Z"},
+    "report-and-time": {"report": "", "delivered": "private"},
+    "only-thread": {"report": DROP, "delivered": DROP},
+    "report-and-observation": {"report": 7, "observed": None},
+    "isolated-at-base": {"isolated": True},
+    "isolated-no-tree": {"isolated": True, "observed.tree": ""},
+}
+
+
+@pytest.mark.parametrize("changes", BROKEN_LOCAL.values(), ids=BROKEN_LOCAL.keys())
+@pytest.mark.parametrize("stage", ["build", "land"])
+def test_broken_local_delivery_earns_no_delivered_or_accepted_credit(stage: str, changes: dict):
+    row = change(attempt(1, delivered=True, outcome="accepted", stage=stage), changes)
+    assert tallies(placement_report({"one": row}, [], 1)) == [(1, 0, 0)]
+
+
+LATE = "2026-01-02T10:00:00Z"
+NO_DELIVERY = {"report": DROP, "delivered": DROP, "delivered_thread": DROP}
+VALID_LOCAL = {
+    "shared-same-second": ({}, (1, 1, 1)),
+    "isolated": ({"isolated": True, "observed.tree": "/private/worker"}, (1, 1, 1)),
+    "open": ({"outcome": "open", "closed": DROP}, (1, 1, 0)),
+    "rejected": ({"outcome": "rejected"}, (1, 1, 0)),
+    "after-expiry": ({"outcome": "expired", "delivered": LATE}, (1, 1, 0)),
+    "accepted-after-expiry": ({"delivered": LATE, "closed": LATE, "expired_at": stamp(1)}, (1, 1, 1)),
+    "checked-only": (NO_DELIVERY, (1, 0, 1)),
+    "isolated-checked-only": (NO_DELIVERY | {"isolated": True, "observed.tree": "/private/worker"}, (1, 0, 1)),
+    "land-without-checkout": (NO_DELIVERY | {"stage": "land", "observed": None}, (1, 0, 1)),
+}
+
+
+@pytest.mark.parametrize("changes, expected", VALID_LOCAL.values(), ids=VALID_LOCAL.keys())
+def test_supported_local_evidence_keeps_its_credit(changes: dict, expected: tuple):
+    row = change(attempt(1, delivered=True, outcome="accepted"), changes)
+    assert tallies(placement_report({"one": row}, [], 1)) == [expected]
+
+
+LAND = NO_DELIVERY | {"stage": "land", "observed": None}
+NO_FALLBACK = {
+    "build": {"stage": "build"},
+    "empty-observation": {"observed": {}},
+    "other-observation": {"observed": CHECKOUT | {"revision": "e" * 40}},
+    "no-expected": {"expected": DROP},
+    "bad-revision": {"expected.revision": "private"},
+    "blank-repo": {"expected.repo": ""},
+    "open": {"outcome": "open"},
+    "no-close-time": {"closed": DROP},
+    "naive-close": {"closed": "2026-01-01T10:01:00"},
+    "closed-before-start": {"closed": "2026-01-01T10:00:00Z"},
+}
+
+
+@pytest.mark.parametrize("changes", NO_FALLBACK.values(), ids=NO_FALLBACK.keys())
+def test_no_land_acceptance_when_the_row_contradicts_it(changes: dict):
+    row = change(change(attempt(1, delivered=True, outcome="accepted"), LAND), changes)
+    assert tallies(placement_report({"one": row}, [], 1)) == [(1, 0, 0)]
+
+
+def git(folder: Path, *args: str) -> None:
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
+    subprocess.run(["git", "-C", str(folder), *identity, *args], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
+def test_a_record_written_by_check_and_deliver_counts_as_delivered(tmp_path: Path, monkeypatch, isolated: bool):
+    base, tree = tmp_path / "base", tmp_path / ("worker" if isolated else "base")
+    subprocess.run(["git", "init", "-q", str(base)], check=True)
+    git(base, "commit", "-q", "--allow-empty", "-m", "start")
+    if isolated:
+        git(base, "worktree", "add", "-q", "--detach", str(tree))
+    monkeypatch.chdir(tree)  # an isolated check-in runs inside its assigned worktree
+    row = attempt(1, expected=observe(str(base), "scope"), isolated=isolated, started=now())
+    row["observed"] = check_checkout(row, Namespace(checkout=str(tree), scope="scope", assigned_checkout=str(tree)))
+    deliver({"one": row}, "one", "done", str(tree), "")
+    delivered_once(row)
+
+
+@pytest.mark.parametrize("flag", [(), ("--json",)], ids=["text", "json"])
+def test_local_evidence_is_counted_and_never_shown(home: Path, flag: tuple):
+    write_ledger(home, {"private-good": attempt(1, delivered=True, outcome="accepted"),
+                        "private-bad": attempt(2, delivered=True, outcome="accepted", report=["private"])})
+    done = run_cli(home, "worker-hosts", "--placements", "5", *flag)
+    shown = json.dumps({"kind": "unlabelled", "label": "unlabelled", "assigned": 2, "delivered": 1,
+                        "accepted": 1}) if flag else "unlabelled assigned=2 delivered=1 accepted=1"
+    assert done.returncode == 0 and shown in done.stdout
+    assert not [secret for secret in SECRETS if secret in done.stdout + done.stderr]
