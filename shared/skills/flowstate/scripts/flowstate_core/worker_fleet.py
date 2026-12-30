@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import remote_attempt
 from .attempt_receipts import started_at
 from .conductor_registry import Fail
 from .constants import DEFAULT_WORKER_ENVIRONMENT_CAP, MAX_HOST_CPU_PERCENT, SLOT_HOLD_HOURS
@@ -24,11 +25,15 @@ MAX_PLACEMENTS = 500  # Bounds the --placements window.
 CLOUD_ENVIRONMENT = "cloud"  # remote_cloud.CLOUD; that module imports this one
 UNLABELLED = "unlabelled"
 PLACEMENT_COUNTS = ("assigned", "delivered", "accepted")
+ALIAS_SYSTEMS = ("darwin", "linux", "windows")  # the only config text an alias may repeat
+PLACEMENTS_UNREADABLE = ("cannot report placements: check worker_environments in the user config "
+                         "and that the ledger is readable")
 PLACEMENTS_HELP = (
     f"instead of live health, count where the newest N attempts (1 to {MAX_PLACEMENTS}, by recorded start) were "
     "placed, from the live ledger; archived attempts are not read. assigned: recorded, not proof of a start. "
     "delivered: a recorded delivery. accepted: closed as accepted with a verified checkout, so a local one need "
-    "not be delivered. unlabelled: no recorded or configured host. Takes only --json")
+    "not be delivered. unlabelled: no valid recorded or configured host. A host is shown by an alias, never by its "
+    "ID or label: local, darwin, linux, windows or host, then its position in the config. Takes only --json")
 
 
 def _read_json_arg(path_str: str | None) -> Any:
@@ -354,35 +359,106 @@ def _evaluated_from_args(args, load) -> list[dict[str, Any]]:
     )
 
 
-def _placement(row: dict[str, Any], labels: dict[str, str]) -> tuple[str, str]:
-    """(kind, label) from the remote assignment, else the verified dispatch host. No evidence is not local."""
-    if row.get("remote"):
-        host = row["remote"]["assignment"]["environment"]
-    else:
-        host = (row.get(ROUTE_FIELD) or {}).get("host")
-    if host == CLOUD_ENVIRONMENT:
-        return "cloud", CLOUD_ENVIRONMENT
-    return ("host", labels[host]) if host in labels else (UNLABELLED, UNLABELLED)
+def _host_alias(entry: dict[str, Any]) -> str:
+    """A stable name from trusted values only: configured IDs and labels may hold anything."""
+    system = entry["os"] if entry["os"] in ALIAS_SYSTEMS else "host"
+    return f"{'local' if entry['local'] else system}-{entry['order'] + 1}"
 
 
-def _delivery_recorded(row: dict[str, Any]) -> bool:
-    """What attempt-deliver, attempt-remote-import or cloud-record write; a created cloud run is not enough."""
-    observed = row.get("observed")
-    if not (observed and row.get("report") and started_at(row, "delivered")):
-        return False
+def _remote_assignment(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The assignment as attempt-remote-assign writes it, or None."""
     remote = row.get("remote")
-    if not remote:
-        return True
-    environment = remote["assignment"]["environment"]
-    if environment == CLOUD_ENVIRONMENT and not remote.get(CLOUD_ENVIRONMENT):
+    assignment = remote.get("assignment") if isinstance(remote, dict) else None
+    if not isinstance(assignment, dict) or set(assignment) != set(remote_attempt.ASSIGNMENT_FIELDS):
+        return None
+    if type(assignment["version"]) is not int or assignment["version"] != remote_attempt.VERSION:
+        return None
+    try:
+        remote_attempt.check_types(assignment, "assignment")
+    except Fail:
+        return None
+    return assignment if started_at(assignment, "expires") else None
+
+
+def _placement(row: dict[str, Any], aliases: dict[str, str]) -> tuple[str, str]:
+    """(kind, alias) from the remote assignment, else the verified dispatch host. No evidence is not local,
+    and a row with any remote evidence never falls back to the dispatch host."""
+    if "remote" in row:
+        host = (_remote_assignment(row) or {}).get("environment")
+        if host == CLOUD_ENVIRONMENT:
+            return "cloud", CLOUD_ENVIRONMENT
+    else:
+        route = row.get(ROUTE_FIELD)
+        host = route.get("host") if isinstance(route, dict) else None
+    if isinstance(host, str) and host in aliases:
+        return "host", aliases[host]
+    return UNLABELLED, UNLABELLED
+
+
+def _cloud_marker_recorded(attempt: str, row: dict[str, Any]) -> bool:
+    """cloud-create names the run's branch; cloud-record has no thread and no checkout."""
+    marker, observed = row["remote"].get(CLOUD_ENVIRONMENT), row["observed"]
+    if not isinstance(marker, dict) or marker.get("branch") != f"claude/{attempt}":  # remote_cloud.branch_of
         return False
-    return bool(remote.get("head")) and observed.get("environment") == environment
+    created = started_at(marker, "created")
+    if not created or not started_at(row) <= created <= started_at(row, "delivered"):
+        return False
+    return observed.get("tree") == "" and observed.get("thread") == ""
+
+
+def _linked_identity_recorded(row: dict[str, Any]) -> bool:
+    """attempt-remote-import records the worker's thread and checkout, and for some threads needs a requester."""
+    tree, thread = row["observed"].get("tree"), row["observed"].get("thread")
+    if CLOUD_ENVIRONMENT in row["remote"] or not (isinstance(tree, str) and tree and isinstance(thread, str)):
+        return False
+    if not remote_attempt.worker_thread_shape(thread):
+        return False
+    return not remote_attempt.needs_delegator(thread) or bool(row["remote"].get("requester"))
+
+
+def _report_accepted(report: Any) -> bool:
+    if not isinstance(report, str):
+        return False
+    try:
+        remote_attempt.check_report(report)
+    except Fail:
+        return False
+    return True
+
+
+def _remote_delivery_recorded(attempt: str, row: dict[str, Any]) -> bool:
+    """The proof attempt-remote-import or cloud-record leaves; a created cloud run is not enough."""
+    assignment, observed = _remote_assignment(row), row.get("observed")
+    if not assignment or assignment["attempt"] != attempt or not isinstance(observed, dict):
+        return False
+    if any(observed.get(key) != assignment[key] for key in ("scope", "revision", "environment")):
+        return False
+    head = row["remote"].get("head")
+    if not (isinstance(head, str) and remote_attempt.OBJECT_ID.fullmatch(head)):
+        return False
+    started, delivered = started_at(row), started_at(row, "delivered")
+    if not (delivered and started <= delivered <= started_at(assignment, "expires")):
+        return False
+    closed = started_at(row, "closed")  # both writers deliver to an open row only
+    if row.get("closed") is not None and not (closed and delivered <= closed):
+        return False
+    if not _report_accepted(row.get("report")) or row.get("delivered_thread") != observed.get("thread"):
+        return False
+    if assignment["environment"] == CLOUD_ENVIRONMENT:
+        return _cloud_marker_recorded(attempt, row)
+    return _linked_identity_recorded(row)
+
+
+def _delivery_recorded(attempt: str, row: dict[str, Any]) -> bool:
+    if "remote" in row:
+        return _remote_delivery_recorded(attempt, row)
+    return bool(row.get("observed") and row.get("report") and started_at(row, "delivered"))
 
 
 def _accepted(row: dict[str, Any], delivered: bool) -> bool:
     if row.get("outcome") != "accepted" or not started_at(row, "closed"):
         return False
-    if row.get("remote"):
+    if "remote" in row:
         return delivered
     # attempt-close accepts a local landing whose worktree is gone without a checked-in checkout.
     return bool(row.get("observed")) or row.get("stage") == "land"
@@ -391,18 +467,16 @@ def _accepted(row: dict[str, Any], delivered: bool) -> bool:
 def placement_report(
     attempts: dict[str, dict[str, Any]], fleet: list[dict[str, Any]], count: int,
 ) -> dict[str, Any]:
-    """Count the newest `count` attempts by placement. The result holds configured labels and numbers only."""
-    # A label that defaulted to the environment ID is replaced, so that no ID is printed.
-    labels = {entry["id"]: entry["label"] if entry["label"] != entry["id"] else f"unnamed-host-{entry['order'] + 1}"
-              for entry in fleet}
+    """Count the newest `count` attempts by placement. The result holds generated aliases and numbers only."""
+    aliases = {entry["id"]: _host_alias(entry) for entry in fleet}  # one per host, so hosts never merge
     dated = [(started_at(row), attempt, row) for attempt, row in attempts.items()]
     newest = sorted((item for item in dated if item[0]), key=lambda item: item[:2], reverse=True)[:count]
-    groups = {("host", label): dict.fromkeys(PLACEMENT_COUNTS, 0) for label in labels.values()}
+    groups = {("host", label): dict.fromkeys(PLACEMENT_COUNTS, 0) for label in aliases.values()}
     for key in (("cloud", CLOUD_ENVIRONMENT), (UNLABELLED, UNLABELLED)):
         groups[key] = dict.fromkeys(PLACEMENT_COUNTS, 0)
-    for _, _, row in newest:
-        group = groups[_placement(row, labels)]
-        delivered = _delivery_recorded(row)
+    for _, attempt, row in newest:
+        group = groups[_placement(row, aliases)]
+        delivered = _delivery_recorded(attempt, row)
         group["assigned"] += 1
         group["delivered"] += delivered
         group["accepted"] += _accepted(row, delivered)
@@ -424,8 +498,11 @@ def _placement_count(text: str) -> int:
 def _cmd_placements(args, load) -> int:
     if any(getattr(args, name) for name in ("links_json", "reads_json", "active_json", "os", "arch", "role", "tag")):
         raise Fail("--placements takes only --json", 2)
-    fleet = configured_fleet(read_user_config(Path.home()))
-    report = placement_report(load().get("attempts") or {}, fleet, args.placements)
+    try:
+        fleet = configured_fleet(read_user_config(Path.home()))
+        report = placement_report(load().get("attempts") or {}, fleet, args.placements)
+    except Exception:  # any detail may repeat a configured ID, label or path
+        raise Fail(PLACEMENTS_UNREADABLE, 2) from None
     if args.json:
         print(json.dumps(report, ensure_ascii=False))
         return 0
