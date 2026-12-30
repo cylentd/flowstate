@@ -1,6 +1,7 @@
 """The pool of worker machines: configuration, live health, held slots, and least-loaded selection."""
 from __future__ import annotations
 
+import argparse
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ from typing import Any
 from .attempt_receipts import started_at
 from .conductor_registry import Fail
 from .constants import DEFAULT_WORKER_ENVIRONMENT_CAP, MAX_HOST_CPU_PERCENT, SLOT_HOLD_HOURS
+from .route_verification import FIELD as ROUTE_FIELD
 from .store import read_user_config
 
 ACTIVE_THREAD_STATES = frozenset({"preparing", "queued", "starting", "running", "waiting", "working"})
@@ -18,6 +20,15 @@ HEALTHY_PRESSURE = "none"
 # Fractions of a limit closer than this are a tie. Chosen to sit far above float rounding (about 1e-16 near 1.0,
 # as in a reading of 25.000000000000004% for 25%) and far below any real load difference (0.001% of a limit is 1e-5).
 LOAD_TIE_TOLERANCE = 1e-9
+MAX_PLACEMENTS = 500  # Bounds the --placements window.
+CLOUD_ENVIRONMENT = "cloud"  # remote_cloud.CLOUD; that module imports this one
+UNLABELLED = "unlabelled"
+PLACEMENT_COUNTS = ("assigned", "delivered", "accepted")
+PLACEMENTS_HELP = (
+    f"instead of live health, count where the newest N attempts (1 to {MAX_PLACEMENTS}, by recorded start) were "
+    "placed, from the live ledger; archived attempts are not read. assigned: recorded, not proof of a start. "
+    "delivered: a recorded delivery. accepted: closed as accepted with a verified checkout, so a local one need "
+    "not be delivered. unlabelled: no recorded or configured host. Takes only --json")
 
 
 def _read_json_arg(path_str: str | None) -> Any:
@@ -343,7 +354,92 @@ def _evaluated_from_args(args, load) -> list[dict[str, Any]]:
     )
 
 
+def _placement(row: dict[str, Any], labels: dict[str, str]) -> tuple[str, str]:
+    """(kind, label) from the remote assignment, else the verified dispatch host. No evidence is not local."""
+    if row.get("remote"):
+        host = row["remote"]["assignment"]["environment"]
+    else:
+        host = (row.get(ROUTE_FIELD) or {}).get("host")
+    if host == CLOUD_ENVIRONMENT:
+        return "cloud", CLOUD_ENVIRONMENT
+    return ("host", labels[host]) if host in labels else (UNLABELLED, UNLABELLED)
+
+
+def _delivery_recorded(row: dict[str, Any]) -> bool:
+    """What attempt-deliver, attempt-remote-import or cloud-record write; a created cloud run is not enough."""
+    observed = row.get("observed")
+    if not (observed and row.get("report") and started_at(row, "delivered")):
+        return False
+    remote = row.get("remote")
+    if not remote:
+        return True
+    environment = remote["assignment"]["environment"]
+    if environment == CLOUD_ENVIRONMENT and not remote.get(CLOUD_ENVIRONMENT):
+        return False
+    return bool(remote.get("head")) and observed.get("environment") == environment
+
+
+def _accepted(row: dict[str, Any], delivered: bool) -> bool:
+    if row.get("outcome") != "accepted" or not started_at(row, "closed"):
+        return False
+    if row.get("remote"):
+        return delivered
+    # attempt-close accepts a local landing whose worktree is gone without a checked-in checkout.
+    return bool(row.get("observed")) or row.get("stage") == "land"
+
+
+def placement_report(
+    attempts: dict[str, dict[str, Any]], fleet: list[dict[str, Any]], count: int,
+) -> dict[str, Any]:
+    """Count the newest `count` attempts by placement. The result holds configured labels and numbers only."""
+    # A label that defaulted to the environment ID is replaced, so that no ID is printed.
+    labels = {entry["id"]: entry["label"] if entry["label"] != entry["id"] else f"unnamed-host-{entry['order'] + 1}"
+              for entry in fleet}
+    dated = [(started_at(row), attempt, row) for attempt, row in attempts.items()]
+    newest = sorted((item for item in dated if item[0]), key=lambda item: item[:2], reverse=True)[:count]
+    groups = {("host", label): dict.fromkeys(PLACEMENT_COUNTS, 0) for label in labels.values()}
+    for key in (("cloud", CLOUD_ENVIRONMENT), (UNLABELLED, UNLABELLED)):
+        groups[key] = dict.fromkeys(PLACEMENT_COUNTS, 0)
+    for _, _, row in newest:
+        group = groups[_placement(row, labels)]
+        delivered = _delivery_recorded(row)
+        group["assigned"] += 1
+        group["delivered"] += delivered
+        group["accepted"] += _accepted(row, delivered)
+    return {
+        "requested": count,
+        "sample": len(newest),
+        "undated": sum(not item[0] for item in dated),
+        "placements": [dict(kind=kind, label=label, **totals)
+                       for (kind, label), totals in groups.items() if totals["assigned"]],
+    }
+
+
+def _placement_count(text: str) -> int:
+    if not (text.isdecimal() and 1 <= int(text) <= MAX_PLACEMENTS):
+        raise argparse.ArgumentTypeError(f"must be a whole number from 1 to {MAX_PLACEMENTS}")
+    return int(text)
+
+
+def _cmd_placements(args, load) -> int:
+    if any(getattr(args, name) for name in ("links_json", "reads_json", "active_json", "os", "arch", "role", "tag")):
+        raise Fail("--placements takes only --json", 2)
+    fleet = configured_fleet(read_user_config(Path.home()))
+    report = placement_report(load().get("attempts") or {}, fleet, args.placements)
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False))
+        return 0
+    print(f"placements: {report['sample']} of {report['requested']} requested, "
+          f"{report['undated']} skipped without a recorded start")
+    for row in report["placements"]:
+        name = f"host {row['label']}" if row["kind"] == "host" else row["label"]
+        print(name, *(f"{key}={row[key]}" for key in PLACEMENT_COUNTS))
+    return 0
+
+
 def _cmd_worker_hosts(args, load) -> int:
+    if args.placements is not None:
+        return _cmd_placements(args, load)
     rows = _evaluated_from_args(args, load)
     if args.json:
         print(json.dumps(rows, ensure_ascii=False))
@@ -386,6 +482,7 @@ def _add_filter_args(parser) -> None:
 def register(sub, load) -> None:
     hosts = sub.add_parser("worker-hosts", help="list the worker machines with their held slots and health")
     _add_filter_args(hosts)
+    hosts.add_argument("--placements", type=_placement_count, metavar="N", help=PLACEMENTS_HELP)
     hosts.set_defaults(func=lambda args: _cmd_worker_hosts(args, load))
 
     pick = sub.add_parser("select-worker-host", help="pick the least-loaded worker machine with room: "
