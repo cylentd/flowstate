@@ -398,6 +398,28 @@ def test_a_granted_claim_is_recorded_and_released(lg_home):
     assert list((lg_home / "claims").glob("*.claim")) == []
 
 
+def test_a_release_while_a_waiter_reads_the_claim_file_still_frees_it(lg_home):
+    # Windows refuses to delete a file another process has open; waiters poll the claims every 2 s.
+    # A swallowed delete left the claim live while its pid ran, so its own next claim waited forever.
+    c = admit.claim("study", **env(Fake()))
+    with open(ledger.path("claim", c.id), encoding="utf-8"):
+        c.release()
+    assert ledger.claims() == []
+    assert admit.claim("study", wait=False, **env(Fake())) is not None
+
+
+def test_reap_deletes_a_released_claim_file_and_its_marker_once_nothing_reads_them(lg_home):
+    c = admit.claim("study", **env(Fake()))
+    def left():
+        return sorted(p.suffix for p in lg_home.rglob("*") if p.is_file() and p.suffix in (".claim", ".released"))
+    with open(ledger.path("claim", c.id), encoding="utf-8"):
+        c.release()
+        ledger.reap(c.rec["since"])    # the claim's own clock: not old enough for the 12 h age reap
+        while_held = left()
+    ledger.reap(c.rec["since"])
+    assert (while_held, left()) == ([".claim", ".released"], [])
+
+
 def test_a_claim_is_a_context_manager(lg_home):
     with admit.claim("browser", **env(Fake())) as c:
         assert c.id and len(ledger.claims()) == 1
