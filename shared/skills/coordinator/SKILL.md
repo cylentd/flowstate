@@ -71,6 +71,7 @@ The brief is the Lead's whole context for the slice, so it stands alone:
 - **Your slice:** the Epic or Epics in this Lead's paths and what each must prove. The Lead writes the Epic check and Story ACs in the `TODO.md` design block before dispatch.
 - **Vision lines:** the 1 to 3 lines from its vision that bear on it.
 - **Order:** the `--pair` item it lands after, or "independent".
+- **Testing:** link the Lead's [test cadence](../lead/reference/test-cadence.md), which applies the testing [strategy](../testing/framework/strategy.md). Name the impact and dependents, the specific risk, the cheapest scoped proof and what widens it. The Lead's report separates actual evidence from gaps.
 - **Out of scope:** the other keys' slices, one line each, so it does not duplicate them.
 - **Report:** `fs set <id>` on every state change, with a note for operational blocks. Use `fs ask <id>` for Owner decisions and mandatory approvals. The Orchestrator reads the ledger, so no reply message is needed.
 
