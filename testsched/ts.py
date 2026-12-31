@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from testsched import batch, build, cache, coalesce, queue, repoconf, runner  # noqa: E402
+from testsched import approval, batch, build, cache, coalesce, queue, repoconf, runner  # noqa: E402
 
 _SKIP_DIRS = {"node_modules", "__pycache__"}
 
@@ -236,11 +236,11 @@ def _say_result(res, as_json):
         print(f"requeue {name}")
 
 
-def _timed_batch(repo, branches, a, yes, lg):
+def _timed_batch(repo, branches, a, yes, lg, approved):
     """Give a direct invocation the same timing owner as the repository's land script."""
     worktree = Path(branches[-1][1])
     if a.dry_run or os.environ.get("AGENT_LAND_RUN") or not batch.LAND_TIMER.is_file():
-        return batch.land(repo, branches, full=a.full, dry_run=a.dry_run, yes=yes, lg=lg)
+        return batch.land(repo, branches, full=a.full, dry_run=a.dry_run, yes=yes, lg=lg, approved=approved)
 
     sys.path.insert(0, str(batch.LAND_TIMER.parent))
     try:
@@ -252,7 +252,7 @@ def _timed_batch(repo, branches, a, yes, lg):
     with land_run.recording(worktree) as path:
         try:
             land_run.mark(path, "testsched")
-            result = batch.land(repo, branches, full=a.full, yes=yes, lg=lg)
+            result = batch.land(repo, branches, full=a.full, yes=yes, lg=lg, approved=approved)
             if result["landed"]:
                 outcome = land_run.OK
             return result
@@ -263,22 +263,37 @@ def _timed_batch(repo, branches, a, yes, lg):
             land_run.finish(path, outcome)
 
 
-def _land_all(a, branches, yes, lg):
+def _land_all(a, branches, yes, lg, approved=None):
     repo = a.repo or _main_checkout()
     if a.dry_run:
         print(f"land: would land {', '.join(b for b, _ in branches)} from {repo}")
-    res = _timed_batch(repo, branches, a, yes, lg)
+    res = _timed_batch(repo, branches, a, yes, lg, approved)
     _say_result(res, a.json)
     return res.get("exit", 0)
 
 
+def _refuse_pin(reason):
+    print(f"land: {reason}", file=sys.stderr)
+    return 2
+
+
 def _land(a, lg):
+    try:
+        approved = approval.take_env()
+    except ValueError as exc:
+        return _refuse_pin(exc)
     wt = a.worktree or _toplevel()
     name = a.branch or _git("rev-parse", "--abbrev-ref", "HEAD", cwd=wt)
-    return _land_all(a, [(name, wt)], bool(a.yes), lg)
+    try:
+        approval.require_single(approved, [name], "main")
+    except ValueError as exc:
+        return _refuse_pin(exc)
+    return _land_all(a, [(name, wt)], bool(a.yes), lg, approved)
 
 
 def _batch_land(a, lg):
+    if approval.HEAD_ENV in os.environ or approval.BASE_ENV in os.environ:
+        return _refuse_pin("batch-land does not support an approved pair; use land")
     pairs = [x.partition(":") for x in a.branch]
     if any(not name or not sep or not wt for name, sep, wt in pairs):
         _parser().error("--branch takes NAME:WORKTREE")

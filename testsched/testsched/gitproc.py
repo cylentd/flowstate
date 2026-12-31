@@ -53,7 +53,7 @@ def status_lines(worktree):
     return lines
 
 
-def git_land(worktree, *, checked_head=None, checked_base=None):
+def git_land(worktree, *, checked_head=None, checked_base=None, verified_branch=None, require_update=False):
     """`git land` in `worktree`; its exit code (scripts/git-land.sh: 0, 1, 2, 3, 4 or 5, where 5 is the
     stale-base refusal from scripts/stale_base.py). The marker tells the
     global pre-push hook this land ran its tests: `ts.py land` and the queue reach here without a land.ps1."""
@@ -62,6 +62,10 @@ def git_land(worktree, *, checked_head=None, checked_base=None):
         args.extend(["--checked-head", checked_head])
     if checked_base:
         args.extend(["--checked-base", checked_base])
+    if verified_branch:
+        args.extend(["--verified-branch", verified_branch])
+    if require_update:
+        args.append("--require-update")
     code, out = git_raw(worktree, "land", *args, LAND_VIA="ts.py")
     for line in out.strip().splitlines():
         say(f"  {line}")

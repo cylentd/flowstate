@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from loadgate import procs, state
-from testsched import eject_report, landtime, postland, queue, repoconf, runcost, runner, stack
+from testsched import approval, eject_report, landtime, postland, queue, repoconf, runcost, runner, stack
 from testsched.batchstate import batches_dir, read_batch, reap  # noqa: F401  (read_batch: batch's public API)
 from testsched.gitproc import (git_land, git_raw, run, say, status_lines, testing_scripts,
                              using_process_runner)
@@ -103,6 +103,7 @@ class Batch:
         self.landed, self.ejected, self.requeue, self.flaky = [], [], [], []
         self.quiet, self.ignored, self.error, self.main = {}, {}, None, None
         self.docs_only, self.timing = set(), landtime.Timing()
+        self.approved = None    # approval.Approved: publish that commit unchanged or nothing
         self.logs = state.home_path() / "tests" / "batches" / self.id
 
     def conf_of(self, wt):
@@ -317,10 +318,19 @@ def diff_skips_tests(bt, wt):
     return code == 0
 
 
+def approved_stack(bt, branch):
+    """The pinned branch where it already is: its review and checks, never a rebase."""
+    item = stack.Stacked(branch.name, branch.worktree, bt.approved.head)
+    failure = stack.verify([item], bt.approved.base)
+    passed = not failure and branch_check(bt, branch, bt.approved.base)
+    return stack.Result([item] if passed else [], [failure] if failure else [], bt.approved.base)
+
+
 def stack_and_test(bt, branches, main_sha):
     """Steps 3-5 on `branches`: the Stacked prefix that passed, and the main sha it sits on."""
     bt.save(stage=f"stack and check {len(branches)} branch(es)")
-    res = stack.stack(branches, base=main_sha, check=lambda branch, parent: branch_check(bt, branch, parent))
+    res = approved_stack(bt, branches[0]) if bt.approved else stack.stack(
+        branches, base=main_sha, check=lambda branch, parent: branch_check(bt, branch, parent))
     for e in res.ejected:
         bt.eject(e.branch, e.reason, e.paths, e.detail)
     stacked = res.stacked
@@ -411,6 +421,9 @@ def fold(bt, top, before):
     if not changed:
         say("build output unchanged: nothing to fold")
         return True
+    if bt.approved:
+        bt.error = f"the approved head cannot be amended; generated change(s) left in {top}: {', '.join(changed)}"
+        return False
     for args in (("add", "-A", "--", *changed), ("commit", "--quiet", "--amend", "--no-edit")):
         code, out = git_raw(top, *args)
         if code != 0:
@@ -519,16 +532,44 @@ def push_loop(bt, landable, base_sha):
     return []
 
 
+def push_pinned(bt, landable, base_sha):
+    """push_loop for an approved pair: no restack, retry, reset or requeue. The pair is rechecked after
+    every step, and `git land --verified-branch` checks it at the push."""
+    top = landable[-1]
+    branch = stack.Branch(top.branch, top.worktree)
+    steps = (lambda: build_fold(bt, landable),
+             lambda: bool(checked_chain(bt, landable, base_sha, top.sha)),
+             lambda: freeze_fold(bt, top.worktree))
+    why = approval.drift(bt.approved, branch, bt.base)
+    for step in steps:
+        if why:
+            break
+        passed = step()
+        why = approval.drift(bt.approved, branch, bt.base) or (
+            None if passed else bt.error or "a required step failed")
+    if not why:
+        bt.save(stage=f"git land from {top.branch}")
+        code = bt.land_fn(top.worktree, checked_head=top.sha, checked_base=base_sha, verified_branch=top.branch,
+                          require_update=True)
+        why = f"git land exit {code}: nothing landed" if code else None
+    if why:
+        if not any(entry["branch"] == top.branch for entry in bt.ejected):
+            bt.eject(top.branch, why)
+        return []
+    approval.tidy(bt.repo, branch, top.sha, bt.base)
+    return [{"branch": top.branch, "sha": top.sha, "worktree": top.worktree}]
+
+
 def queue_and_push(bt, landable, base_sha):
     try:
         ticket = queue.enter(bt.repo, f"batch {bt.id}", say=say)
     except TimeoutError as exc:
         bt.error = "queue timeout"
         say(str(exc))
-        bt.requeue.extend(s.branch for s in landable)
+        bt.requeue.extend(s.branch for s in landable if not bt.approved)
         return []
     try:
-        return push_loop(bt, landable, base_sha)
+        return (push_pinned if bt.approved else push_loop)(bt, landable, base_sha)
     finally:
         queue.leave(ticket)
 
@@ -544,6 +585,10 @@ def dry_plan(bt):
             "quiet" if bt.quiet[b.name] else "not quiet, --yes given") + "; "
             + (f"dirty_ok ignores {n} path(s))" if n else "nothing uncommitted)")))
         passing += [] if why else [b]
+    if bt.approved:
+        why = approval.drift(bt.approved, bt.branches[0], bt.base, fetch=False)
+        say("plan approved pair: " + (f"would refuse ({why})" if why else "match"))
+        passing = [] if why else passing
     top = (passing or bt.branches)[-1].worktree
     workers, fits = runner.preview_workers("land", lg=bt.lg)
     say("plan live gate: land " + ("fits" if fits["ok"] else "short on " + ", ".join(fits["waiting_on"]))
@@ -574,7 +619,7 @@ def plan_only(bt):
 # ---- the whole batch ----
 
 def land(repo, branches, full=False, dry_run=False, yes=False, ensure=None, git_land=git_land, conf=None,
-         base="main", lg=None, *, run_process=None):
+         base="main", lg=None, *, run_process=None, approved=None):
     """Land `branches` [(name, worktree), ...] in order as one batch (SPEC 12). Returns the result dict.
 
     `yes`: True, or the names allowed to change what readers see. `ensure(worktree)` builds the top
@@ -585,7 +630,9 @@ def land(repo, branches, full=False, dry_run=False, yes=False, ensure=None, git_
         raise ValueError(f"a batch lands at most {MAX_BRANCHES} branches, not {len(branches)}")
     if not branches:
         raise ValueError("nothing to land")
+    approval.require_single(approved, [name for name, _ in branches], base)
     bt = Batch(repo, conf, branches, full, yes, ensure, git_land, base, lg)
+    bt.approved = approved
     with using_process_runner(run_process):
         return _land(bt, dry_run)
 
@@ -606,10 +653,13 @@ def _land(bt, dry_run):
 
 def run_batch(bt):
     main_sha = stack.fetch(bt.repo, branch=bt.base)
-    ready = prepare(bt, bt.branches)
+    moved = bt.approved and approval.drift(bt.approved, bt.branches[0], bt.base)
+    if moved:
+        bt.eject(bt.branches[0].name, moved)
+    ready = [] if moved else prepare(bt, bt.branches)
     landable, base_sha = stack_and_test(bt, ready, main_sha) if ready else ([], main_sha)
     landed = queue_and_push(bt, landable, base_sha) if landable else []
-    bt.main = stack.fetch(bt.repo, branch=bt.base)
+    bt.main = approval.main_after(bt.approved, bt.repo, landed, bt.base)
     bt.landed = [{"branch": x["branch"], "sha": x["sha"]} for x in landed]
     if landed:
         for line in bt.timing.lines():
