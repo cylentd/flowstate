@@ -1,11 +1,12 @@
 # Domain pack: game
 
-Read with [proof.md](../proof.md) when the repo's `flowstate.json` lists `"game"` in `domains`. Source: a game studio's agent playbook (r/gamedev, read 2026-11-30), cut to the rules that change what a Story must prove.
+Read with [proof.md](../proof.md) when the repo's `flowstate.json` lists `"game"` in `domains`. Adapted from a game studio's agent playbook (r/gamedev, read 2026-11-30) and [playtest lessons from r/SoloDevelopment](https://www.reddit.com/r/SoloDevelopment/comments/1yvr7jb/) (read 2026-12-31).
 
 ## Day-one requirements
 
 Check these exist before the first feature Epic. A missing one is its own Story, ahead of features.
 
+- **Core feel.** Name in one sentence what makes the activity fun. In the prototype, prove the basic motion feels good before adding moves, scenery or content.
 - **First playable.** Include the player journey from `~/.agents/references/domains/game-brief.md` in the first Story. Run the [player entry checks](#player-entry-checks) before handing it over and again before each release or update.
 - **Seeded gameplay randomness.** All gameplay rolls go through seeded generators; rendering may use plain random. A new roll goes at the end of a sequence or gets its own generator, never in the middle.
 - **One step function.** Tests, tools and bots call the game's own step, never a copy of the loop.
@@ -17,16 +18,19 @@ Check these exist before the first feature Epic. A missing one is its own Story,
 
 Run every applicable check on both phone (touch) and desktop (mouse and keyboard) on the first playable and before deploying any release or update. Record the build, device and observed outcome for each check. Fix failures and repeat before publishing.
 
+- **Release package** Build it with the live site's public settings. Compare the package's mode with the live site's before testing.
+- **First 10 seconds** Test on phones with several screen shapes. On each one, check that a new player can tell what each control does, taps feel responsive and the screen stays uncluttered.
+- **Touch** Taps on empty areas do nothing. Special moves never fire on touch-down.
 - **First visit** Open with fresh storage and wait through loading. The title scene shows the game's signature detail and an obvious Quick Play action. Open help, inspect controls and dismiss it. Try customization and multiplayer setup if offered. Gameplay stays idle until an explicit Start or Join. No tap or key carries into play.
 - **Return** Change audio, graphics and accessibility settings, enable reduced motion and reload. Confirm the saved choices apply on the title screen and in play. With system reduced motion enabled on a fresh visit, no nonessential motion plays even on the first frame. Returning never starts a run.
 - **Invite** Where supported, open a room link, visit settings and simulate a connection failure. Retry must restore the intended room. Join only on confirmation. Decline or open an expired link and verify a clear exit to the menu without starting another match.
-- **Play** Choose Quick Play. Interrupt loading and retry after restoring access. Exactly one run starts. Pause and resume at the same state (in live matches, verify the stated online pause behavior). Finish, check results, replay with a fresh run, then return to the menu and verify play stops.
+- **Play** Choose Quick Play. Interrupt loading and retry after restoring access. Exactly one run starts. Pause and resume at the same state (in live matches, verify the stated online pause behavior). When the player fails, explain why in a few words. Finish, check results, replay with a fresh run, then return to the menu and verify play stops.
 
 ## Evidence rows (added to proof.md)
 
 | Change type | Evidence |
 |---|---|
-| **Gameplay** | The scenario played out by the step function, not faked by setting the end state. Count who did what. |
+| **Gameplay** | The scenario played out by the step function, not faked by setting the end state. Count who did what. Where reactions matter, include slow and casual timings. Reading the opponent must beat blind input. |
 | **Save format or saved field** | The all-formats load test passes, and a save-then-load test covers the new field. |
 | **Look change** | Built behind a switch, off by default. An options sheet of 2-3 variants: same camera, close and far, low angle, mid-animation. The user picks; the switch is removed once a look has shipped. |
 | **Frame cost** | Measured on the dedicated GPU in the game's own window, with paced frames and a fresh profile for first-time costs. Report "arriving" and "staying" separately. |
@@ -36,6 +40,7 @@ Run every applicable check on both phone (touch) and desktop (mouse and keyboard
 
 - "Before saying it works in the game, read the version the running build reports." Browsers and caches serve stale scripts.
 - "Change only that part." Name what must not change in the brief.
+- "When a moment falls flat, clarify its motion, effect, sound or response before adding content."
 - Balance and difficulty belong to the user. A hard section is design until a `VISION.md` line says otherwise; a worker reports it, never retunes it.
 
 ## Review traps
@@ -46,6 +51,8 @@ Run every applicable check on both phone (touch) and desktop (mouse and keyboard
 - A licence on an asset's site is a claim; read each file's own licence line. Permissive only for a shipped game.
 
 ## Play gates
+
+Give every playtest build to one first-time player with no instructions. Log pauses and wrong touches in the first minute, and fix these first.
 
 An Epic whose check is "the user plays it and says yes" is a play gate. Write its check as the exact session the user plays (what to press, how long, what question it answers), park it as an `ask` with the session in the question and no captures, and start no Story that depends on it until the answer is recorded. Add the gate item with `--gate play` and each dependent with `--after <gate id>`, so the ledger refuses to start them early.
 
