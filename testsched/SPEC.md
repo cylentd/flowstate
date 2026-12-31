@@ -205,6 +205,7 @@ worktree and detached checkout shares it. A repo is identified by its normalised
 |---|---|---|
 | `claims/<ticks>-<pid>.claim` | pid, create time, class, request, granted, label, since | pid gone, create time differs (pid reuse), or 12 h old |
 | `waiting/<ticks>-<pid>.wait` | class, request, since | pid gone |
+| `released/<ticks>-<pid>.released` | the id of a released claim whose file Windows would not delete while another process read it; that claim counts as gone (2026-12-30) | its claim file is deleted |
 | `.lock` | O_EXCL lock around read-reap-admit-write | 10 s old |
 | `capacity.json`, `config.json` | section 3 | rewritten / by hand |
 | `runs.jsonl` | one line per finished claim: class, budget in effect, wall, CPU s, peak RSS, peak VRAM delta, tests, timeouts. Written by `lg.py run` and, since 2026-10-07, by `ts.py run` and batch land for their pytest children (`testsched/runcost.py`; VRAM 0.0, timeouts null) | rotated at 10 MB |
