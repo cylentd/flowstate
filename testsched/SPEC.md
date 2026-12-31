@@ -313,6 +313,34 @@ A single land is a batch of one. Branches come in the conductor's order; max 4 (
 The checked commit contains every lower branch's commit in order. Step 9 cleans up the lower branch refs.
 The top commit carries the build and is the commit deployed. The conductor removes worktrees.
 
+### Approved pair
+
+A caller pins `land` to one reviewed commit on one base with two variables: `TESTSCHED_APPROVED_HEAD` and
+`TESTSCHED_APPROVED_BASE`, each a full lowercase commit id. It publishes exactly that commit or nothing.
+With neither set, `land` behaves as above.
+
+- **Refused before any effect (exit 2):** one variable without the other, an empty, malformed or short id, more
+  than one branch, a base other than `main`, and `batch-land`.
+- **Ejected:** `origin/main` is not the base, the worktree is on another branch, `HEAD` is not the head, or the
+  head is not one commit whose only parent is the base. This is rechecked after the checks and tests, after the
+  build, and at the push.
+- **Never:** rebase, restack, amend, reset, push retry or requeue. A build or freeze step that changes a
+  tracked file ejects the branch and leaves the change in its worktree. Commit it and get a new review.
+- **Push:** `git land --checked-head --checked-base --verified-branch --require-update`, so hooks run and the
+  push is fast-forward only. It succeeds only if the pre-push hook saw this push move `main` from the base to
+  the head. A `main` already at the head exits 4, without calling the repo's hook. `land` then fast-forwards the local `main`, detaches the worktree and deletes the branch.
+- **Cleanup never takes work:** a local `main` with its own commits, a dirty checkout (untracked files that are not ignored count), a switched or advanced task
+  branch, or an unreadable state is left as is with a warning. The land still reports success.
+- **Scope:** set both variables only on the one subprocess, for example
+  `python ~/.agents/testsched/ts.py land --worktree <wt> --yes`. `ts.py` removes them before it starts any child.
+- **Check the install first:** an older `ts.py` ignores both variables and lands unpinned, and a file existing on
+  disk does not prove which `ts.py` runs. Run the installed one with half a pair:
+  `TESTSCHED_APPROVED_HEAD=x python ~/.agents/testsched/ts.py land --worktree <wt> --dry-run`. Rely on the pin only
+  if it exits 2 and names `TESTSCHED_APPROVED_HEAD and TESTSCHED_APPROVED_BASE`.
+- **The `git land` alias must match:** an older one rejects `--require-update`, so a pinned land fails and
+  publishes nothing. To probe it, run `git land --require-update` in the repo. It pushes nothing either way: a
+  matching alias says `--require-update requires --verified-branch`, an older one says `unknown option`.
+
 Result (`--json`): `{landed:[{branch, sha}], ejected:[{branch, reason, failing, log, check?, exit?}], requeue:[branch], main}`. `check` (the failed command) and `exit` (its exit code) appear only when `reason` is `branch check`; the terminal also prints the last 40 output lines, each cut to 400 characters and printed safely for the stdout encoding, and `log` holds the full output.
 Exit 0 all landed, 10 some, 1 none, 2 queue timeout.
 

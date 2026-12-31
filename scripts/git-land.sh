@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 projects_dir=Projects
 github_dir=Github
-# git land [--checked-head SHA] [--checked-base SHA] [--verified-branch NAME] [base]
+# git land [--checked-head SHA] [--checked-base SHA] [--verified-branch NAME [--require-update]] [base]
+# --require-update (verified runs only): succeed only if the pre-push hook saw this push move
+# origin/<base> from the checked base to the checked head. A remote already at the head exits 4.
 # Finish the current task branch from wherever it is checked out, a linked worktree
 # included: push it onto origin/<base> (default main) as a fast-forward, move the local
 # <base> to match, and delete the branch. Registered as `git land` (see install/README).
@@ -114,19 +116,30 @@ push_task() (
     exit $?
   fi
   hooks="$(mktemp -d)" || exit 1
-  trap 'rm -f -- "$hooks/pre-push" "$hooks/refs"; rmdir -- "$hooks"' EXIT
+  trap 'rm -f -- "$hooks/pre-push" "$hooks/refs" "$hooks/proven"; rmdir -- "$hooks"' EXIT
   original="$(git rev-parse --path-format=absolute --git-path hooks/pre-push)" || exit 1
   cat > "$hooks/pre-push" <<'HOOK' || exit 1
 #!/usr/bin/env bash
 set -euo pipefail
 refs="${BASH_SOURCE[0]%/*}/refs"
 cat > "$refs"
+proven=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   if [ "$remote_ref" = "$LAND_VERIFIED_REF" ] && [ "$remote_sha" != "$LAND_VERIFIED_BASE" ]; then
     echo "verified pre-push: remote base differs from the checked base (fetch first)" >&2
     exit 1
   fi
+  if [ "$remote_ref" = "$LAND_VERIFIED_REF" ] && [ "$local_sha" = "$LAND_VERIFIED_HEAD" ]; then
+    proven=1
+  fi
 done < "$refs"
+if [ "$LAND_REQUIRE_UPDATE" = 1 ]; then
+  if [ "$proven" != 1 ]; then
+    echo "verified pre-push: this push does not update the base to the checked head" >&2
+    exit 1
+  fi
+  : > "${BASH_SOURCE[0]%/*}/proven"
+fi
 if [ -f "$LAND_ORIGINAL_PRE_PUSH" ] && [ -x "$LAND_ORIGINAL_PRE_PUSH" ]; then
   "$LAND_ORIGINAL_PRE_PUSH" "$@" < "$refs"
 fi
@@ -135,13 +148,20 @@ HOOK
   config_path="$hooks"
   if command -v cygpath >/dev/null; then config_path="$(cygpath -am "$hooks")" || exit 1; fi
   LAND_ORIGINAL_PRE_PUSH="$original" LAND_VERIFIED_REF="refs/heads/$base" LAND_VERIFIED_BASE="$checked_base" \
-    git -c "core.hooksPath=$config_path" push --quiet --no-follow-tags origin "$checked_head:refs/heads/$base"
+    LAND_VERIFIED_HEAD="$checked_head" LAND_REQUIRE_UPDATE="$require_update" \
+    git -c "core.hooksPath=$config_path" push --quiet --no-follow-tags origin "$checked_head:refs/heads/$base" || exit $?
+  # With nothing to update git exits 0, and need not run the hook at all: only its proof counts.
+  if [ "$require_update" = 1 ] && [ ! -f "$hooks/proven" ]; then
+    echo "verified push: no proof that this push updated origin/$base" >&2
+    exit 1
+  fi
 )
 
 base=""
 checked_head="${GIT_LAND_CHECKED_HEAD:-}"
 checked_base="${GIT_LAND_CHECKED_BASE:-}"
 verified_branch=""
+require_update=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --checked-head)
@@ -165,6 +185,9 @@ while [ "$#" -gt 0 ]; do
       fi
       verified_branch="$2"
       shift 2 ;;
+    --require-update)
+      require_update=1
+      shift ;;
     --)
       shift
       break ;;
@@ -188,6 +211,10 @@ if [ "$#" -gt 0 ]; then
   base="$1"
 fi
 base="${base:-main}"
+if [ "$require_update" = 1 ] && [ -z "$verified_branch" ]; then
+  echo "git land: --require-update requires --verified-branch." >&2
+  exit 1
+fi
 cur="$(git rev-parse --abbrev-ref HEAD)"
 
 if [ "$cur" = "$base" ] || [ "$cur" = "HEAD" ]; then
