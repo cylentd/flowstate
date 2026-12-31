@@ -133,7 +133,7 @@ TDD is the default; standards live in the `testing` skill.
 | One file | ... |
 | While working | ... |
 | Full suite / milestone | ... (explicit milestone, not every edit or push) |
-| Before land | `python $HOME/.agents/skills/testing/scripts/land_gate.py` |
+| Before land (land owner, once) | `python $HOME/.agents/skills/testing/scripts/land_gate.py` |
 | Milestone | `python $HOME/.agents/skills/testing/scripts/milestone.py run` (the first needs `--base <ref>`) |
 | Test report | `python $HOME/.agents/skills/testing/scripts/quality_report.py show` (reads receipts, runs no test) |
 
