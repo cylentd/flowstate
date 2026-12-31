@@ -30,6 +30,7 @@ import urllib.parse
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import devserver_static
 import looks_api
 import looks_delivery
 
@@ -45,7 +46,7 @@ STARTED = time.strftime("%Y-%m-%d %H:%M:%S")
 # devserver.ps1 compares this with the repo copy's hash and restarts the server when they differ,
 # so a change landed on main reaches the running server within one job interval.
 # The hash covers every file the server runs from, in this order; devserver.ps1 hashes the same list.
-CODE_FILES = ("devserver.py", "looks_api.py", "looks_delivery.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py", "looks_public.py")
+CODE_FILES = ("devserver.py", "looks_api.py", "looks_delivery.py", "looks_text.py", "looks_status.py", "looks_usage.py", "looks_dashboard.py", "looks_snapshot.py", "looks_public.py", "devserver_static.py")
 VERSION_LEN = 12
 
 
@@ -194,15 +195,34 @@ class Handler(SimpleHTTPRequestHandler):
         ".md": "text/plain; charset=utf-8",
     }
 
+    # Errors, ranges, redirects and the server's own pages; only devserver_static.send overrides it.
+    cache_control = "no-store"
+
     def end_headers(self):
         self.send_header("X-Devserver", "1")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", self.cache_control)
+        self.__dict__.pop("cache_control", None)  # back to no-store for the next reply
         self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
+
+    def _send_whole(self, path):
+        url_path = urllib.parse.urlsplit(self.path).path
+        mount = urllib.parse.unquote(url_path).lstrip("/").partition("/")[0]
+        if mount == "flowstate":  # Keep the dashboard on its original no-store path.
+            return super().send_head()
+        if os.path.isdir(path) and url_path.endswith("/"):
+            indexes = (os.path.join(path, name) for name in devserver_static.INDEX_NAMES)
+            path = next((index for index in indexes if os.path.isfile(index)), path)
+        loaded = devserver_static.load(path) if os.path.isfile(path) else None
+        if loaded is None:  # a redirect, a folder listing, a 404 or a file too large to hold
+            return super().send_head()
+        return devserver_static.send(self, path, *loaded)
 
     def send_head(self):
         spec = self.headers.get("Range")
         path = self.translate_path(self.path)
+        if spec is None:
+            return self._send_whole(path)
         if not spec or not os.path.isfile(path):
             return super().send_head()
         size = os.path.getsize(path)
