@@ -16,6 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import land_gate as gate  # noqa: E402
+import mutate_node  # noqa: E402
 from mutate_ops import lang_of  # noqa: E402
 
 TIMEOUT_CODE = 124  # a timed-out test process; the scoring loop decides whether it counts
@@ -320,16 +321,20 @@ def make_runner(mcfg, lang, root):
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
 
     def go(files, *, extra=(), environment=env, timeout=mcfg["timeout_s"], **io):
-        """(exit code, output or None)"""
+        """(exit code, output or None). A long list that cannot be delivered raises, and is never a kill."""
+        long = None if extra else mutate_node.long_form(template, files)
+        argv, feed = long or ([*build_command(template, files), *extra], None)
         try:
-            done = subprocess.run([*build_command(template, files), *extra], cwd=str(root), env=environment,
-                                  timeout=timeout,
-                                  **io)
-            return done.returncode, done.stdout
+            with mutate_node.stdin_file(feed) as source:
+                done = subprocess.run(argv, cwd=str(root), env=environment, timeout=timeout, stdin=source, **io)
         except subprocess.TimeoutExpired as exc:
             return TIMEOUT_CODE, exc.output
         except OSError as exc:
+            if long:
+                raise mutate_node.TransportError(f"could not start the long Node test command: {exc}") from exc
             return 127, str(exc)
+        code = mutate_node.exit_code(done.returncode, done.stdout) if long else done.returncode
+        return code, done.stdout
 
     def run(files, *, timeout=mcfg["timeout_s"]):
         return go(files, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)[0]
