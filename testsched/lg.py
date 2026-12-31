@@ -92,7 +92,7 @@ def _claim(a, env):
 def _release(a):
     with state.lock():
         found = any(c["id"] == a.id for c in ledger.claims())
-        ledger.remove_claim(a.id)
+        ledger.release_claim(a.id)
     if found:
         state.event("release", id=a.id)
     print(f"released {a.id}" if found else f"no claim {a.id}")

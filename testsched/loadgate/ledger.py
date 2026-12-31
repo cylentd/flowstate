@@ -1,4 +1,5 @@
-"""The claim ledger (SPEC 8): claims/<id>.claim and waiting/<id>.wait under the state dir, and reaping.
+"""The claim ledger (SPEC 8): claims/<id>.claim, waiting/<id>.wait and released/<id>.released under the state
+dir, and reaping.
 
 A record is flat JSON: {id, pid, created, class, label, since, request, cpu, ram_gb, vram_gb, gpu}; a waiter
 carries `waiting_on` instead of granted amounts. Callers hold state.lock() around read-reap-admit-write."""
@@ -8,7 +9,9 @@ import os
 from . import procs, state
 
 CLAIM_MAX_AGE_S = 12 * 3600
-_KINDS = {"claim": ("claims", ".claim"), "wait": ("waiting", ".wait")}
+# A "released" marker stands in for a claim file Windows would not delete while another process read it
+# (2026-12-30: a probe's own next claim waited behind its undeletable last one). reap() removes both later.
+_KINDS = {"claim": ("claims", ".claim"), "wait": ("waiting", ".wait"), "released": ("released", ".released")}
 
 
 def new_id(pid, now):
@@ -34,8 +37,16 @@ def _read(kind):
     return sorted(out, key=lambda r: (r.get("since") or 0, r["id"]))
 
 
+def _released_ids():
+    folder, ext = _KINDS["released"]
+    d = state.home_path() / folder
+    return {f.stem for f in d.glob(f"*{ext}")} if d.is_dir() else set()
+
+
 def claims():
-    return _read("claim")
+    """Claims not yet released. A released claim whose file could not be deleted is absent here."""
+    gone = _released_ids()
+    return [c for c in _read("claim") if c["id"] not in gone]
 
 
 def waiters():
@@ -55,6 +66,26 @@ def add_waiter(rec):
 def remove_claim(rid):
     with contextlib.suppress(OSError):
         os.remove(path("claim", rid))
+
+
+def release_claim(rid, file=None):
+    """Delete the claim file (`file`, else its ledger path); when Windows refuses (another process has it
+    open), mark it released instead."""
+    try:
+        os.remove(file or path("claim", rid))
+    except FileNotFoundError:
+        pass  # swallow-ok: already gone is the goal
+    except OSError:
+        state.atomic_write(path("released", rid), {"id": rid})
+
+
+def _reap_released():
+    """Delete each released claim's leftover file, then each marker whose claim file is gone."""
+    for rid in _released_ids():
+        remove_claim(rid)
+        if not path("claim", rid).exists():
+            with contextlib.suppress(OSError):
+                os.remove(path("released", rid))
 
 
 def remove_waiter(rid):
@@ -85,6 +116,7 @@ def reap(now, alive=procs.alive):
         remove_claim(rid)
     for rid in gone_w:
         remove_waiter(rid)
+    _reap_released()
     return gone_c, gone_w
 
 

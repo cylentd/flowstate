@@ -182,7 +182,7 @@ class Claim:
             return
         self.released = True
         with contextlib.suppress(OSError):
-            os.remove(self._path)
+            ledger.release_claim(self.id, self._path)
         with contextlib.suppress(Exception):
             atexit.unregister(self.release)
         state.event("release", id=self.id, cls=self.rec.get("class"))
