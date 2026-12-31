@@ -119,6 +119,15 @@ def test_release_removes_the_claim(capsys):
     assert (code, ledger.claims()) == (0, [])
 
 
+def test_release_while_a_waiter_reads_the_claim_file_still_frees_it(capsys, held_open):
+    # Windows refuses to delete a file another process has open; a --pid claim then outlived its release.
+    cli(["claim", "--class", "browser", "--try"])
+    cid = json.loads(capsys.readouterr().out)["id"]
+    with held_open(ledger.path("claim", cid)):
+        code = cli(["release", cid])
+    assert (code, ledger.claims()) == (0, [])
+
+
 def test_release_of_an_unknown_id_exits_1():
     assert cli(["release", "no-such-id"]) == 1
 
