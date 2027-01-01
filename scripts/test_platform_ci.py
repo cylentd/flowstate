@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -25,14 +27,32 @@ def test_no_trigger_github_blocks_on_a_public_repository_and_no_job_left_for_it(
     assert set(workflow["jobs"]) == {"pr", "platform"}
 
 
-def test_platform_workflow_runs_the_self_hosted_mac_and_each_hosted_os():
+MATRIX_BY_EVENT = re.compile(
+    r"\$\{\{\s*fromJSON\(\s*github\.event_name == 'workflow_dispatch'\s*&&\s*'([^']*)'\s*\|\|\s*'([^']*)'\s*\)\s*\}\}")
+
+
+def _platform_legs(event):
+    include = _load_workflow()["jobs"]["platform"]["strategy"]["matrix"]["include"]
+    if isinstance(include, list):
+        return include
+    manual, other = MATRIX_BY_EVENT.fullmatch(include.strip()).groups()
+    return json.loads(manual if event == "workflow_dispatch" else other)
+
+
+@pytest.mark.parametrize("event,images", [("schedule", ["ubuntu-latest", "windows-latest"]),
+                                          ("workflow_dispatch", HOSTED_IMAGES)])
+def test_platform_legs_for_each_event_are_the_self_hosted_mac_and_these_hosted_images(event, images):
+    assert _platform_legs(event) == [
+        {"os": "macOS", "runner": ["self-hosted", "macOS"]},
+        *({"os": image, "runner": image} for image in images),
+    ]
+
+
+def test_platform_job_runs_every_selected_leg_only_on_schedule_or_manual():
     platform = _load_workflow()["jobs"]["platform"]
     assert platform["runs-on"] == "${{ matrix.runner }}"
     assert platform["strategy"]["fail-fast"] is False
-    assert platform["strategy"]["matrix"] == {"include": [
-        {"os": "macOS", "runner": ["self-hosted", "macOS"]},
-        *({"os": image, "runner": image} for image in HOSTED_IMAGES),
-    ]}
+    assert list(platform["strategy"]["matrix"]) == ["include"]
     assert platform["if"] == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
 
 
@@ -55,12 +75,13 @@ def test_only_pr_checks_and_platform_legs_use_github_hosted_runners():
     assert hosted == {"pr": "ubuntu-latest", "platform": "${{ matrix.runner }}"}
 
 
-def test_each_platform_leg_uploads_a_distinctly_named_artifact():
+@pytest.mark.parametrize("event,legs", [("schedule", 3), ("workflow_dispatch", 4)])
+def test_each_platform_leg_uploads_a_distinctly_named_artifact(event, legs):
     platform = _load_workflow()["jobs"]["platform"]
     upload, = (s for s in platform["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["with"]["name"] == "platform-${{ matrix.os }}"
-    names = [leg["os"].lower() for leg in platform["strategy"]["matrix"]["include"]]
-    assert len(names) == len(set(names)) == 4
+    names = [leg["os"].lower() for leg in _platform_legs(event)]
+    assert len(names) == len(set(names)) == legs
 
 
 def test_the_platform_workflow_is_read_only_and_uses_no_secret():

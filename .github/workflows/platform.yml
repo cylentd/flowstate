@@ -74,11 +74,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: macOS, runner: [self-hosted, macOS]}
-          - {os: ubuntu-latest, runner: ubuntu-latest}
-          - {os: windows-latest, runner: windows-latest}
-          - {os: macos-latest, runner: macos-latest}
+        # The hosted Mac (macos-latest) runs only on demand: a manual run takes the first list, the nightly the second.
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"os":"macOS","runner":["self-hosted","macOS"]},{"os":"ubuntu-latest","runner":"ubuntu-latest"},{"os":"windows-latest","runner":"windows-latest"},{"os":"macos-latest","runner":"macos-latest"}]'
+          || '[{"os":"macOS","runner":["self-hosted","macOS"]},{"os":"ubuntu-latest","runner":"ubuntu-latest"},{"os":"windows-latest","runner":"windows-latest"}]') }}
 
     steps:
       - uses: actions/checkout@v4
