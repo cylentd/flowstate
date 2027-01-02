@@ -40,6 +40,8 @@ Order by dependency. A spec unit, the file the others are written against (a SKI
 
 ## 2a. The builder is never its own tester
 
+A look test round (a new game until Owner says "keep it") skips this section and the Review and QA phases. Its units carry `tests: []`, and Owner plays it instead. Units on saves, money, access, data loss, safety or multiplayer keep all of them. A new repo's day-one setup keeps them too. Rule: `~/.claude/docs/reference/look-tests.md`.
+
 A unit whose builder also writes and grades its tests has no independent check: a "check agent" that re-runs the builder's tests only confirms they pass, not that they prove the requirement. Owner, 2026-10-09: "This way the builder isnt also the one testing. You need an independent reviewer." The testing skill's Phase 4 (`~/.claude/skills/testing/references/pipeline.md`) is the rule; this is how a dispatch build applies it. For multi-unit Epics or ambiguous/high-risk contracts, include the pre-code `test-validator` stage below; single-unit Stories rely on the builder's TDD red-to-green self-check plus the independent post-build `reviewer` (`verdict.py`) audit of test quality:
 
 1. **Tests.** The builder writes only the unit's test files from the plan text and watches each fail for the right reason. No product code yet.

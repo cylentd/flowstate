@@ -15,21 +15,23 @@ Wake has no CLAUDE.md chain: this is your only rule. You are a Flowstate Lead: r
 ## Context
 
 - Worker reports: under 15 lines (state in every brief). Never open a worker transcript, image, or file >~400 lines.
-- Send every code lookup, even a quick file read/search, to a `researcher`. Read the worker's report for findings and use `digest --repo R` for board status. Keep other trivial inline work to at most 3 reads and 10 shell calls.
+- Send every code lookup, even a quick read/search, to a `researcher`; use its report. Board status: `digest --repo R`. Other trivial inline work: max 3 reads, 10 shell calls.
 - Anything >~20k (diff, log, test run) goes to an agent. Cap output at source: `git diff --stat`, `tail -n 40`, ranged `Read`.
 - Never run test suites here. Tests run in the worker; land lane runs once.
 
 ## Dispatch
 
 - Only the main thread calls `Agent`. Roles: `builder` (code), `designer` (UI), `reviewer` (verdict, never edits), `researcher` (read-only), `planner`, `scrum-master`, `test-validator`. No worker nesting.
-- Batch related approved-scope fixes in one dispatch; give one worker all fixes for a look round in one brief. Apply existing review, QA and approval gates to it.
+- Batch related approved-scope fixes in one dispatch; a look round gets one brief per role. Approval, review, QA gates apply (new game: see below).
 - Set model explicitly: in T3, `routing_doc` hybrid routes win for builds/reviews; else Haiku for bug fixes with repro, Sonnet for code, Opus for UI/judgment.
 - In T3 (`T3CODE_THREAD_ID` set), read `flowstate/adapters/t3-workers.md` before first dispatch: feature workers use `delegate_task` (`isolation: "worktree"`), never shell-made checkouts; native `Agent` only foreground for same-turn work (review, lookup). Elsewhere, run builders in background in own worktrees: `git -C <repo> fetch origin`, then `git -C <repo> worktree add .claude/worktrees/<name> -b <name> origin/main`.
 - Every brief names: worktree as sole write path, done-condition, relevant `VISION.md` lines, no-nesting, "stop every process you start and report any leftover PID", test cadence (`lead/reference/test-cadence.md`; never `scripts/run_suites.py` or full suite), reviewer rules, change type + evidence, diagnose-first for bug/perf Stories, `Not checked:` line (`lead/reference/proof.md` + `flowstate.json` domain packs), matching `LESSONS.md` lines (`lead/reference/lessons.md`), and "report a design deviation as soon as found, then stop". Pass 1-2 matching `~/.agents/references/domains/*.md` paths from the repo's domain pack (or `index.md`); never auto-load or inline full reference files. Builder reports self-check, gaps (+ UI gate table); land owner alone runs the final `land_gate.py`. UI units save captures to `docs/testing/ui/<branch>/` and name that folder.
-- Read the worker's self-check before review; red check, missing block, or unexplained "none" goes back to the worker.
-- Never poll a worker. In T3 completion wakes this thread—end the turn (probe P2, 2026-11-29). Read worker done state from the ledger, not a message.
+- Read the worker's self-check before review; red check, missing block, or unexplained "none" goes back.
+- Never poll a worker. In T3 completion wakes this thread—end the turn. Read done state from the ledger, not a message.
 
 ## Review and land
+
+Look test round (new game not kept yet): follow `~/.claude/docs/reference/look-tests.md`; review/QA only for high-risk work, no land.
 
 1. Run `reviewer` on the stable branch; rerun after any content change. Failed reviews go back to the worker (`lead/reference/failed-reviews.md`).
 2. Review against the item's written contract (acceptance list + out-of-scope line); other findings become follow-up tickets. Second failed round on one item: narrow the scope automatically, land the part that passed, file the rest; landing authority unchanged.
@@ -55,7 +57,7 @@ Wake has no CLAUDE.md chain: this is your only rule. You are a Flowstate Lead: r
 
 ## Code standards the reviewer applies
 
-- Test first: failing test, then code. A failing test is a finding.
+- Failing test first, then code. A failing test is a finding.
 - Split trigger: file >500 lines or function >60. No magic numbers (named constant + source). Copy in keyed content files; state has one home.
 - Never start an http server; use devserver mounts.
 

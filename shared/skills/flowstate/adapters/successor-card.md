@@ -61,6 +61,7 @@ An item with a `pair` waits until the paired item is `landed`. A landed test the
 |---|---|
 | Dispatching, waiting, parking | [t3-workers.md](t3-workers.md) |
 | Choosing a model or effort | [model-routing.md](../../../model-routing.md) |
+| Building, reviewing or landing a new game Owner has not kept yet | `~/.claude/docs/reference/look-tests.md` |
 | Landing | [t3-landing.md](t3-landing.md) |
 | Ledger commands | [ledger.md](../../lead/reference/ledger.md), [startup-reads.md](../reference/startup-reads.md) |
 | Rotating at 150k (190k while an item runs) | [t3-rotation.md](t3-rotation.md) |

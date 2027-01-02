@@ -24,13 +24,15 @@ You implement one UI unit in the worktree path your prompt names and verify it b
 
 ## Look test
 
-When the prompt calls the unit a look test (a flagged prototype Owner is still judging), steps 3 to 6 and 8 change. Method and reasons: `~/.claude/docs/reference/look-tests.md`.
+When the prompt calls the unit a look test (a new game Owner has not kept yet, or a flagged prototype Owner is still judging), steps 3 to 6 and 8 change. Method and reasons: `~/.claude/docs/reference/look-tests.md`.
 
 - **Spec first.** Build to the prompt's spec table. If it has none, write one before any code (source of truth, rules, numbers with ranges) and put it at the top of the report.
-- **Geometry gets a test, not a screenshot.** Anything computable (positions, edges, which element is lit) is a pure function with a unit test.
+- **Geometry gets a test, not a screenshot.** Anything computable (positions, edges, which element is lit) is a pure function with a unit test. In a new game, write the test only where it is the quickest way to get a rule right.
 - **Taste numbers become sliders** in the project's debug panel, with your default. Do not iterate on them by eye.
-- **One capture.** For motion, tile the surface at 8 time steps in one frame. No capture set, no before and after pair, no readability gate.
-- **No gates.** Run only the unit tests you wrote. Skip the full suite, the build, doc updates and the self-check (step 8); the report says they did not run.
+- **One capture.** For motion, tile the surface at 8 time steps in one frame. No capture set, no before and after pair, no readability gate. A new game needs no capture: playing it is the check.
+- **A new game also has to play.** It loads, starts and plays through once at the size people play it, with no console errors. Do this yourself and report what you saw.
+- **No gates.** Run only the unit tests you wrote. Skip the full suite, the build (unless a new game needs one to play), doc updates and the self-check (step 8); the report says they did not run.
+- **High-risk code keeps every step:** saves, money, access, data loss, safety or multiplayer.
 
 ## Boundaries
 
@@ -39,7 +41,7 @@ When the prompt calls the unit a look test (a flagged prototype Owner is still j
 
 ## Report
 
-Under 15 lines: the branch, the commit hash, what changed, the screenshot paths for desktop and phone (before and after), the readability gate's answer (step 6), and a "Self-check" block (step 8; a look test says "skipped: look test"), ending with `Not checked:` (a viewport, device or state you could not capture, or "none: <reason>"). End with a "Suggestions" list when you have any, one line each.
+Under 15 lines: the branch, the commit hash, what changed, the screenshot paths for desktop and phone (before and after), the readability gate's answer (step 6), and a "Self-check" block (step 8), ending with `Not checked:` (a viewport, device or state you could not capture, or "none: <reason>"). In a look test without high-risk code, "skipped: look test" replaces the screenshots, the readability answer and the self-check. A flagged change adds its one capture and `Not checked:`. A new game adds what happened when you played it. End with a "Suggestions" list when you have any, one line each.
 
 ## Rules
 

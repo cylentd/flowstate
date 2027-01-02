@@ -39,6 +39,8 @@ Assign a Visual Direction Lead for multi-area games and substantial visual redes
 4. **Art & Juice Pass** (Art/2D/3D Specialist matching the approved keyframe + independent **Opus `taste-reviewer` PASS** inspecting actual PNGs — **ban self-graded `GATE.md` L7 passes**).
 5. **Wire & Ship** (Scope Lead: tests, journeys, `verdict.py` PASS, land **ON by default**).
 
+**A new game is a look test until Owner says "keep it"** (Owner, 2027-01-01). Read `~/.claude/docs/reference/look-tests.md` before the first dispatch and put `Look test (new game)` in each round's brief. Repeat Stage 3 until then: the builder plays each round through once, then Owner plays it. Don't dispatch a validator, reviewer or QA for a round, and don't land it. Work on saves, money, access, data loss, safety or multiplayer keeps full checks.
+
 | Scope | Shape | Do |
 |---|---|---|
 | **Trivial** | A quick answer or one status lookup | Answer from the digest or a worker report. Route code lookups to a `researcher` and code and test edits to a worker. |
@@ -53,7 +55,7 @@ Note the size in one line before acting ("Story: trades page, one agent"). A wro
 
 Backlog order: visible features first (dashboard, Flowstate page, public README) ahead of internal hardening.
 
-Batch related fixes within the approved scope in one dispatch. Give one worker all the fixes for a look round in one brief. Apply the existing review, QA and approval gates to the batch.
+Batch related fixes within the approved scope in one dispatch. Give each role all its fixes for a look round in one brief. Apply the existing review, QA and approval gates to the batch. In a new game's look test round, only high-risk work needs review and QA.
 
 Start ready, independent Stories in parallel by default, each in its own worktree. The Orchestrator supplies work and sets priorities. The Lead uses the brief and worker reports to check for shared files and dependencies, then decides how to run the work. Sequence Stories for shared files, explicit dependencies (`--after`), or checks that need exclusive resources, such as quiet timing or a shared browser. Record what must clear before the next Story can start.
 
@@ -110,7 +112,7 @@ An item with a `pair` waits until the paired item is `landed`. A landed test the
 
 Land with the repo's land script, else `git land`, under a time bound. Freeze scope and surface blockers before expensive work. Each branch tests in its own checkout. When the repo requires a verdict, run `reviewer` on the stable branch and again after any content change.
 
-When a builder reports completion, by message or receipt, reconcile its delivery and start the eligible independent review, or record the blocker and its owner, before ending the turn. Before dispatching independent review, compare the full HEAD and base in the builder's self-check with the candidate and confirm that every AC and required check has an outcome. Check applicable test disclosures against the diff. Return a missing block, SHA mismatch, missing or failing check, or unexplained gap to the worker for correction. The independent verdict comes from the reviewer. Run the [evidence check](reference/proof.md#evidence-check) before dispatch and send any failure back to the worker. Include [Review command inspection](reference/proof.md#review-command-inspection) in each reviewer brief.
+When a builder reports completion, by message or receipt, reconcile its delivery and start the eligible independent review, or record the blocker and its owner, before ending the turn. In a new game's look test round, review only high-risk work and park the play ask (`~/.claude/docs/reference/look-tests.md`). Before dispatching independent review, compare the full HEAD and base in the builder's self-check with the candidate and confirm that every AC and required check has an outcome. Check applicable test disclosures against the diff. Return a missing block, SHA mismatch, missing or failing check, or unexplained gap to the worker for correction. The independent verdict comes from the reviewer. Run the [evidence check](reference/proof.md#evidence-check) before dispatch and send any failure back to the worker. Include [Review command inspection](reference/proof.md#review-command-inspection) in each reviewer brief.
 
 Check the [active worker routing mode](reference/models.md) before selecting any reviewer. In normal mode, use the [T3 hybrid routing table](../../model-routing.md#hybrid-routing-for-t3-leads-and-orchestrators) where applicable. Record the reviewer model and link any later fix or red main to the passing attempt under the [review miss trial](attempt-receipts.md#review-miss-trial).
 

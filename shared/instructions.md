@@ -137,6 +137,7 @@ Use `python -B <FLOWSTATE_HOME>/scripts/agent_storage.py` for the commands below
 
 Write the failing test and confirm it fails for the intended reason before changing the code. Never skip, loosen or delete a test to get green.
 
+- **A new game starts as a look test** (Owner, 2027-01-01). Until Owner says "keep it", a round only has to load, start and play through once, and Owner plays it. Rounds skip tests first, test validation, independent review, QA and land gates, which start at "keep it". Work on saves, money, access, data loss, safety or multiplayer gets full checks from the start. Read `<FLOWSTATE_HOME>/claude/docs/reference/look-tests.md` before you brief or build one.
 - Before opening or changing test files, read `~/.claude/rules/tests.md`. Use the `testing` skill for the loop and `~/.agents/skills/testing/framework/strategy.md` for cadence.
 
 ## Memory: rules and pointers only
