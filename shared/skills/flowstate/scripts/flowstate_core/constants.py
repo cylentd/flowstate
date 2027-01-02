@@ -32,6 +32,7 @@ EA_INBOX_ROWS = 20  # One inbox read stays short; the rest is counted under `mor
 CHALLENGE_FIELD_CHARS = 240  # One readable line per challenge field, the same width as a ledger note line.
 MAX_REPORTED_ITEMS = 5  # Cap on queued item IDs a block message or idle-check lists per Lead.
 STUCK_ASK_MINUTES = 30  # #1841: a Lead idle this long behind an unanswered ask or stated block is flagged stuck.
+QUIET_MINUTES = 30  # #2753: how long a thread and its newest running label are both silent before the wake job reports it.
 STUCK_ASK_WIDTH = 80  # #1841: clip the ask text in a stuck flag to one short headline.
 STUCK_INPUT_MARKERS = (  # #1841: phrases that mean "blocked on an input from you" in a note or a thread's last message.
     "blocked on an input", "blocked on input", "waiting on input", "waiting for input", "awaiting input",

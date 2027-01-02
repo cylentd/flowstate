@@ -74,9 +74,8 @@ def t3_cli():
     return str(launcher) if launcher.is_file() else None
 
 
-def read_thread(thread_id, messages):
-    """(run active, waiting on a question or approval, latest message texts) from `thread show`, or None when
-    unreadable."""
+def show_thread(thread_id, messages):
+    """The parsed `thread show` reply, or None when the command cannot give one."""
     cli = t3_cli()
     if not cli or not THREAD_ID.fullmatch(thread_id):
         return None
@@ -86,13 +85,41 @@ def read_thread(thread_id, messages):
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode:
             return None
-        view = json.loads(result.stdout.decode("utf-8"))
+        return json.loads(result.stdout.decode("utf-8"))
+    except (OSError, subprocess.TimeoutExpired, ValueError, RecursionError):
+        return None
+
+
+def read_thread(thread_id, messages):
+    """(run active, waiting on a question or approval, latest message texts) from `thread show`, or None when
+    unreadable."""
+    view = show_thread(thread_id, messages)
+    try:
         texts = [str(entry["text"]) for entry in view["messages"]]
         pending = view["thread"]["pendingRequestCount"]  # Questions and approvals alike.
         if type(pending) is not int:
             return None
         return bool(view["thread"]["activeRunId"]), pending > 0, texts
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, RecursionError):
+    except (KeyError, TypeError):
+        return None
+
+
+def idle_since(thread_id):
+    """The thread's last activity stamp, only with positive evidence that it is idle and not set aside:
+    nothing running or waiting, not snoozed, settled or archived. None otherwise, or when the reply is
+    malformed, reports an error or is unreadable."""
+    try:
+        view = show_thread(thread_id, 1)
+        thread = view["thread"]
+        pending = thread["pendingRequestCount"]
+        if (view["error"] is not None or thread["status"] != "completed"
+                or any(thread[flag] is not False for flag in ("archived", "settled", "snoozed"))
+                or thread["threadId"] != thread_id or thread["activeRunId"] is not None
+                or type(pending) is not int or pending
+                or thread.get("pendingBackgroundTasks") or thread.get("blockedOnThreadWait")):
+            return None
+        return thread["updatedAt"]
+    except (Fail, KeyError, TypeError):
         return None
 
 

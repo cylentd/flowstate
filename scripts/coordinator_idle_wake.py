@@ -17,11 +17,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 LEDGER_SCRIPTS = Path("skills/flowstate/scripts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shared" / LEDGER_SCRIPTS))
 from coordinator_idle_wake_plan import (ARRIVED, MAX_SENDS, RESEND, UNREADABLE, WOKEN_SUFFIX,  # noqa: E402
-                                        checkpoint_id, keep_woken, load_woken, pending_claim, plan_wakes,
-                                        recheck, send_count, send_hold, wake_lock, wake_message)
+                                        checkpoint_id, has_incident, keep_woken, load_woken, pending_claim,
+                                        plan_wakes, recheck, send_count, send_hold, wake_lock, wake_message)
 from flowstate_core.constants import EXIT_IDLE_WITH_WORK  # noqa: E402
-from flowstate_core.coordinator_handoffs import read_thread, send_handoff  # noqa: E402
-from flowstate_core.idle_check import actionable_rows  # noqa: E402
+from flowstate_core.coordinator_handoffs import idle_since, read_thread, send_handoff  # noqa: E402
+from flowstate_core.idle_check import actionable_rows, quiet_leads  # noqa: E402
 from flowstate_core.ledger_io import ledger_path, load as load_ledger  # noqa: E402
 from flowstate_core.store import Fail, read_user_config, store_dir  # noqa: E402
 
@@ -34,6 +34,7 @@ WAKE_USER_AGENT = "flowstate-coordinator-wake/1"
 COMMON_FIELDS = {"kind": (str,), "scope": (str,), "session": (str,)}
 ROW_FIELDS = {
     "idle": {"queued": (int,), "items": (list,)},
+    "quiet": {"queued": (int,), "items": (list,), "id": (int,)},
     "answer": {"id": (int,), "title": (str,), "answered_via": (str,), "minutes": (int,)},
     "delivered": {"attempt": (str,), "id": (str, int), "stage": (str,), "minutes": (int,)},
     "unsettled": {"successor": (str,), "minutes": (int,), "call": (str,)},
@@ -72,7 +73,7 @@ def valid_row(row):
     kind = row["kind"]
     if kind not in ROW_FIELDS or not has_fields(row, COMMON_FIELDS | ROW_FIELDS[kind]):
         return False
-    if kind == "idle":
+    if kind in ("idle", "quiet"):
         return bool(row["items"]) and all(has_fields(item, ITEM_FIELDS) for item in row["items"])
     return True
 
@@ -240,7 +241,7 @@ def ledger_snapshot(now):
     if not ledger_present():
         raise ValueError("ledger file not found")
     data = load_ledger(ledger_path(store_dir()))
-    rows = actionable_rows(data, now)
+    rows = actionable_rows(data, now) + quiet_leads(data, now, idle_since)
     if not all(valid_row(row) for row in rows):
         raise ValueError("idle-check returned invalid rows")
     return data, rows
@@ -288,10 +289,12 @@ def send_claimed(state, woken, role, recipient, due, stamp):
         rows = sum(len(items) for items in due.values())
         return status, f"{stamp} {WAKE_LABEL}: {role} {recipient} rows={rows}"
     if status in {"pending", "unavailable"}:
-        for key in due:
-            if status == "unavailable" and previous[key]:
+        for key, items in due.items():
+            # Both statuses mean nothing was launched, so an incident keeps only its earlier sends.
+            unsent = status == "unavailable" or (has_incident(items) and not checkpoint_id(items))
+            if unsent and previous[key]:
                 woken[key] = previous[key]
-            elif status == "unavailable" or "sends" not in woken[key]:
+            elif unsent or "sends" not in woken[key]:
                 del woken[key]
         save_woken(state, woken)
     label = "wake-uncertain" if status == "uncertain" else "wake-failed"
@@ -344,7 +347,7 @@ def wake_stalled(log):
 
 
 def wake_owners(log):
-    """Wake the project Orchestrator once per stalled Lead rotation, or the EA when it is stale."""
+    """Notify the project Orchestrator of stalls and new incidents, or the EA if the Orchestrator is stale."""
     with wake_lock(log) as owned:
         return wake_stalled(log) if owned else (0, "wake already running")
 
@@ -359,7 +362,7 @@ def main(argv=None):
     parser.add_argument("--detect-only", action="store_true",
                         help="log new rows to --log and send nothing")
     parser.add_argument("--wake", action="store_true",
-                        help="wake owning Orchestrators once per stalled Lead rotation, or EA if Orchestrator is stuck")
+                        help="notify the owning Orchestrator or EA of stalls, quiet items and delivered attempts")
     args = parser.parse_args(argv)
     if args.detect_only and args.wake:
         parser.error("--wake and --detect-only cannot be combined")

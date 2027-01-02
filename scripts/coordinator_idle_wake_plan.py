@@ -15,7 +15,10 @@ from flowstate_core.self_pull import _is_serving_orchestrator, _parse_utc
 
 # `unsettled` is bookkeeping for the successor Lead, not a stall.
 ROTATION_KINDS = frozenset({"rotation", "refresh-ended", "rotation-progress", "orchestrator-rotation"})
-WAKE_ROW_KINDS = ROTATION_KINDS | {"idle", "answer", "delivered", "stuck"}
+# Each names one attempt or running item, so a claim for the Lead generation never covers it. An older
+# generation claim names no incident, so one still open at the upgrade can alert once more on its own.
+INCIDENT_KINDS = frozenset({"delivered", "quiet"})
+WAKE_ROW_KINDS = ROTATION_KINDS | INCIDENT_KINDS | {"idle", "answer", "stuck"}
 MAX_SENDS = 2  # One initial escalation and at most one retry after readback.
 LOCK_SUFFIX = ".wake.lock"
 WOKEN_SUFFIX = ".woken.json"
@@ -38,6 +41,10 @@ def send_count(claim, recipient):
     return claim.get("prior", {}).get(recipient, 0)
 
 
+def has_incident(items):
+    return any(row["kind"] in INCIDENT_KINDS for row, _ in items)
+
+
 def checkpoint_id(items):
     for row, _ in items:
         if row["kind"] in ROTATION_KINDS:
@@ -50,7 +57,8 @@ def checkpoint_id(items):
 def pending_claim(recipient, stamp, previous, items):
     """A claim not yet confirmed. A confirmed claim is the timestamp alone."""
     claim = {"at": stamp, "to": recipient}
-    if checkpoint_id(items) or (previous and "sends" in previous):
+    # A claim with no count is one earlier send.
+    if has_incident(items) or checkpoint_id(items) or (previous and "sends" in previous):
         claim["sends"] = send_count(previous, recipient) + 1
         # Routing can alternate between an Orchestrator and its EA as the former goes stale.
         if previous:
@@ -207,7 +215,7 @@ def stall_claim(data, row, recovery, woken):
     if recovery:
         return key, dict(row, checkpoint=recovery["id"])
     # A progress row can clear while a delivery from the same alert is still outstanding.
-    return (key if key in woken else generation), row
+    return (key if row["kind"] in INCIDENT_KINDS or key in woken else generation), row
 
 
 def plan_wakes(data, rows, woken, now):
