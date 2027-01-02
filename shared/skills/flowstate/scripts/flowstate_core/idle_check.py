@@ -7,14 +7,15 @@ import json
 from datetime import datetime, timezone
 
 from .aliases import canon
+from .attempt_receipts import DISPATCH_KINDS
 from .rotation_recovery import incomplete_transfers, missing_progress
 from .conductor_registry import Fail, session_tokens, settle_call, t3_tokens, with_fix
 from .constants import (
     EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, ROTATION_GRACE_MINUTES, UNSETTLED_GRACE_MINUTES,
     UNSETTLED_WINDOW_HOURS)
 from .self_pull import (
-    _minutes_since, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer,
-    scope_has_live_work, scope_is_held, sweep_session, unacted_answers)
+    _minutes_since, _parse_utc, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer,
+    item_is_held, scope_has_live_work, scope_is_held, scope_items, sweep_session, unacted_answers)
 from .stuck_queue import SOURCE_PHRASES, rotate_line, rotation_hints, stuck_leads
 
 UNREADABLE_FIX = "repair or restore the ledger file (see `store-path`), then re-run idle-check"
@@ -111,6 +112,68 @@ def unrestored_rotations(data, now):
     return rows
 
 
+def unreviewed_builds(data):
+    """One advisory row per running, unblocked item of a checked Lead whose latest build is delivered and
+    has no review started since that build started (#2725). Text output only; never fails the sweep."""
+    history = work_history(data)
+    rows = []
+    for scope, entry in sorted((data.get("conductors") or {}).items()):
+        session = sweep_session(data, entry)
+        if not session or scope_is_held(data, scope):
+            continue
+        for item in scope_items(data, scope):
+            if item.get("state") != "running" or item.get("id") is None or item_is_held(data, item):
+                continue
+            attempts = history.get((scope, str(item["id"])), [])
+            # A renamed or case-changed history needs a separate review of its identity (#2731).
+            if any(record["expected"]["scope"] != scope for _, record in attempts):
+                continue
+            if build := unreviewed_build(attempts):
+                rows.append({"scope": scope, "session": session, "id": item["id"], "attempt": build})
+    return rows
+
+
+def work_history(data):
+    """Source and review attempts by (scope, item ID), in insertion order. Records too malformed to
+    place on an item are skipped: old history must not break the sweep."""
+    history = {}
+    for attempt_id, record in (data.get("attempts") or {}).items():
+        expected = record.get("expected") if isinstance(record, dict) else None
+        scope = expected.get("scope") if isinstance(expected, dict) else None
+        if not isinstance(scope, str) or record.get("kind") not in (*DISPATCH_KINDS, "review"):
+            continue
+        try:
+            current = canon(data, scope)
+        except Fail:
+            # An ambiguous legacy registration cannot establish ownership for a hint.
+            continue
+        key = current, str(record.get("item") or record.get("task"))
+        history.setdefault(key, []).append((attempt_id, record))
+    return history
+
+
+def unreviewed_build(attempts):
+    """The attempt ID to review, or None. The newest build decides, so a rework still in progress or a
+    rejected one never falls back to an older delivery; the later insertion wins a same-second tie. A
+    review counts from the build's start because a delivery can be recorded after its review was
+    dispatched. An attempt with no readable start leaves the order unknown, so nothing is hinted."""
+    dated = [(_parse_utc(record.get("started")), attempt_id, record) for attempt_id, record in attempts]
+    if not all(started for started, _, _ in dated):
+        return None
+    builds = [row for row in dated if row[2]["kind"] != "review"]
+    if not builds:
+        return None
+    started, attempt_id, record = max(reversed(builds), key=lambda build: build[0])
+    finished = record.get("outcome") in ("open", "accepted") and _parse_utc(record.get("delivered"))
+    reviewed = any(at >= started for at, _, row in dated if row["kind"] == "review")
+    return attempt_id if finished and not reviewed else None
+
+
+def review_line(row):
+    return (f"{row['scope']}  {row['session']}  source finished, no review started, no blocker recorded: "
+            f"#{row['id']} (build {row['attempt']})")
+
+
 def actionable_rows(data, now):
     """Every row the sweep reports, all from the one ledger snapshot `data`."""
     return (idle_leads(data, now) + waiting_answers(data, now) + waiting_delivered(data, now)
@@ -176,14 +239,15 @@ def register(sub, load):
             data = load()
             now = datetime.now(timezone.utc)
             rows = actionable_rows(data, now)
-            hints = rotation_hints(data, now)  # a hint informs; it never fails the sweep
+            hints = [] if args.json else [review_line(row) for row in unreviewed_builds(data)]
+            hints += [rotate_line(row) for row in rotation_hints(data, now)]  # hints never fail the sweep
         except (Fail, AttributeError, TypeError, ValueError) as err:
             raise with_fix(f"idle-check cannot read the ledger ({err})", UNREADABLE_FIX, 1)
         if args.json:
-            print(json.dumps(rows, indent=2, ensure_ascii=False))  # rotate hints are text-only: the wake job validates every row kind
+            print(json.dumps(rows, indent=2, ensure_ascii=False))  # hints are text-only: the wake job validates every row kind
         else:
             lines = format_rows(rows) if rows else ["no live Lead is idle with queued work"]
-            print("\n".join(lines + [rotate_line(hint) for hint in hints]))
+            print("\n".join(lines + hints))
         return EXIT_IDLE_WITH_WORK if rows else 0
 
     parser.set_defaults(func=run)
