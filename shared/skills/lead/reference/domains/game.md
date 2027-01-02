@@ -75,3 +75,4 @@ Pass 1-2 matching shelf paths in a disposable worker's brief on demand; never in
 - `~/.agents/references/domains/game-dev.md`
 - `~/.agents/references/domains/game-brief.md` (Stage 1 of a new game or minigame: fill it in with the owner before any build)
 - `~/.agents/references/domains/performance.md` (when profiling or frame-cost work applies)
+- [Game speed](game-speed.md) (measure first, then pick a fix for the biggest cost)
