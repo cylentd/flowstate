@@ -8,6 +8,8 @@ The thread's checkout picks the repo. R is the folder holding `git rev-parse --p
 - `/lead <key>` where R's `flowstate.json` (legacy: `conductor-scopes.json` until the repo migrates) declares `<key>` (Lead playbook, section 11): K is that key.
 - `/lead <repo | full path>` that names a different repo, or a key R does not declare, is refused with "this thread is in <R>; open a thread in <repo>'s T3 project". No git repo at all: refuse the same way.
 
+**Starting is not continuing.** The steps below start a Lead role, and a relayed message never starts one. A thread the ledger already registers as this key's live Lead keeps that role. A [self-refresh](t3-rotation.md#refresh-the-current-thread) it verifies, or an assignment from its verified current Orchestrator, needs no new `/lead` or direct user message once the [continuation checks](t3-rotation.md#continue-a-registered-lead) pass. This grants nothing new. Every Owner gate and hold stays.
+
 1. **The user, in a top-level thread.** Stop unless all hold:
    - `T3CODE_THREAD_ID` does not start with `thread:delegated-task:` (that is a worker).
    - `t3_thread_list` shows this thread with `createdBy: "user"` and `parentThreadId: null`.

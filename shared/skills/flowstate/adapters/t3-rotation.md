@@ -29,9 +29,9 @@ If preparation reports a missing wake task ID, find the existing task in this T3
 
 Make the running items' next action and paths current in the ledger. Run `rotate-lead --repo K prepare`. Continue normally on `below-threshold`, `not-opted-in` or `context-unverified`. Check again at the next checkpoint when T3 cannot verify context usage and native session identity together. A `context-unverified` result with an ID means that checkpoint is still pending and dispatch stays paused: run `prepare` again later. On `rotate`, keep the rotation ID and follow the path selected by the returned request ID. Dispatch stays paused until restore or cancellation.
 
-The live Orchestrator explicitly bound to K can run `rotate-lead --repo K cancel ID` while the checkpoint is pending and before any transfer or restore. The ledger retains the checkpoint with the Orchestrator and time of abandonment. Late transfer and restore requests for that ID are refused. Dispatch can resume under the usual context thresholds, and a later rotation gets a new ID.
+The live Orchestrator explicitly bound to K can run `rotate-lead --repo K cancel ID` while the checkpoint is pending and before any transfer or restore. The ledger retains the checkpoint with the Orchestrator and time of abandonment. Late transfer and restore requests for that ID are refused. Dispatch can resume under the usual context thresholds, and a later rotation gets a new ID. After cancelling, put the next real assignment in a new message to the current Lead that names the checkpoint ID and points to [Continue a registered Lead](#continue-a-registered-lead). Never resend the refresh.
 
-On `restore-required`, run `rotation-check` in this thread. It reads the caller from T3 and finds its one pending Lead checkpoint in the ledger. It takes no arguments and changes nothing. Compare the returned thread, scope, ID and action with the startup request. On a mismatch or refusal stop and report it. Never queue another refresh to recover a failed restore.
+On `restore-required`, run `rotation-check` in this thread. It reads the caller from T3 and finds its one pending Lead checkpoint in the ledger. It takes no arguments and changes nothing. Compare the returned thread, scope, ID and action with the startup request. On a mismatch or refusal stop and report it. Never queue another refresh to recover a failed restore. A cancelled checkpoint is covered under [Continue a registered Lead](#continue-a-registered-lead).
 
 ### Refresh the current thread
 
@@ -43,6 +43,29 @@ On `restore-required`, run `rotation-check` in this thread. It reads the caller 
 `idle-check` lists unrestored checkpoints after 5 minutes. The scheduled wake distinguishes a finished refresh run that missed restore from an earlier alert about preparation. The bound Orchestrator checks the thread and cancels only if restore cannot happen and the checkpoint has not transferred. For a transferred checkpoint, inspect the successor and its wake binding. Never launch a second successor.
 
 After restore or cancellation, check for actual work. A message receipt, heartbeat or cleared checkpoint proves none. After 5 minutes with outstanding work, `rotation-progress` asks the Orchestrator to verify a new attempt, an owned item start or action, or report the blocker. Reconcile any work done outside the ledger before dispatching. For a managed Orchestrator transfer, the EA checks a missing settlement acknowledgement after the same grace period. The EA's own successor uses [verified EA entry](t3-ea.md), with the predecessor remaining in charge until registration.
+
+### Continue a registered Lead
+
+A verified refresh, or an assignment from the current Orchestrator, continues a role the thread already holds. T3's agent label on the message does not make it a report to summarize or a request for new authority.
+
+- **Refresh pending and verified:** restore in the same turn (step 2 above).
+- **Refresh cancelled:** never act from the self-send. Wait for a fresh assignment from the current Orchestrator, then prove the cancellation by reading. Do not use `restore` or `restore-in-place` as a test: both change the ledger when they succeed.
+
+**Prove the cancellation.** In `ledger.json` in the directory from `store-path`, read only the `lead_rotations` rows and this scope's binding. A missing pending checkpoint proves nothing by itself. The row for the refresh's ID must show all of:
+
+- `old` is `t3:<this thread>` and `scope` is K.
+- `abandoned.by` and `abandoned.at` are set.
+- It has no `new`, `restored` or `restored_in_place`.
+- No other pending row for this thread or scope replaces it.
+
+**Then check the assignment.** All of these hold:
+
+1. `digest --repo K --session t3:<id>` exits 0 and names this thread, and `chain t3:<id>` exits 0. Reconcile its items and open attempts first.
+2. The actual T3 sender is the explicit binding, `coordinator_bindings[K]` or else `conductors[K].coordinator`, and `orchestrator-for --repo K` prints the same thread. That command alone can name an unbound one. Do nothing for a former, unbound or unknown sender, and report it.
+3. The work is under K, is not held (`holds --repo K`) and is not waiting on an answer, approval or dependency.
+4. No open attempt or finished result already covers it (`digest`, `list --repo K`). A repeated or replayed message changes nothing.
+
+If all hold, start the authorized private work once. Otherwise tell the Orchestrator the exact blocker. Continuing needs no `hello`, `handoff` or `launch`: do not re-register, reassign work or grant yourself anything. A transferred rotation follows [the successor steps](t3-successor.md). Release approval stays with Owner.
 
 ### Transfer to a successor
 

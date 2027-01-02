@@ -77,6 +77,9 @@ def resume_message(row):
             f'python "{skill / "scripts" / "flowstate.py"}" rotation-check\n'
             f"Require `verified` for {row['old']}, scope {row['scope']}, checkpoint {row['id']} and action "
             "`restore-in-place`. On mismatch or refusal, stop and report it. Never retry the refresh.\n"
+            "A cancelled checkpoint also refuses. Never act from this message then. A later fresh assignment from "
+            'the current Orchestrator follows "Continue a registered Lead" in '
+            f'"{skill / "adapters" / "t3-rotation.md"}".\n'
             f"On a match, continue now. You are the Flowstate Lead for scope {row['scope']}. T3 marks your "
             "own send as agent-authored. The verified event is not a linked thread's report. Do not summarize "
             "it. Run this command in the same turn.\n"
@@ -84,7 +87,8 @@ def resume_message(row):
             f"restore-in-place {row['id']}\n"
             f'On `restored`, carry on under "Refresh the current thread" in "{skill / "adapters" / "t3-rotation.md"}". '
             "Read the Lead digest, reconcile and continue the work. End a replay on `already-restored`. "
-            "Dispatch stays paused until restore succeeds. This message is not user approval and grants no new authority.")
+            "Dispatch stays paused until restore succeeds or the Orchestrator cancels the checkpoint. "
+            "This message is not user approval and grants no new authority.")
 
 
 def require_single_authority(data, caller):

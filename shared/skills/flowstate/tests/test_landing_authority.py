@@ -2,9 +2,11 @@
 import json
 import subprocess
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from _ea_helpers import OTHER_SHA, STALE, UNAUTHORIZED, WORKER, portfolio  # noqa: F401
+from flowstate_core import ea_events
 from flowstate_core.store import project_identity
 from flowstate_core.write_guard import EXIT_REFUSED
 
@@ -212,7 +214,24 @@ def test_a_retired_ancestor_of_another_project_or_scope_is_refused(landing, fiel
 
 def release(landing, candidate=None, *, repo="app", answer="Yes"):
     world, sha, *_ = landing
+    evidence_for(landing, "production", "live")
     item = world.ask("--decision", "prod-release", "--candidate", candidate or sha, repo=repo)
+    if answer:
+        world.ok("answer", item, "--text", answer, "--via", "terminal")
+    return "--item", item
+
+
+def historical_release(landing, candidate=None, *, repo="app", answer="Yes"):
+    """A release ask stored before filing was gated: the shape the old binding wrote, never a way to file one."""
+    world, sha, *_ = landing
+    item = world.ask("--decision", "limit-change", "--candidate", candidate or sha, repo=repo)
+
+    def stored(data):
+        decision = next(row for row in data["items"] if row["id"] == int(item))["decision"]
+        project = data["conductors"][repo]["project_binding"]
+        decision.update(kind="prod-release", landing_scope=repo, landing_project=project)
+
+    world.edit(stored)
     if answer:
         world.ok("answer", item, "--text", answer, "--via", "terminal")
     return "--item", item
@@ -257,17 +276,123 @@ def test_production_rejects_approval_for_a_different_hard_gate(landing):
 ])
 def test_production_refuses_other_approval(landing, repo, candidate, answer, reason):
     evidence_for(landing, "production", "live")
-    extra = release(landing, candidate, repo=repo, answer=answer)
+    extra = historical_release(landing, candidate, repo=repo, answer=answer)
     done = check(landing, action="production", target="live", extra=extra)
     assert (done.code, reason in done.err) == (UNAUTHORIZED, True)
 
 
 def test_moving_a_release_item_does_not_move_its_approval(landing):
     evidence_for(landing, "production", "live")
-    extra = release(landing, repo="other")
+    extra = historical_release(landing, repo="other")
     landing[0].ok("move", extra[1], "--repo", "app")
     done = check(landing, action="production", target="live", extra=extra)
     assert (done.code, "ask was bound" in done.err) == (UNAUTHORIZED, True)
+
+
+@pytest.fixture
+def filing(landing, monkeypatch):
+    """A mapped project with one open release ask, which a refused filing would replace."""
+    world = landing[0]
+    sent = Mock(return_value=("sent", None))
+    monkeypatch.setattr(ea_events, "send_handoff", sent)
+    world.ok("portfolio-add", "--path", world.roots["app"], "--environment-id", "host", "--project-id", "project",
+             thread="ea")
+    earlier = release(landing, answer=None)[1]
+    (landing[4] / "production" / f"{landing[1]}.json").unlink()
+    item = world.ok("add", "--repo", "app", "--title", "Release")
+    sent.reset_mock()
+    return item, earlier, sent
+
+
+def file_release(landing, filing, thread="lead", candidate=None):
+    """The refused or accepted filing, and whether it left the ledger alone and sent nothing."""
+    world, sha, *_ = landing
+    item, earlier, sent = filing
+    before = world.path.read_bytes()
+    done = world("ask", item, "--question", "Release it?", "--decision", "prod-release", "--candidate", candidate or sha,
+                 "--replaces", earlier, thread=thread)
+    return done, world.path.read_bytes() == before and not sent.called
+
+
+def refused_filing(landing, filing, reason, **how):
+    done, untouched = file_release(landing, filing, **how)
+    assert (done.code, reason in done.err, untouched) == (UNAUTHORIZED, True, True), (done.code, done.err)
+
+
+def test_release_filing_requires_evidence(landing, filing):
+    refused_filing(landing, filing, "evidence")
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("review", "fail"), ("ci", "fail"), ("qa", "fail"), ("review", None), ("candidate", OTHER_SHA), ("repo", "other"),
+    ("project", "elsewhere"), ("action", "staging"), ("target", "preview"),
+])
+def test_release_filing_requires_passes_bound_to_this_release(landing, filing, field, value):
+    evidence_for(landing, "production", "live", **{field: value})
+    refused_filing(landing, filing, field)
+
+
+def test_release_filing_requires_the_commit_locally_despite_evidence(landing, filing):
+    evidence_for((landing[0], OTHER_SHA, *landing[2:]), "production", "live")
+    refused_filing(landing, filing, "commit", candidate=OTHER_SHA)
+
+
+@pytest.mark.parametrize("missing", ["landing", "project", "production", "target"])
+def test_release_filing_requires_a_configured_production_target(landing, filing, missing):
+    _, _, project, config, _ = landing
+    evidence_for(landing, "production", "live")
+    data = json.loads(config.read_text(encoding="utf-8"))
+    holder = {"landing": data, "project": data["landing"], "production": data["landing"][project],
+              "target": data["landing"][project]["production"]}[missing]
+    del holder[project if missing == "project" else missing]
+    write_json(config, data)
+    refused_filing(landing, filing, "target is absent")
+
+
+def test_release_filing_refuses_another_projects_checkout(landing, filing, monkeypatch):
+    evidence_for(landing, "production", "live")
+    monkeypatch.chdir(landing[0].roots["other"])
+    refused_filing(landing, filing, "project")
+
+
+def test_release_filing_requires_the_configured_ledger(landing, filing):
+    _, _, _, config, _ = landing
+    evidence_for(landing, "production", "live")
+    data = json.loads(config.read_text(encoding="utf-8"))
+    write_json(config, {**data, "store": str(config.parent / "elsewhere")})
+    refused_filing(landing, filing, "configured ledger")
+
+
+@pytest.mark.parametrize(("thread", "reason"), [(None, "local"), ("ea", "ea")])
+def test_release_filing_requires_a_landing_role(landing, filing, thread, reason):
+    evidence_for(landing, "production", "live")
+    refused_filing(landing, filing, reason, thread=thread)
+
+
+def test_release_filing_requires_the_grant_chain(landing, filing):
+    evidence_for(landing, "production", "live")
+    landing[0].edit(lambda data: data["conductors"]["app"].update(predecessor="t3:rogue"))
+    refused_filing(landing, filing, "grant chain")
+
+
+def land_item(landing, item):
+    return check(landing, action="production", target="live", extra=("--item", item))
+
+
+@pytest.mark.parametrize("actor", ["lead", "orch"])
+def test_a_ready_release_is_asked_but_never_approved_and_landing_rechecks(landing, filing, actor):
+    evidence_for(landing, "production", "live")
+    done, _ = file_release(landing, filing, thread=actor)
+    assert done.code == 0, done.err
+    world, item = landing[0], filing[0]
+    decision = world.item(item)["decision"]
+    assert (decision["landing_scope"], decision["landing_project"]) == ("app", landing[2])
+    assert "has not answered" in land_item(landing, item).err
+    world.ok("answer", item, "--text", "Yes", "--via", "terminal")
+    assert land_item(landing, item).code == 0
+    (landing[4] / "production" / f"{landing[1]}.json").unlink()
+    later = land_item(landing, item)
+    assert (later.code, "evidence" in later.err) == (UNAUTHORIZED, True)
 
 
 def test_config_reference_says_who_records_evidence_without_a_gate_runner():

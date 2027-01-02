@@ -26,6 +26,18 @@ Run every applicable check on both phone (touch) and desktop (mouse and keyboard
 - **Invite** Where supported, open a room link, visit settings and simulate a connection failure. Retry must restore the intended room. Join only on confirmation. Decline or open an expired link and verify a clear exit to the menu without starting another match.
 - **Play** Choose Quick Play. Interrupt loading and retry after restoring access. Exactly one run starts. Pause and resume at the same state (in live matches, verify the stated online pause behavior). When the player fails, explain why in a few words. Finish, check results, replay with a fresh run, then return to the menu and verify play stops.
 
+## Release window and checks
+
+[Game releases](../../../../instructions.md#deployment-environments) are limited to one per game per day, Pacific time. Include only work finished by noon. Ask one release question per game per day, by 3 PM. A build that misses the window is not released: the current version stays live and unfinished work moves to the next day.
+
+1. **Check each change as it joins the build.** Cover affected screens on desktop and phone with representative art, normal and 200% text, scrolling and touch. Settle design choices during development.
+2. **Plan one play session per game.** Reviewers give the Lead one combined list: journeys, devices, expected results and proof to save.
+3. **Rehearse** the first click, test data and result reader on a fixture before booking the test machine.
+4. **Run the list against one build.** Keep evidence only while its inputs are unchanged. Retest gaps and affected paths. No required check leaves the list, including the [player entry checks](#player-entry-checks). A new blocking defect stops the release.
+5. **Ask and publish** as in [Release to production](../adapters/landing-authority.md#release-to-production). The question also carries the changes, known issues and a working preview link. Trying the build is optional.
+
+**Playtest notes** publish separately from the game, with their own typed `land it`. A release approval never covers them.
+
 ## Evidence rows (added to proof.md)
 
 | Change type | Evidence |

@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, portfolio  # noqa: F401
+from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, portfolio, release_ready  # noqa: F401
 
 OPERATIONAL = ("--tier", "operational", "--reason", "Quota wall", "--evidence", "HTTP 429 at 10:02")
 OWNER = ("--tier", "owner-constraint", "--reason", "Wait for the demo", "--evidence", "msg-7")
@@ -234,6 +234,7 @@ def test_first_candidate_sets_a_silent_baseline_for_a_settled_challenge(ready):
     assert reopened["history"] == [{key: value for key, value in settled.items() if key != "history"}]
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_a_challenge_is_about_the_commit_the_item_decides(portfolio):  # noqa: F811
     item = portfolio.ask("--decision", "prod-release", "--candidate", SHA)
     assert portfolio(*challenge(item, candidate=OTHER_SHA), thread="orch").code == 2
@@ -248,6 +249,7 @@ def test_a_challenge_to_the_user_needs_the_users_words(ready):
     ready.ok("override", "d1", "--reason", "Decided", "--owner-quote", "Do it anyway", *WORDS, thread="ea")
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_an_override_never_approves_a_hard_gate(portfolio):  # noqa: F811
     item = portfolio.ask("--decision", "prod-release", "--candidate", SHA)
     portfolio.ok(*challenge(item), thread="orch")

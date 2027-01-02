@@ -4,12 +4,14 @@ import subprocess
 import sys
 
 import pytest
-from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, WORKER, portfolio, rooted_under_ea  # noqa: F401
+from _ea_helpers import OTHER_SHA, SHA, STALE, UNAUTHORIZED, WORDS, WORKER, portfolio, release_ready, rooted_under_ea  # noqa: F401
 from _fresh_helpers import FLOWSTATE, sandbox_env
 from flowstate_core.authority import bind_message
 from flowstate_core.conductor_registry import Fail
 from flowstate_core.self_pull import is_live_lead_token
 from flowstate_core.write_guard import EXIT_REFUSED
+
+pytestmark = pytest.mark.usefixtures("release_ready")
 
 RELEASE = ("--decision", "prod-release", "--candidate", SHA)
 STEER = ("--decision", "priority")
@@ -421,6 +423,7 @@ def test_only_the_thread_the_user_talks_to_relays(portfolio, thread):
 
 
 def test_an_orchestrator_with_no_ea_relays_for_its_own_project(portfolio):
+    portfolio.monkeypatch.chdir(portfolio.roots["other"])  # A release is filed from its own project's checkout.
     item = portfolio.ask(*RELEASE, repo="other")
     portfolio.ok(*relay(item), thread="rogue")
     assert approval(portfolio, item) == 0

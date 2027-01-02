@@ -1,6 +1,6 @@
 """The user's later direct answer replaces a stored one; nobody else's does (#2203)."""
 import pytest
-from _ea_helpers import SHA, WORDS, portfolio  # noqa: F401
+from _ea_helpers import SHA, WORDS, portfolio, release_ready  # noqa: F401
 from flowstate_core import answer_notify
 from flowstate_core.self_pull import is_handled_answer
 
@@ -117,12 +117,14 @@ def test_a_closed_item_is_not_reopened_by_a_later_answer(portfolio, sent, state)
     (lambda item: (*relay(item), "--candidate", SHA), "ea"),
     (lambda item: ("answer", item, "--text", "yes", "--via", "terminal"), None),
 ])
+@pytest.mark.usefixtures("release_ready")
 def test_a_replacement_never_turns_a_hard_gate_rejection_into_an_approval(portfolio, sent, args, thread):
     item = page(portfolio, "reject: Do not release it", *RELEASE)
 
     assert "ask again" in portfolio.refused(*args(item), thread=thread)
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_a_replacement_on_another_commit_is_refused(portfolio, sent):
     item = page(portfolio, "approve: Release this commit", *RELEASE)
     before = portfolio.path.read_bytes()
@@ -132,6 +134,7 @@ def test_a_replacement_on_another_commit_is_refused(portfolio, sent):
     assert (done.code != 0, portfolio.path.read_bytes() == before) == (True, True)
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_the_user_may_withdraw_a_hard_gate_approval(portfolio, sent):
     item = page(portfolio, "approve: Release this commit", *RELEASE)
 
