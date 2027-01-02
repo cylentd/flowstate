@@ -3,7 +3,7 @@ import json
 
 import pytest
 from _ea_helpers import OTHER_SHA, STALE, WORDS, portfolio  # noqa: F401
-from _ea_helpers import HOST, host_ids, launched, mapped, prepare, vacant  # noqa: F401
+from _ea_helpers import HOST, host_ids, launched, mapped, prepare, release_ready, vacant  # noqa: F401
 
 STEER = ("--decision", "priority")
 BELOW, AT_PLAN, AT_RUNS = (199, False), (1, True), (200, False)  # (host runs, plan running low)
@@ -224,6 +224,7 @@ def test_sweeps_with_an_open_challenge_send_nothing(mapped):
     mapped.sent.assert_not_called()
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_the_inbox_separates_what_the_ea_may_answer_from_what_the_user_must(mapped):
     steer, gate = mapped.ask(*STEER), mapped.ask("--decision", "prod-release", "--candidate", OTHER_SHA)
     mapped.ask(*STEER, repo="other")  # Its Orchestrator does not report to this EA.

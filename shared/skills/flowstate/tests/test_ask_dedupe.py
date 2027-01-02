@@ -1,11 +1,15 @@
 """One decision reaches the user once (#2139): a repeated open ask is refused, and a bundle names what it replaces."""
 import importlib.util
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from _ea_helpers import release_world
+from flowstate_core.conductor_registry import ROOT_MARK
+from flowstate_core.store import project_identity
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -34,6 +38,18 @@ def sandbox(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture
+def release_ready(sandbox, monkeypatch):
+    """A release ask is filed from the checkout `app` is bound to."""
+    project = sandbox / "project"
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    monkeypatch.chdir(project)
+    data = json.loads((sandbox / "ledger.json").read_text(encoding="utf-8"))
+    data["conductors"]["app"].update(project_binding=project_identity(project), root=ROOT_MARK)
+    (sandbox / "ledger.json").write_text(json.dumps(data), encoding="utf-8")
+    release_world(monkeypatch, sandbox, sandbox, {"app": project})
+
+
 def ask(item, *flags, question=QUESTION):
     return flowstate.main(["ask", str(item), "--question", question, *flags])
 
@@ -51,6 +67,7 @@ def test_identical_ask_on_another_item_names_the_open_one(sandbox, capsys, flags
     assert "#1 already has this ask open" in capsys.readouterr().err
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_same_commit_release_in_other_words_is_one_decision(sandbox, capsys):
     ask(1, *RELEASE)
     assert ask(2, *RELEASE, question="Ship it?") == 2
@@ -63,6 +80,7 @@ def test_same_commit_release_in_other_words_is_one_decision(sandbox, capsys):
     (MESSAGE, ("--decision", "destructive-action")),
     ((), ("--options", '[{"key": "a", "text": "Delete it"}]')),
 ])
+@pytest.mark.usefixtures("release_ready")
 def test_a_different_decision_or_commit_is_asked(sandbox, first, second):
     ask(1, *first)
     assert (ask(2, *second), item(sandbox, 2)["state"]) == (0, "needs-david")
@@ -92,6 +110,7 @@ def test_items_on_different_branches_are_asked(sandbox):
     assert ask(2) == 0
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_the_same_item_may_be_asked_again(sandbox):
     ask(1, *RELEASE)
     assert ask(1, *RELEASE) == 0
@@ -125,6 +144,7 @@ def test_an_ask_cannot_replace_itself(sandbox, capsys):
     (MESSAGE, RELEASE),
     ((), MESSAGE),
 ])
+@pytest.mark.usefixtures("release_ready")
 def test_replaces_refuses_another_approval_kind(sandbox, capsys, old, new):
     ask(1, *old)
     assert ask(2, *new, "--replaces", "1", question="Bundle?") != 0
@@ -136,11 +156,13 @@ def test_replaces_refuses_another_approval_kind(sandbox, capsys, old, new):
     (RELEASE, ("--decision", "prod-release", "--candidate", OTHER_SHA)),
     ((), ()),
 ])
+@pytest.mark.usefixtures("release_ready")
 def test_replaces_allows_the_same_approval_kind(sandbox, old, new):
     ask(1, *old)
     assert ask(2, *new, "--replaces", "1", question="Bundle?") == 0
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_replaces_allows_the_same_decision_to_move_items(sandbox):
     ask(1, *RELEASE)
     assert ask(2, *RELEASE, "--replaces", "1") == 0

@@ -98,7 +98,8 @@ Check what a push or merge deploys before publishing. For projects that deploy t
 - **Local** is the default for development and automated checks. Share test links to the local build over Tailscale.
 - **Hosted previews** are only for testers outside Tailscale. Share one tested preview per batch. Reuse it while the inputs are unchanged. Keep preview credentials, data and integrations isolated from production.
 - **Staging** collects finished work. Once final testing starts, accept fixes for that release and save new ideas for the next one.
-- **Production** serves live users. When Owner wants a release, merge staging into `main` once and ship the batch as one release build. There is no daily release cap.
+- **Production** serves live users. When Owner wants a release, merge staging into `main` once and ship the batch as one release build.
+- **Game releases** are limited to one per game per day, Pacific time. Include only work finished by noon. Move unfinished work to the next day. For each ready game, ask Owner once for release approval by 3 PM.
 
 Under Flowstate, release only after Owner approves a typed `prod-release` ask for the exact full candidate SHA and the approval check matches it. Apply the same gate to a push or merge that triggers production. Promote the verified build when possible and verify any required rebuild before switching traffic.
 

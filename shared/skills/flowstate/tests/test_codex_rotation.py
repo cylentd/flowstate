@@ -519,6 +519,16 @@ def test_resume_message_stands_alone_for_a_session_with_no_memory(cli, tmp_path,
         "lead_rotations"][plan["id"]]["restored_in_place"]
 
 
+def test_resume_message_sends_a_cancelled_refresh_to_a_fresh_assignment(cli):
+    message = cli("old", "prepare")["message"]
+    for phrase in ("stop and report it", "Never retry", "cancelled checkpoint", "Never act from this message",
+                   "fresh assignment", '"Continue a registered Lead"', "or the Orchestrator cancels the checkpoint"):
+        assert phrase in message
+    assert str(FLOWSTATE / "adapters" / "t3-rotation.md") in message.split("cancelled checkpoint")[1]
+    adapter = (FLOWSTATE / "adapters" / "t3-rotation.md").read_text(encoding="utf-8")
+    assert "### Continue a registered Lead" in adapter
+
+
 def test_successor_plan_carries_no_in_place_resume_message(ledger):
     assert "message" not in lead_rotation.prepare(ledger, SCOPE, OLD, NOW, 195_000, lambda _: None)
 

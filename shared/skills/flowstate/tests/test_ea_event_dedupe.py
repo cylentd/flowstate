@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
-from _ea_helpers import OTHER_SHA, SHA, STALE, mapped, portfolio  # noqa: F401
+from _ea_helpers import OTHER_SHA, SHA, STALE, mapped, portfolio, release_ready  # noqa: F401
 from test_ea_portfolio import report
 
 SKILLS = Path(__file__).resolve().parents[2]
@@ -34,6 +34,7 @@ def test_late_wake_after_a_sweep_is_quiet(mapped, event):
     assert mapped.path.read_bytes() == before
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_open_owner_ask_does_not_repeat_a_late_staging_wake(mapped):
     ask = mapped.ask("--decision", "prod-release", "--candidate", SHA)
     decision(mapped, STAGING_WAKE, f"Owner decision #{ask} for {SHA}")
