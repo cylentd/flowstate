@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from _ea_helpers import LOOKS, SHA, UNAUTHORIZED, mapped, portfolio  # noqa: F401
+from _ea_helpers import LOOKS, SHA, UNAUTHORIZED, mapped, portfolio, release_ready  # noqa: F401
 from flowstate_core.constants import EA_INBOX_ROWS
 from test_ea_authority import approval
 from test_ea_event_dedupe import inbox
@@ -106,6 +106,7 @@ def test_resolved_picks_and_superseded_release_never_reopen(waiting):
     assert waiting.data()["items"] == []
 
 
+@pytest.mark.usefixtures("release_ready")
 def test_intake_changes_only_ea_records_and_preserves_typed_asks(mapped):
     ask = mapped.ask("--decision", "prod-release", "--candidate", SHA)
     before = mapped.data()

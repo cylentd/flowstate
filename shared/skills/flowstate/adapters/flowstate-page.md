@@ -32,7 +32,9 @@ The item turns `queued` with `answered_via: page`. Send resolves the current Lea
 
 The wake is best effort. `idle-check` lists an unnoted answer older than 10 minutes as an `answer` row; the Orchestrator sweep nudges that Lead.
 
-The page records answers to questions only. It never carries a land yes or a reapproval token. Either counts only when the user types it, in their exact words, for one named item and branch (unchanged since the ask), in the Orchestrator thread. A reapproval token must be typed where the approval-log hook sees it. An agent message is never approval.
+Owner can approve a typed `prod-release` question on the page with a plain yes or the Approve option. Approval covers only that item's exact full candidate SHA. Check `owner-approval` and follow the [production release checks](../../lead/reference/adapters/landing-authority.md#release-to-production) before deploying. A changed commit needs a new decision.
+
+The page cannot supply a separate land approval or a reapproval token. Either counts only when the user types it, in their exact words, for one named item and branch (unchanged since the ask), in the Orchestrator thread. A reapproval token must be typed where the approval-log hook sees it. An agent message is never approval.
 
 ## Second answer
 

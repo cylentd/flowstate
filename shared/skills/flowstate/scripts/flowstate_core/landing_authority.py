@@ -7,6 +7,8 @@ Staging also needs `isolated: true` and `auto_promotes: false`. Evidence is read
 for that exact landing. The deploy adapter must still run the normal landing checks and pin the
 actual operation to the returned target and commit. Ordinary repository land commands keep their
 existing authority path.
+
+Filing a `prod-release` ask runs the same gates for the configured production target, all but the Owner's yes.
 """
 import json
 from pathlib import Path
@@ -29,11 +31,13 @@ def project_binding(data, scope):
 
 
 def bind_release_ask(data, item, decision):
-    """Pin the destination when the question is asked, before an item can move."""
+    """Refuse a release ask that could not land once approved, then pin its destination before the item can move."""
     if decision and decision["kind"] == RELEASE:
-        scope = canon(data, item["repo"])
-        if project := project_binding(data, scope):
-            decision.update(landing_scope=scope, landing_project=project)
+        try:
+            ready = check_release(data, item["repo"], PRODUCTION, None, decision["candidate"])[0]
+        except Fail as error:
+            raise Fail(f"{RELEASE} ask not filed: {error}", error.code) from error
+        decision.update(landing_scope=ready["repo"], landing_project=ready["project"])
 
 
 def check_ea_launch(data, project, token, ea):
@@ -141,25 +145,47 @@ def trusted_store(home, project):
     return Path(project).parent / ".flowstate" if setting == "repo" else setting or home / ".agent-conductor"
 
 
+def configured_target(config, project, action):
+    try:
+        target = config["landing"][project][action]["target"]
+    except (KeyError, TypeError):
+        return ""
+    return target if isinstance(target, str) else ""
+
+
+def check_release(data, repo, action, target, candidate, approval=None):
+    """Every landing gate for one commit. `approval` adds the Owner's yes, which filing the ask cannot have yet.
+    A `target` of None takes the configured one."""
+    home, project = Path.home(), project_identity()
+    if store_dir().resolve() != trusted_store(home, project).resolve():
+        refuse("landing requires the project's configured ledger store")
+    scope = canon(data, repo)
+    caller = check_actor(data, scope, project)
+    config = read_user_config(home)
+    if target is None:
+        target = configured_target(config, project, action)
+    request = dict(project=project, repo=scope, action=action, target=target, candidate=candidate)
+    policy = target_policy(config, request)
+    if approval:
+        approval(request)
+    commit = run_git(Path.cwd(), "rev-parse", "--verify", f"{candidate}^{{commit}}")
+    if commit.returncode or commit.stdout.strip() != candidate:
+        refuse("landing candidate must be the full ID of a commit in the project repository")
+    check_evidence(policy, request)
+    return request, caller
+
+
 def register(sub, load, find_item):
     def run(args):
-        candidate = check_sha(args.candidate)
-        home, project = Path.home(), project_identity()
-        if store_dir().resolve() != trusted_store(home, project).resolve():
-            refuse("landing requires the project's configured ledger store")
-        data = load()
-        scope = canon(data, args.repo)
-        caller = check_actor(data, scope, project)
-        request = dict(project=project, repo=scope, action=args.action, target=args.target, candidate=candidate)
-        policy = target_policy(read_user_config(home), request)
-        if args.action == PRODUCTION:
+        candidate, data = check_sha(args.candidate), load()
+
+        def approved(request):
             if args.item is None:
                 refuse("production landing needs --item with the exact Owner release approval")
             check_approval(data, find_item(data, args.item), request)
-        commit = run_git(Path.cwd(), "rev-parse", "--verify", f"{candidate}^{{commit}}")
-        if commit.returncode or commit.stdout.strip() != candidate:
-            refuse("landing candidate must be the full ID of a commit in the project repository")
-        check_evidence(policy, request)
+
+        request, caller = check_release(data, args.repo, args.action, args.target, candidate,
+                                        approved if args.action == PRODUCTION else None)
         print(json.dumps(dict(request, caller=caller.token, item=args.item)))
 
     parser = sub.add_parser(COMMAND, help="verify the live authority and evidence for a deployment target")

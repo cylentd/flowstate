@@ -10,7 +10,8 @@ from _fresh_helpers import FLOWSTATE, sandbox_env
 
 sys.path.insert(0, str(FLOWSTATE / "scripts"))
 import flowstate  # noqa: E402
-from flowstate_core import ea_events  # noqa: E402
+from flowstate_core import ea_events, landing_authority  # noqa: E402
+from flowstate_core.store import project_identity  # noqa: E402
 
 HOST = {"app": ("env-1", "proj-app"), "other": ("env-1", "proj-other")}
 STALE = "2000-01-01T00:00:00Z"
@@ -102,6 +103,37 @@ def portfolio(tmp_path, monkeypatch, capsys):
         world.ok("launch", "--by", f"t3:{owner}", "--to", f"t3:{lead}", "--repo", key, "--path", world.roots[key],
                  "--note", "Brief", thread=owner)
     return world
+
+
+def release_world(monkeypatch, home, store, roots, candidates=(SHA, OTHER_SHA)):
+    """Production config and passing evidence for each scope in `roots`, so a release ask can be filed.
+    Only Git's lookup of the synthetic commits is doubled; every other landing gate runs."""
+    landing = {}
+    for scope, root in roots.items():
+        project, directory = project_identity(root), home / "evidence" / scope
+        (directory / "production").mkdir(parents=True)
+        for sha in candidates:
+            record = dict(project=project, repo=scope, action="production", target="live", candidate=sha,
+                          review="pass", ci="pass", qa="pass")
+            (directory / "production" / f"{sha}.json").write_text(json.dumps(record), encoding="utf-8")
+        landing[project] = {"production": {"target": "live", "evidence_dir": str(directory)}}
+    config = home / ".flowstate" / "config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"store": str(store), "landing": landing}), encoding="utf-8")
+    real = landing_authority.run_git
+
+    def lookup(cwd, *args):
+        sha = args[-1].removesuffix("^{commit}")
+        if args[:2] == ("rev-parse", "--verify") and sha in candidates:
+            return SimpleNamespace(returncode=0, stdout=f"{sha}\n")
+        return real(cwd, *args)
+
+    monkeypatch.setattr(landing_authority, "run_git", lookup)
+
+
+@pytest.fixture
+def release_ready(portfolio, monkeypatch):
+    release_world(monkeypatch, portfolio.home, portfolio.store, portfolio.roots)
 
 
 @pytest.fixture
