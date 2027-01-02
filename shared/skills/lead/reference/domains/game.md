@@ -6,8 +6,10 @@ Read with [proof.md](../proof.md) when the repo's `flowstate.json` lists `"game"
 
 Check these exist before the first feature Epic. A missing one is its own Story, ahead of features.
 
+**A new game is a look test until Owner says "keep it"** (`~/.claude/docs/reference/look-tests.md`). Build the one step function, seeded rolls and tuning file from the first round, because adding them later means a rewrite. The reset test, the player entry checks and the first-time-player run wait for "keep it". Saves wait too. If the game can't be judged without them, build them with full checks, including their fixtures and load test.
+
 - **Core feel.** Name in one sentence what makes the activity fun. In the prototype, prove the basic motion feels good before adding moves, scenery or content.
-- **First playable.** Include the player journey from `~/.agents/references/domains/game-brief.md` in the first Story. Run the [player entry checks](#player-entry-checks) before handing it over and again before each release or update.
+- **First playable.** Include the player journey from `~/.agents/references/domains/game-brief.md` in the first Story. Run the [player entry checks](#player-entry-checks) before handing it over (for a new game, once Owner says "keep it") and again before each release or update.
 - **Seeded gameplay randomness.** All gameplay rolls go through seeded generators; rendering may use plain random. A new roll goes at the end of a sequence or gets its own generator, never in the middle.
 - **One step function.** Tests, tools and bots call the game's own step, never a copy of the loop.
 - **Reset on new game.** Each module has a reset hook. One test plays a busy game, starts two new games, and fails if they differ.
@@ -16,7 +18,7 @@ Check these exist before the first feature Epic. A missing one is its own Story,
 
 ## Player entry checks
 
-Run every applicable check on both phone (touch) and desktop (mouse and keyboard) on the first playable and before deploying any release or update. Record the build, device and observed outcome for each check. Fix failures and repeat before publishing.
+Run every applicable check on both phone (touch) and desktop (mouse and keyboard) on the first playable (for a new game, once Owner says "keep it") and before deploying any release or update. Record the build, device and observed outcome for each check. Fix failures and repeat before publishing.
 
 - **Release package** Build it with the live site's public settings. Compare the package's mode with the live site's before testing.
 - **First 10 seconds** Test on phones with several screen shapes. On each one, check that a new player can tell what each control does, taps feel responsive and the screen stays uncluttered.
@@ -64,7 +66,7 @@ Run every applicable check on both phone (touch) and desktop (mouse and keyboard
 
 ## Play gates
 
-Give every playtest build to one first-time player with no instructions. Log pauses and wrong touches in the first minute, and fix these first.
+Give every playtest build to one first-time player with no instructions. Log pauses and wrong touches in the first minute, and fix these first. A new game is the exception until Owner says "keep it": that is its first play gate, and its steps are in `~/.claude/docs/reference/look-tests.md`.
 
 An Epic whose check is "the user plays it and says yes" is a play gate. Write its check as the exact session the user plays (what to press, how long, what question it answers), park it as an `ask` with the session in the question and no captures, and start no Story that depends on it until the answer is recorded. Add the gate item with `--gate play` and each dependent with `--after <gate id>`, so the ledger refuses to start them early.
 

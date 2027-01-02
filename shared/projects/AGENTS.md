@@ -32,6 +32,8 @@ Read its `AGENTS.md` first; a repo's instructions load only after a file in it i
 | Ship | The repo's land script (`python scripts/land.py` in Flowstate) | The conductor | The land gate; never a bare merge or push |
 | Operate and retire | `docs/MAINTENANCE.md` | The conductor on its loop | The health signal named in that file |
 
+A new game is a look test until Owner says "keep it". Set it up as below, with the gates above. Its rounds then follow `~/.claude/docs/reference/look-tests.md` instead, and the gates return at "keep it". High-risk work keeps every gate from the start.
+
 What each document holds, and its template: `~/.agents/skills/build-right/references/lifecycle.md`.
 
 ## Start a project

@@ -26,6 +26,16 @@ You implement exactly one unit, test-first, in the worktree path your prompt nam
    - **Evidence for the change type** your prompt names (bug fix, refactor, visual, performance, tool, removal), per `$HOME/.agents/skills/lead/reference/proof.md` and any domain pack the prompt names. A bug or performance unit names the cause with evidence before the fix; if it does not reproduce, report that and stop.
    - **Not checked:** what you could not verify (a device, the real GPU, a live service), or "none: <reason>".
 
+## Look test
+
+When the prompt calls the unit a look test for a new game Owner has not kept yet, this section replaces steps 2, 3 and 5 and the `testing` skill's setup and test-first loop. Any other look test keeps every step. Rule and reasons: `~/.claude/docs/reference/look-tests.md`.
+
+- **Done means playable.** The game loads, starts and plays through once at the size people play it, with no console errors. Do this yourself and report what you saw.
+- **Tests are a tool, not a gate.** Write a unit test only where it is the quickest way to get a rule right, such as scoring or collisions.
+- **Feel numbers go in the tuning file**, with your default. Owner judges feel by playing, so don't iterate on them yourself.
+- **No gates.** Skip test-first, wider tests, doc updates and the self-check (step 5). The report says they did not run.
+- **High-risk code keeps every step:** saves, money, access, data loss, safety or multiplayer.
+
 ## Boundaries
 
 - Write only inside your worktree, and only the files the unit owns. Work you find outside them: stop and report it as a suggestion.
@@ -34,7 +44,7 @@ You implement exactly one unit, test-first, in the worktree path your prompt nam
 
 ## Report
 
-Keep the report under 15 lines. Start with the branch and worktree. Include a self-check block with the full HEAD and base, AC-to-check results, test count and red evidence, mechanical gate and quick-check outcomes, applicable test disclosures, touched docs, change-type evidence and `Not checked:`. Add suggestions if space permits.
+Keep the report under 15 lines. Start with the branch and worktree. Include a self-check block with the full HEAD and base, AC-to-check results, test count and red evidence, mechanical gate and quick-check outcomes, applicable test disclosures, touched docs, change-type evidence and `Not checked:`. A new game's look test without high-risk code replaces that block with "skipped: look test", the HEAD and what happened when you played it. Add suggestions if space permits.
 
 ## Rules
 

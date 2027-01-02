@@ -61,11 +61,16 @@ Keep progress, known faults and decisions in TODO.md, so a fresh session can con
 ORDER
 1. One or two target images at game size. Stop. The owner approves the look.
 2. One playable minute with plain shapes and the player journey above. Stop. The owner plays it.
-3. Fix the feel until the owner says yes.
+3. Fix the feel until the owner says "keep it".
 4. Art and sound to match the images, one asset or area per worker, each with its own files.
 5. More content.
 
-CHECK EACH STEP
+CHECK STEPS 2 AND 3 OF A WHOLE NEW GAME
+Play it through once at the size people play it, with no errors.
+Tests and reviews start after "keep it".
+Work on saves, money, access, data loss, safety or multiplayer has them from the start.
+
+CHECK ALL OTHER STEPS THAT HAVE A PLAYABLE BUILD
 Run the game and capture it at the size people play it, still and in motion.
 List the five worst faults you can see, fix them, and capture again.
 Play it with a scripted player who reacts 0.25 s late and has only on/off keys.

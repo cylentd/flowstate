@@ -40,7 +40,7 @@ Every new player-facing feature, UI surface, or minigame flows through 5 explici
 
 1. **Game Loop & Feel Brief** (Design): core loop, controls, and what makes it fun/tactile. For a new game or minigame, fill in `~/.agents/references/domains/game-brief.md`.
 2. **Visual Keyframe / Comp** (Art Director / Designer): 1–2 concrete target images (desktop + phone), **approved before gameplay/UI code**.
-3. **Playable Prototype** (Gameplay Engineer): real physics, controls, and loop on a live preview URL so it can be played and felt.
+3. **Playable Prototype** (Gameplay Engineer): real physics, controls, and loop on a live preview URL so it can be played and felt. A new game repeats this stage until Owner says "keep it", without the per-round checks above (`~/.claude/docs/reference/look-tests.md`).
 4. **Art & Juice Pass** (Art/2D/3D Specialist): match the approved keyframe, then earn an independent **Opus `taste-reviewer` PASS** inspecting actual PNGs. **Self-graded `GATE.md` L7 passes are banned.**
 5. **Wire & Ship** (Scope Lead): tests, journeys, `verdict.py` PASS, and land **ON by default**.
 
