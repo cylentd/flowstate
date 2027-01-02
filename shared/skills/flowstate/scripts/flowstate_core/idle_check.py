@@ -4,6 +4,7 @@ The Coordinator sweep runs it and fails on a nonzero exit. It shares the Lead re
 eligibility code (self_pull), so the Stop hook and the sweep agree on who is idle. Read-only.
 """
 import json
+import re
 from datetime import datetime, timezone
 
 from .aliases import canon
@@ -11,11 +12,12 @@ from .attempt_receipts import DISPATCH_KINDS
 from .rotation_recovery import incomplete_transfers, missing_progress
 from .conductor_registry import Fail, session_tokens, settle_call, t3_tokens, with_fix
 from .constants import (
-    EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, ROTATION_GRACE_MINUTES, UNSETTLED_GRACE_MINUTES,
-    UNSETTLED_WINDOW_HOURS)
+    EXIT_IDLE_WITH_WORK, MAX_REPORTED_ITEMS, MINUTES_PER_HOUR, QUIET_MINUTES, ROTATION_GRACE_MINUTES,
+    UNSETTLED_GRACE_MINUTES, UNSETTLED_WINDOW_HOURS)
 from .self_pull import (
     _minutes_since, _parse_utc, delivered_unclosed, effective_priority, eligible_queue, is_handled_answer,
-    item_is_held, scope_has_live_work, scope_is_held, scope_items, sweep_session, unacted_answers)
+    item_is_held, scope_has_live_work, scope_has_open_attempt, scope_is_held, scope_items, sweep_session,
+    unacted_answers)
 from .stuck_queue import SOURCE_PHRASES, rotate_line, rotation_hints, stuck_leads
 
 UNREADABLE_FIX = "repair or restore the ledger file (see `store-path`), then re-run idle-check"
@@ -31,12 +33,56 @@ def idle_leads(data, now):
             continue
         if scope_is_held(data, scope) or scope_has_live_work(data, scope, now):
             continue
-        eligible = [item for item in eligible_queue(data, scope) if not is_handled_answer(data, item)]
-        if eligible:
-            rows.append({"kind": "idle", "scope": scope, "session": session, "queued": len(eligible),
-                         "items": [{"id": i["id"], "priority": effective_priority(i), "title": i.get("title", "")}
-                                   for i in eligible[:MAX_REPORTED_ITEMS]]})
+        if queue := queue_fields(data, scope):
+            rows.append({"kind": "idle", "scope": scope, "session": session, **queue})
     return rows
+
+
+def queue_fields(data, scope):
+    """The `queued` and `items` fields for the scope's eligible work, or None when it has none."""
+    eligible = [item for item in eligible_queue(data, scope) if not is_handled_answer(data, item)]
+    if not eligible:
+        return None
+    return {"queued": len(eligible),
+            "items": [{"id": i["id"], "priority": effective_priority(i), "title": i.get("title", "")}
+                      for i in eligible[:MAX_REPORTED_ITEMS]]}
+
+
+def quiet_leads(data, now, idle_since):
+    """One row per owner whose recent `running` label hides eligible work from `idle_leads`, with no open
+    attempt, and whose thread and newest label are both silent for QUIET_MINUTES (#2753). `idle_since`
+    (thread ID -> last activity stamp, or None) is asked only about ledger candidates. Only the
+    scheduled wake uses this: it reads threads, which `idle-check` never does."""
+    rows = []
+    for scope, entry in sorted((data.get("conductors") or {}).items()):
+        session = sweep_session(data, entry)
+        if not session or scope_is_held(data, scope) or scope_has_open_attempt(data, scope):
+            continue
+        masking = quiet_label(data, scope, now)
+        queue = masking is not None and scope_has_live_work(data, scope, now) and queue_fields(data, scope)
+        tokens = sorted(t3_tokens(session))
+        if queue and tokens and all(is_quiet(idle_since(t.removeprefix("t3:")), now) for t in tokens):
+            rows.append({"kind": "quiet", "scope": scope, "session": session, "id": masking, **queue})
+    return rows
+
+
+def is_quiet(stamp, now):
+    # A ledger date alone parses as midnight. Only a timestamp with a known offset proves inactivity.
+    if not isinstance(stamp, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:[0-5]\d)", stamp):
+        return False
+    minutes = _minutes_since(stamp, now)
+    return minutes is not None and minutes >= QUIET_MINUTES
+
+
+def quiet_label(data, scope, now):
+    """The ID of the scope's most recently updated running item, when every running item has a readable
+    stamp at least QUIET_MINUTES old. Otherwise None."""
+    running = [item for item in scope_items(data, scope) if item.get("state") == "running"]
+    if not running or not all(is_quiet(item.get("updated"), now) for item in running):
+        return None
+    newest = max(running, key=lambda item: _parse_utc(item["updated"])).get("id")
+    return newest if type(newest) is int else None
 
 
 def waiting_answers(data, now):
@@ -207,7 +253,12 @@ def format_row(row):
     if row["kind"] == "delivered":
         return [f"{row['scope']}  {row['session']}  worker {row['attempt']} delivered {row['minutes']} min ago "
                 f"on #{row['id']} ({row['stage']}): close it or read its report"]
-    return [f"{row['scope']}  {row['session']}  idle with {row['queued']} eligible queued",
+    state = f"idle with {row['queued']} eligible queued"
+    if row["kind"] == "quiet":
+        state = (f"quiet behind running #{row['id']}: it and the serving thread show no activity for "
+                 f"{QUIET_MINUTES}+ min, {row['queued']} eligible queued. Inspect the thread and #{row['id']} "
+                 "first; this does not authorize new work. Leave held items on hold.")
+    return [f"{row['scope']}  {row['session']}  {state}",
             *(f"  #{i['id']} P{i['priority']} {i['title']}" for i in row["items"])]
 
 
